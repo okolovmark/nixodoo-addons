@@ -13,7 +13,8 @@ import { Component, onWillUpdateProps, useSubEnv } from "@odoo/owl";
  * The draft a mode's tools keep for the conversation, in its form beside the
  * thread. The form is no view of the app's action: its name, breadcrumbs and
  * state stay its own. Its unsaved changes are saved before it reloads, on a
- * new answer or another draft, and before the app leaves it.
+ * new answer or another draft, and before the app leaves it; a save that
+ * fails, on an invalid field or "Stay here", keeps the form and its edits.
  */
 export class AiAssistantDraft extends Component {
     setup() {
@@ -28,12 +29,15 @@ export class AiAssistantDraft extends Component {
             __getContext__: new CallbackRecorder(),
             __getOrderBy__: new CallbackRecorder(),
         });
-        // Built once per reload: new props would make the form load its record again.
+        // Built once per reload, and the key moved only after a save: new props or a new key would make the
+        // form load its record again, dropping the edits.
         this.viewProps = this.formProps(this.props.draft);
+        this.viewKey = this.formKey(this.props);
         onWillUpdateProps(async (nextProps) => {
-            if (this.formKey(nextProps) !== this.formKey(this.props)) {
-                await this.save();
+            const nextKey = this.formKey(nextProps);
+            if (nextKey !== this.viewKey && (await this.save())) {
                 this.viewProps = this.formProps(nextProps.draft);
+                this.viewKey = nextKey;
             }
         });
     }
@@ -52,8 +56,10 @@ export class AiAssistantDraft extends Component {
         };
     }
 
+    /** Save the form's changes; false when they could not be saved, which keeps the user on the draft. */
     async save() {
-        await Promise.all(this.formCallbacks.callbacks.map((callback) => callback()));
+        const results = await Promise.all(this.formCallbacks.callbacks.map((callback) => callback()));
+        return !results.includes(false);
     }
 }
 AiAssistantDraft.components = { View };

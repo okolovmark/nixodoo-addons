@@ -33,6 +33,11 @@ const openedInTheMode = [
             }
         },
     },
+    {
+        content: "The composer names the mode",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_question_input[placeholder="Ask the Test drafting"]',
+        run: () => {},
+    },
 ];
 
 tour.register("ai_assistant_mode_draft_tour", { test: true }, [
@@ -50,6 +55,24 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
                 throw new Error("The draft's form shows its chatter in the pane.");
             }
             checkNoSidewaysScroll();
+        },
+    },
+    {
+        content: "Empty the draft's name, which it requires",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
+        run: "remove_text",
+    },
+    {
+        content: "Start a new chat, which cannot save the draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+    },
+    {
+        content: "The app stays on the draft, its name marked invalid",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] input",
+        run: () => {
+            if (document.querySelector(".o_ai_assistant_app .o_ai_assistant_empty")) {
+                throw new Error("A draft that could not be saved was left for a new chat.");
+            }
         },
     },
     {

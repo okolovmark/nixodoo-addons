@@ -295,7 +295,8 @@ class AiConversation(models.Model):
 
     def _app_check(self, owner, mode=None):
         """Fail unless this is an AI Assistant conversation the current user may read, by the record rules,
-        with `owner` one of their own, and with `mode` one in that mode, False for the app itself."""
+        with `owner` one of their own, and with `mode` one in that mode, False for the app itself. One in a mode
+        also takes the mode's group."""
         self.ensure_one()
         self.check_access_rights("read")
         self.check_access_rule("read")
@@ -303,6 +304,8 @@ class AiConversation(models.Model):
             raise AccessError(_("This is not one of your AI Assistant conversations."))
         if mode is not None and (self.assistant_mode or False) != mode:
             raise AccessError(_("This conversation is in another mode of the AI Assistant."))
+        if self.assistant_mode:
+            self._app_assistant_mode(self.assistant_mode)
 
     @api.model
     def _app_assistant_mode(self, mode):
@@ -350,7 +353,8 @@ class AiConversation(models.Model):
 
     def _ai_set_draft(self, record):
         """Keep `record` as the conversation's draft, shown beside its thread, and show it in the owner's open
-        app. A mode's tool calls it in the transaction that writes the draft, as the employee."""
+        app. A mode's tool calls it as the employee, on the conversation browsed in the cursor of its own that
+        writes the draft and commits: the env the tool is handed writes nothing."""
         self.ensure_one()
         record.ensure_one()
         conversation = self.sudo()

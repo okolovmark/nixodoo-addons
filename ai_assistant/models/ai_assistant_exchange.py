@@ -2,7 +2,10 @@ import base64
 import binascii
 import json
 import logging
+import math
 import os
+import re
+import unicodedata
 from datetime import timedelta
 from fnmatch import fnmatchcase
 
@@ -52,12 +55,30 @@ PENDING_STALE_SECONDS = 1800
 STALE_ERROR = "no answer within %s s: its answer job ended without one or never ran"
 DIGEST_DAYS = 7
 DIGEST_MAX_ROWS = 50
+FILE_NAME_CHARS = 120
+# Control and format characters, line and paragraph separators: a file name is quoted in the question's context.
+FILE_NAME_DROPPED_CATEGORIES = ("Cc", "Cf", "Zl", "Zp")
 
 
 def question_quote(question):
     """The start of a question as its answer quotes it: its whitespace collapsed, cut past QUOTE_CHARS."""
     words = " ".join((question or "").split())
     return words if len(words) <= QUOTE_CHARS else words[: QUOTE_CHARS - 3].rstrip() + "..."
+
+
+def clean_file_name(name):
+    """A question's file name as the AI Assistant keeps and quotes it: its base name, without control characters
+    or line breaks, at most FILE_NAME_CHARS long with its extension kept."""
+    base_name = re.split(r"[\\/]", name or "")[-1]
+    clean_name = "".join(
+        char for char in base_name if unicodedata.category(char) not in FILE_NAME_DROPPED_CATEGORIES
+    ).strip()
+    if len(clean_name) <= FILE_NAME_CHARS:
+        return clean_name
+    stem, extension = os.path.splitext(clean_name)
+    if len(extension) >= FILE_NAME_CHARS:
+        return clean_name[:FILE_NAME_CHARS]
+    return stem[: FILE_NAME_CHARS - len(extension)] + extension
 
 
 class AskAiConversationRace(Exception):
@@ -167,13 +188,6 @@ class AiAssistantExchange(models.Model):
     def name_get(self):
         return [(exchange.id, question_quote(exchange.question)) for exchange in self]
 
-    def unlink(self):
-        """The question's file goes with it."""
-        attachments = self.sudo().attachment_id
-        result = super().unlink()
-        attachments.unlink()
-        return result
-
     def action_mark_fixed(self):
         """Close the selected answers still to review as Fixed: what made them wrong was corrected."""
         self._review("fixed")
@@ -188,9 +202,10 @@ class AiAssistantExchange(models.Model):
 
         The new answer is queued as the asker's question was: its job runs as
         the asker, in their language and time zone and the companies of the
-        question they still have, and its history stops before the question it
-        answers again. Nothing is queued while a new answer to the question is
-        pending or when the asker could not ask it again.
+        question they still have, in the question's mode with a copy of its
+        file, and its history stops before the question it answers again.
+        Nothing is queued while a new answer to the question is pending or
+        when the asker could not ask it again.
         """
         self.ensure_one()
         self._check_reviewer()
@@ -209,8 +224,11 @@ class AiAssistantExchange(models.Model):
                 "question_message_id": original.question_message_id.id,
                 "conversation_id": original.conversation_id.id,
                 "reply_to_id": original.id,
+                "assistant_mode": original.assistant_mode,
             }
         )
+        if original.attachment_id:
+            reply._attach_file(original.attachment_id.name, original.attachment_id.raw)
         if original.to_review:
             original._review("fixed")
         reply_as_asker = (
@@ -344,7 +362,8 @@ class AiAssistantExchange(models.Model):
         sends, its data in base64; None without one. UserError, naming the reason, for a file the mode refuses."""
         if not attachment:
             return None
-        name = str(attachment.get("name") or "") if isinstance(attachment, dict) else ""
+        attachment = attachment if isinstance(attachment, dict) else {}
+        name = clean_file_name(str(attachment.get("name") or ""))
         if not assistant_mode.file_types:
             raise UserError(_("%s takes no files. Send the question without one.") % assistant_mode.label)
         if os.path.splitext(name)[1].lower() not in assistant_mode.file_types:
@@ -352,21 +371,31 @@ class AiAssistantExchange(models.Model):
                 _("The file %(name)s has a type that %(mode)s does not read. Attach a file of type %(types)s.")
                 % {"name": name, "mode": assistant_mode.label, "types": ", ".join(assistant_mode.file_types)}
             )
+        data = attachment.get("data") or ""
+        if not isinstance(data, str):
+            raise UserError(_("The file %s could not be read. Attach it again.") % name)
+        # Measured before it is decoded: base64 takes 4 characters for 3 bytes.
+        if len(data) > math.ceil(assistant_mode.max_file_bytes * 4 / 3) + 4:
+            raise self._app_file_too_big(assistant_mode, name, len(data) * 3 // 4)
         try:
-            raw = base64.b64decode(attachment.get("data") or "", validate=True)
-        except (binascii.Error, TypeError, ValueError):
+            raw = base64.b64decode(data, validate=True)
+        except (binascii.Error, ValueError):
             raise UserError(_("The file %s could not be read. Attach it again.") % name) from None
         if len(raw) > assistant_mode.max_file_bytes:
-            raise UserError(
-                _("The file %(name)s is %(size)s, larger than the %(max)s that %(mode)s takes. Attach a smaller file.")
-                % {
-                    "name": name,
-                    "size": human_size(len(raw)),
-                    "max": human_size(assistant_mode.max_file_bytes) or "0 bytes",
-                    "mode": assistant_mode.label,
-                }
-            )
+            raise self._app_file_too_big(assistant_mode, name, len(raw))
         return name, raw
+
+    @api.model
+    def _app_file_too_big(self, assistant_mode, name, size):
+        return UserError(
+            _("The file %(name)s is %(size)s, larger than the %(max)s that %(mode)s takes. Attach a smaller file.")
+            % {
+                "name": name,
+                "size": human_size(size),
+                "max": human_size(assistant_mode.max_file_bytes) or "0 bytes",
+                "mode": assistant_mode.label,
+            }
+        )
 
     @api.model
     def _app_enqueue(self, conversation, question, allowed_company_ids=None, file=None, retry_of=None):
@@ -393,17 +422,22 @@ class AiAssistantExchange(models.Model):
             }
         )
         if file:
-            name, raw = file
-            exchange.attachment_id = (
-                self.env["ir.attachment"]
-                .sudo()
-                .create({"name": name, "raw": raw, "res_model": self._name, "res_id": exchange.id})
-            )
+            exchange._attach_file(*file)
         exchange.with_delay(
             description=_("AI Assistant: answer question %s") % exchange.id,
             identity_key=exchange._answer_job_key(),
         )._app_answer()
         return exchange
+
+    def _attach_file(self, name, raw):
+        """Attach the file `name` with the content `raw` to this question, a copy of its own. Its res_model and
+        res_id are the question's: Odoo's unlink deletes it with the question."""
+        self.ensure_one()
+        self.sudo().attachment_id = (
+            self.env["ir.attachment"]
+            .sudo()
+            .create({"name": name, "raw": raw, "res_model": self._name, "res_id": self.id})
+        )
 
     def _answer_job_key(self):
         self.ensure_one()
@@ -442,6 +476,17 @@ class AiAssistantExchange(models.Model):
             raise UserError(_("No new answer was sent: %s is archived.") % user.name)
         if not user.has_group(ASSISTANT_GROUP):
             raise UserError(_("No new answer was sent: %s no longer has access to the AI Assistant.") % user.name)
+        if self.assistant_mode:
+            mode = self.env["ai.assistant.engine"]._assistant_modes().get(self.assistant_mode)
+            if not mode:
+                raise UserError(
+                    _("No new answer was sent: the AI Assistant no longer has the mode %s.") % self.assistant_mode
+                )
+            if mode.group and not user.has_group(mode.group):
+                raise UserError(
+                    _("No new answer was sent: %(user)s no longer has access to %(mode)s.")
+                    % {"user": user.name, "mode": mode.label}
+                )
         user_company_ids = user.sudo().company_ids.ids
         company_ids = [company_id for company_id in self._asked_company_ids() if company_id in user_company_ids]
         if not company_ids:
@@ -772,7 +817,7 @@ class AiAssistantExchange(models.Model):
         if self.state == "answered":
             return answer_to_html(self.answer, base_url=self.get_base_url())
         if self.state == "unavailable" and self.is_refused:
-            return plaintext2html(_("This question was not answered: you no longer have access to the AI Assistant."))
+            return plaintext2html(self._refusal_text())
         if self.state == "unavailable" and self._claude_ended_on_tool_limit():
             return plaintext2html(
                 _("The question needs too many lookups; narrow it (one record, a shorter period) and ask again.")
@@ -780,6 +825,20 @@ class AiAssistantExchange(models.Model):
         if self.state == "unavailable":
             return plaintext2html(_("The AI Assistant is not available right now. Please try again in a few minutes."))
         return False
+
+    def _refusal_text(self):
+        """Why the refused question was not answered, as its asker reads it: a question of a mode names the mode
+        while the asker still has the AI Assistant."""
+        self.ensure_one()
+        refused = _("This question was not answered: you no longer have access to the AI Assistant.")
+        if not self.assistant_mode or not self.user_id.has_group(ASSISTANT_GROUP):
+            return refused
+        mode = self.env["ai.assistant.engine"]._assistant_modes().get(self.assistant_mode)
+        if not mode:
+            return (
+                _("This question was not answered: the AI Assistant no longer has the mode %s.") % self.assistant_mode
+            )
+        return _("This question was not answered: you no longer have access to %s.") % mode.label
 
     def _ask_ai_finish(self, outcome):
         """Post the answer, or a note that the AI Assistant is unavailable, and close the row, if it is still pending.
@@ -1031,16 +1090,29 @@ class AiAssistantExchange(models.Model):
 
     @api.model
     def _claude_incident_watch(self):
-        """Claude going quiet for the AI Assistant, mailed to its incident recipients."""
+        """Claude going quiet for the AI Assistant, mailed to its incident recipients. A mode with settings of its
+        own is watched on its own breaker, apart: its models may fail while the AI Assistant's answer."""
         since = self.env.cr.now() - timedelta(minutes=CLAUDE_INCIDENT_WINDOW_MINUTES)
+        # A pending question may still be in a Claude call; one closed on the
+        # employee's rights never reached Claude.
+        exchanges = self.search([("create_date", ">=", since), ("state", "!=", "pending"), ("attempts", "!=", False)])
+        engine = self.env["ai.assistant.engine"]
+        own_modes = {key: mode for key, mode in engine._assistant_modes().items() if mode.settings_prefix}
+        recipients = self._incident_recipients()
         self._claude_incident_check(
             ASSISTANT_PREFIX,
-            # A pending question may still be in a Claude call; one closed on
-            # the employee's rights never reached Claude.
-            self.search([("create_date", ">=", since), ("state", "!=", "pending"), ("attempts", "!=", False)]),
+            exchanges.filtered(lambda exchange: exchange.assistant_mode not in own_modes),
             _("AI Assistant"),
-            self._incident_recipients(),
+            recipients,
         )
+        for key, mode in own_modes.items():
+            self._claude_incident_check(
+                engine._mode_breaker_prefix(mode),
+                exchanges.filtered(lambda exchange, key=key: exchange.assistant_mode == key),
+                _("AI Assistant (%s)") % mode.label,
+                recipients,
+                is_configured=engine._mode_claude_configured(mode),
+            )
 
     @api.model
     def _recipients(self, suffix):

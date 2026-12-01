@@ -12,8 +12,8 @@ from odoo.addons.ai_claude.models.ai_claude_gateway import (
     positive_int,
 )
 
-from .ai_assistant_exchange import ASSISTANT_GROUP
-from .ai_assistant_mode import AssistantMode
+from .ai_assistant_exchange import ASSISTANT_GROUP, clean_file_name
+from .ai_assistant_mode import MODE_SETTINGS, AssistantMode
 from .ai_assistant_tools import ASSISTANT_CLAUDE_MAX_TOKENS, ASSISTANT_PREFIX
 
 _logger = logging.getLogger(__name__)
@@ -26,14 +26,6 @@ MODE_INT_SETTINGS = {
     "claude_timeout_seconds": CLAUDE_TIMEOUT_SECONDS,
     "claude_max_tool_rounds": CLAUDE_MAX_TOOL_ROUNDS,
     "claude_tool_budget_seconds": CLAUDE_TOOL_BUDGET_SECONDS,
-}
-MODE_CHAIN_OPTIONS = {
-    "claude_models": "models",
-    "claude_effort": "effort",
-    "claude_max_tokens": "max_tokens",
-    "claude_timeout_seconds": "timeout",
-    "claude_max_tool_rounds": "max_tool_rounds",
-    "claude_tool_budget_seconds": "tool_budget_seconds",
 }
 PREPARE_FAILED = "Preparing this question failed; tell the employee why: %s"
 PREPARE_FAILED_UNEXPECTED = "an unexpected error, which the administrators find in the server log."
@@ -200,14 +192,27 @@ class AiAssistantEngine(models.AbstractModel):
         return settings
 
     @api.model
+    def _mode_breaker_prefix(self, assistant_mode):
+        """The prefix of the breaker and the incident watch that count the models of `assistant_mode`."""
+        return MODE_BREAKER_PREFIX % assistant_mode.key if assistant_mode.settings_prefix else ASSISTANT_PREFIX
+
+    @api.model
+    def _mode_claude_configured(self, assistant_mode):
+        """Whether a question in `assistant_mode` reaches Claude: it has models, and the AI Assistant a key."""
+        gateway = self.env["ai.claude.gateway"]
+        if not assistant_mode.settings_prefix:
+            return gateway._claude_configured(ASSISTANT_PREFIX)
+        return bool(self._mode_settings(assistant_mode)["claude_models"] and gateway._claude_key(ASSISTANT_PREFIX))
+
+    @api.model
     def _mode_chain_options(self, assistant_mode):
         """The `_claude_chain` keywords of a question in `assistant_mode`: none for a mode that asks as the AI
         Assistant does."""
         options = {}
         if assistant_mode.settings_prefix:
             settings = self._mode_settings(assistant_mode)
-            options = {option: settings[setting] for setting, option in MODE_CHAIN_OPTIONS.items()}
-            options["breaker_prefix"] = MODE_BREAKER_PREFIX % assistant_mode.key
+            options = {option: settings[setting] for setting, option in MODE_SETTINGS.items()}
+            options["breaker_prefix"] = self._mode_breaker_prefix(assistant_mode)
         if not assistant_mode.fallback:
             models = options.get("models") or self.env["ai.claude.gateway"]._claude_models(ASSISTANT_PREFIX)
             options["models"] = models[:1]
@@ -221,17 +226,26 @@ class AiAssistantEngine(models.AbstractModel):
         attachment = exchange.sudo().attachment_id
         lines = []
         if attachment:
-            lines.append(f"File attached to the question: {attachment.name}, {attachment.file_size} bytes")
+            lines.append(
+                f"File attached to the question: {clean_file_name(attachment.name)}, {attachment.file_size} bytes"
+            )
         if assistant_mode.tools_model:
             lines.append(self._mode_prepared(assistant_mode, tools, exchange))
         return [line for line in lines if line]
 
     @api.model
     def _mode_prepared(self, assistant_mode, tools, exchange):
-        """The text `_ai_mode_prepare` of the mode's tools model gives the question, run as the employee in a
-        savepoint; when it fails, why, for the model to tell the employee."""
+        """The text `_ai_mode_prepare` of the mode's tools model gives the question, run as the employee; when it
+        fails, why, for the model to tell the employee.
+
+        It runs in a tool scope, rolled back whatever happens: a write
+        through the job's env would hold its rows locked through every Claude
+        call, and a tool writing the same row in its own cursor would then
+        wait on this thread forever. The draft is written in a cursor of its
+        own, as AssistantMode says.
+        """
         try:
-            with self.env.cr.savepoint():
+            with tools._tool_scope():
                 return tools.env[assistant_mode.tools_model]._ai_mode_prepare(exchange.with_env(tools.env)) or ""
         except AccessError:
             _logger.info("ai assistant: the %s mode may not prepare question %s", assistant_mode.key, exchange.id)

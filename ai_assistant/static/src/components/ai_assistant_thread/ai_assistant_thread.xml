@@ -106,7 +106,7 @@
                               class="o_ai_assistant_question_input form-control"
                               rows="2"
                               maxlength="2000"
-                              placeholder="Ask the AI Assistant"
+                              t-att-placeholder="placeholder"
                               t-model="state.draft"
                               t-on-keydown="onKeydownComposer"/>
                     <button class="o_ai_assistant_send btn btn-primary"

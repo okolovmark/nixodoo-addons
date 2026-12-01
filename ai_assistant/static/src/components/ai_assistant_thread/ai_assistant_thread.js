@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
 import { deserializeDateTime, formatDate } from "@web/core/l10n/dates";
+import { _t } from "@web/core/l10n/translation";
 import { useBus, useService } from "@web/core/utils/hooks";
 import { sprintf } from "@web/core/utils/strings";
 import { getDataURLFromFile } from "@web/core/utils/urls";
@@ -11,7 +12,7 @@ export const APP_ANSWER_NOTIFICATION = "ai_assistant/app_answer";
 export const APP_DRAFT_NOTIFICATION = "ai_assistant/app_draft";
 
 function fileSize(bytes) {
-    const units = ["bytes", "KB", "MB", "GB"];
+    const units = [_t("bytes"), _t("KB"), _t("MB"), _t("GB")];
     let size = bytes;
     let unit = 0;
     while (size >= 1024 && unit < units.length - 1) {
@@ -123,6 +124,10 @@ export class AiAssistantThread extends Component {
         return this.props.mode?.file_types || [];
     }
 
+    get placeholder() {
+        return sprintf(this.env._t("Ask the %s"), this.props.mode?.label || this.env._t("AI Assistant"));
+    }
+
     onFileChange(ev) {
         const [file] = ev.target.files;
         ev.target.value = "";
@@ -132,10 +137,15 @@ export class AiAssistantThread extends Component {
         if (file.size > this.props.mode.max_file_bytes) {
             this.notification.add(
                 sprintf(
-                    this.env._t("The file %s is %s, larger than the %s this assistant takes. Attach a smaller file."),
-                    file.name,
-                    fileSize(file.size),
-                    fileSize(this.props.mode.max_file_bytes)
+                    this.env._t(
+                        "The file %(name)s is %(size)s, larger than the %(max)s that %(mode)s takes. Attach a smaller file."
+                    ),
+                    {
+                        name: file.name,
+                        size: fileSize(file.size),
+                        max: fileSize(this.props.mode.max_file_bytes),
+                        mode: this.props.mode.label,
+                    }
                 ),
                 { type: "danger" }
             );
@@ -150,9 +160,14 @@ export class AiAssistantThread extends Component {
         this.state.fileName = "";
     }
 
+    /** The chosen file as app_ask takes it; null when there is none, or it was removed while it was read. */
     async fileAttachment() {
-        const dataUrl = await getDataURLFromFile(this.file);
-        return { name: this.file.name, data: dataUrl.split(",")[1] };
+        const file = this.file;
+        if (!file) {
+            return null;
+        }
+        const dataUrl = await getDataURLFromFile(file);
+        return this.file === file ? { name: file.name, data: dataUrl.split(",")[1] } : null;
     }
 
     answerHtml(message) {
@@ -181,8 +196,9 @@ export class AiAssistantThread extends Component {
             if (this.modeKey) {
                 kwargs.mode = this.modeKey;
             }
-            if (this.file) {
-                kwargs.attachment = await this.fileAttachment();
+            const attachment = await this.fileAttachment();
+            if (attachment) {
+                kwargs.attachment = attachment;
             }
             const result = await this.orm.call("ai.conversation", "app_ask", [this.state.draft], kwargs);
             this.state.draft = "";

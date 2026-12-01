@@ -144,8 +144,10 @@ export class AiAssistantApp extends Component {
         }
     }
 
+    /** Save the open draft's changes; false when they could not be saved: the caller stays on the draft. */
     async saveDraft() {
-        await Promise.all(this.draftSavers.callbacks.map((save) => save()));
+        const results = await Promise.all(this.draftSavers.callbacks.map((save) => save()));
+        return !results.includes(false);
     }
 
     get title() {
@@ -167,22 +169,30 @@ export class AiAssistantApp extends Component {
     }
 
     async newChat() {
-        await this.saveDraft();
+        if (!(await this.saveDraft())) {
+            return;
+        }
         Object.assign(this.state, { conversationId: false, page: "chat", isListShown: false, isDraftShown: false });
     }
 
     async openConversation(conversationId) {
-        await this.saveDraft();
+        if (!(await this.saveDraft())) {
+            return;
+        }
         Object.assign(this.state, { conversationId, page: "chat", isListShown: false, isDraftShown: false });
     }
 
     async openReports() {
-        await this.saveDraft();
+        if (!(await this.saveDraft())) {
+            return;
+        }
         Object.assign(this.state, { page: "reports", isListShown: false });
     }
 
     async openReport(reportId) {
-        await this.saveDraft();
+        if (!(await this.saveDraft())) {
+            return;
+        }
         const report = this.state.reports.find(({ id }) => id === reportId);
         Object.assign(this.state, {
             reportId,
@@ -214,10 +224,10 @@ export class AiAssistantApp extends Component {
         this.reportActions.remove(report, () => this.onReportDeleted());
     }
 
-    goBack() {
+    async goBack() {
         if (this.state.page === "report") {
-            this.openReports();
-        } else {
+            await this.openReports();
+        } else if (await this.saveDraft()) {
             this.state.isListShown = true;
         }
     }
@@ -227,7 +237,11 @@ export class AiAssistantApp extends Component {
         this.loadConversations();
     }
 
-    deleteConversation(conversation) {
+    async deleteConversation(conversation) {
+        // Deleting the open conversation unmounts its draft, which is no part of it and keeps the edits.
+        if (conversation.id === this.state.conversationId && !(await this.saveDraft())) {
+            return;
+        }
         this.dialog.add(ConfirmationDialog, {
             title: this.env._t("Delete conversation"),
             body: this.env._t(

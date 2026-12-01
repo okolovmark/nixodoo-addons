@@ -1,3 +1,5 @@
+import base64
+import binascii
 import json
 import logging
 import math
@@ -725,6 +727,8 @@ ASSISTANT_CLAUDE_MAX_TOKENS = 16000
 REPORT_MAX_TOKENS = 200000
 # Stands in report_save's description for the reply's token cap, claude_max_tokens, filled per question.
 REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
+# The Messages API's request size: a mode tool's document past it would fail the whole answer.
+MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 MAX_REPORT_TITLE_CHARS = 120
 MAX_REPORT_PAGE_CHARS = 100000
 REPORT_TABLE_NAME_PROPERTY = {
@@ -5125,11 +5129,22 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _mode_tool_definitions(self):
-        """The definitions of the tools of the question's mode's own tools model."""
+        """The definitions of the tools of the question's mode's own tools model, but one named like a tool of
+        this module, which is left out and logged."""
         mode = self._assistant_mode()
         if not (mode and mode.tools_model):
             return []
-        return self.env[mode.tools_model]._ai_tool_definitions()
+        definitions = []
+        for definition in self.env[mode.tools_model]._ai_tool_definitions():
+            if definition["name"] in TOOL_NAMES + REPORT_TOOL_NAMES:
+                _logger.error(
+                    "ai assistant: the %s mode's tool %s is named like a tool of the AI Assistant and is left out",
+                    mode.key,
+                    definition["name"],
+                )
+                continue
+            definitions.append(definition)
+        return definitions
 
     @api.model
     def _tool_names(self):
@@ -5182,11 +5197,13 @@ class AiAssistantTools(models.AbstractModel):
         if name not in TOOL_NAMES + REPORT_TOOL_NAMES:
             definitions = self._mode_tool_definitions()
         input_schema = next(definition["input_schema"] for definition in definitions if definition["name"] == name)
-        properties = input_schema["properties"]
-        required = input_schema.get("required", list(properties))
+        properties = input_schema.get("properties", {})
+        required = input_schema.get("required", [])
         if not isinstance(arguments, dict) or not set(required) <= set(arguments) <= set(properties):
             found = ", ".join(sorted(arguments)) if isinstance(arguments, dict) else type(arguments).__name__
-            raise AiToolError("%s takes the arguments %s, not %s." % (name, ", ".join(properties), found or "none"))
+            raise AiToolError(
+                "%s takes the arguments %s, not %s." % (name, ", ".join(properties) or "none", found or "none")
+            )
         for key, schema in properties.items():
             if key not in arguments:
                 continue
@@ -5199,13 +5216,39 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _mode_tool_call(self, name, arguments):
-        """(payload, row_count) of a tool of the question's mode's tools model, run as the employee.
+        """(payload, row_count) of a tool of the question's mode's tools model, run as the employee in a tool
+        scope, which `_execute` opens.
 
-        Not in a tool scope, as report_save: a mode's tool writes only its
-        own draft, in a transaction of its own. The payload is text, a dict
-        sent as JSON, or a list of content blocks.
+        What the tool writes through its env is rolled back with the scope,
+        so the job's transaction never holds a row it locked through the
+        Claude calls to come: the tool writes its draft in a cursor of its
+        own, as AssistantMode says. The payload is text, a dict sent as JSON,
+        or a list of content blocks.
         """
         return self.env[self._assistant_mode().tools_model]._ai_tool_call(name, arguments)
+
+    @api.model
+    def _check_content_blocks(self, blocks):
+        """Fail, naming why, on a document block the API would refuse, which would end the whole answer: a base64
+        source that is no PDF, or larger than MAX_DOCUMENT_BYTES."""
+        for block in blocks:
+            source = block.get("source") if isinstance(block, dict) and block.get("type") == "document" else None
+            if not (isinstance(source, dict) and source.get("type") == "base64"):
+                continue
+            data = source.get("data") or ""
+            if not isinstance(data, str):
+                raise AiToolError("The tool returned a document whose data is not base64 text.")
+            if len(data) * 3 // 4 - data[-2:].count("=") > MAX_DOCUMENT_BYTES:
+                raise AiToolError(
+                    "The tool returned a document larger than the %s MB the API reads."
+                    % (MAX_DOCUMENT_BYTES // (1024 * 1024))
+                )
+            try:
+                header = base64.b64decode(data[:8])
+            except (binascii.Error, ValueError):
+                header = b""
+            if not header.startswith(b"%PDF"):
+                raise AiToolError("The tool returned a document that is not a PDF.")
 
     @api.model
     def _execute(self, name, arguments):
@@ -5225,7 +5268,10 @@ class AiAssistantTools(models.AbstractModel):
                         payload, documents = self._tool_module_docs(**arguments)
                     row_count = len(documents)
                 elif name not in TOOL_NAMES + REPORT_TOOL_NAMES:
-                    payload, row_count = self._mode_tool_call(name, arguments)
+                    with self._tool_scope():
+                        payload, row_count = self._mode_tool_call(name, arguments)
+                    if isinstance(payload, list):
+                        self._check_content_blocks(payload)
                 else:
                     with self._tool_scope():
                         payload, row_count = getattr(self, f"_tool_{name}")(**arguments)
