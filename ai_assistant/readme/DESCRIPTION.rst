@@ -151,7 +151,8 @@ mode).
 The history is the last 10 answered questions asked before the question,
 oldest first: the record's for Ask AI, the conversation's in the app. Each
 goes with its latest answer: a new answer takes the place of the answer it
-answers again.
+answers again. An earlier question's file is named with its size; only the
+tools of the question it is attached to read it.
 
 The job's own transaction writes nothing; the answer is written in a short
 transaction of its own, only while the question is still pending, so a
@@ -774,7 +775,9 @@ closed it. *Review > To Review* lists these answers, the newest first;
 *Assistant Answers* has the same filter, *To Review*, next to *Fixed* and
 *Dismissed*. An answer's form shows *To Review*, *Review*, *Reviewed by*
 and *Reviewed on*, the answer it is a new answer to, and the new answers
-sent to it.
+sent to it; for a question of a mode, the mode by its label, its file, the
+question it retries and why it was refused. The list has an optional
+*Mode* column, and the search a *Mode* group, by the mode's key.
 
 The review buttons are for Settings administrators. *Fixed* and *Dismiss*,
 on the form of an answer to review or on a selection in the list, close

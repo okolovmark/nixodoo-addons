@@ -18,7 +18,9 @@
                             <field name="create_date"/>
                             <field name="user_id"/>
                             <field name="kind"/>
+                            <field name="assistant_mode_label" attrs="{'invisible': [('assistant_mode_label', '=', False)]}"/>
                             <field name="state" widget="badge" decoration-success="state == 'answered'" decoration-warning="state == 'pending'" decoration-danger="state == 'unavailable'"/>
+                            <field name="refusal_reason" attrs="{'invisible': [('refusal_reason', '=', False)]}"/>
                             <field name="feedback"/>
                             <field name="not_covered"/>
                         </group>
@@ -28,6 +30,7 @@
                             <field name="company_id"/>
                             <field name="allowed_company_ids" widget="many2many_tags"/>
                             <field name="conversation_id"/>
+                            <field name="retry_of_id" attrs="{'invisible': [('retry_of_id', '=', False)]}"/>
                             <field name="latency_ms"/>
                             <field name="prompt_chars"/>
                         </group>
@@ -67,6 +70,7 @@
                     </group>
                     <group>
                         <field name="question"/>
+                        <field name="attachment_id" attrs="{'invisible': [('attachment_id', '=', False)]}"/>
                         <field name="answer"/>
                         <field name="report_ids" widget="many2many_tags" attrs="{'invisible': [('report_ids', '=', [])]}"/>
                         <field name="error"/>
@@ -97,6 +101,7 @@
                 <field name="model" optional="show"/>
                 <field name="cost" optional="show" sum="Total"/>
                 <field name="kind" optional="hide"/>
+                <field name="assistant_mode_label" optional="hide"/>
                 <field name="input_tokens" optional="hide"/>
                 <field name="output_tokens" optional="hide"/>
                 <field name="latency_ms" optional="hide"/>
@@ -159,6 +164,7 @@
                 <group expand="0" string="Group By">
                     <filter string="Employee" name="group_user" context="{'group_by': 'user_id'}"/>
                     <filter string="Model" name="group_res_model" context="{'group_by': 'res_model'}"/>
+                    <filter string="Mode" name="group_assistant_mode" context="{'group_by': 'assistant_mode'}"/>
                 </group>
             </search>
         </field>

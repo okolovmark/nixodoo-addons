@@ -6,10 +6,14 @@ from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import patch
 
+from lxml import etree
+from psycopg2 import errors as pg_errors
+
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 from odoo.tools import human_size, mute_logger
+from odoo.tools.safe_eval import safe_eval
 
 from odoo.addons.ai_assistant.models.ai_assistant_engine import (
     ASSISTANT_SYSTEM_PROMPT,
@@ -19,7 +23,7 @@ from odoo.addons.ai_assistant.models.ai_assistant_engine import (
     PREPARE_FAILED,
     PREPARE_TIMED_OUT,
 )
-from odoo.addons.ai_assistant.models.ai_assistant_exchange import APP_DRAFT_NOTIFICATION
+from odoo.addons.ai_assistant.models.ai_assistant_exchange import APP_DRAFT_NOTIFICATION, FINISH_TRIES
 from odoo.addons.ai_assistant.models.ai_assistant_mode import AssistantMode
 from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     ASSISTANT_PREFIX,
@@ -477,6 +481,29 @@ class TestAiAssistantModes(ModeCase):
             outcome = engine._answer(self.employee, "Draft it.", mode=MODE.key, history_turns=[])
         self.assertEqual(outcome.answer, "Drafted.", "the AI Assistant's open breaker is not the mode's")
 
+    def test_a_mode_s_breaker_opens_as_the_ai_assistant_s_settings_say_unless_it_has_its_own(self):
+        icp = self.env["ir.config_parameter"].sudo()
+        mode_prefix = MODE_BREAKER_PREFIX % MODE.key
+        icp.set_param(f"{ASSISTANT_PREFIX}.circuit_threshold", "2")
+        icp.set_param(f"{ASSISTANT_PREFIX}.circuit_cooldown_seconds", "60")
+        engine = self.env["ai.assistant.engine"]
+
+        def seconds_open_after_failures(failures):
+            icp.set_param(f"{mode_prefix}.claude_consecutive_failures", "0")
+            icp.set_param(f"{mode_prefix}.claude_circuit_open_until", "0")
+            open_seconds = []
+            for _failure in range(failures):
+                with self._claude(api_timeout()):
+                    engine._answer(self.employee, "Draft it.", mode=MODE.key, history_turns=[])
+                open_until = float(icp.get_param(f"{mode_prefix}.claude_circuit_open_until") or 0)
+                open_seconds.append(round(open_until - time.time(), -1) if open_until else 0)
+            return open_seconds
+
+        self.assertEqual(seconds_open_after_failures(2), [0, 60], "the AI Assistant's threshold and cooldown")
+        icp.set_param(f"{mode_prefix}.circuit_threshold", "3")
+        icp.set_param(f"{mode_prefix}.circuit_cooldown_seconds", "600")
+        self.assertEqual(seconds_open_after_failures(3), [0, 0, 600], "the mode's own parameters win")
+
     def test_a_new_answer_to_a_mode_question_is_asked_in_its_mode_with_a_copy_of_its_file(self):
         _conversation, exchange = self._unanswered(attachment=csv_file())
         with trap_jobs() as trap:
@@ -544,6 +571,45 @@ class TestAiAssistantModes(ModeCase):
         with self._without_mode():
             self.assertIn("you no longer have access to this assistant mode.", group_lost._answer_html())
 
+    def test_a_refusal_keeps_the_reason_decided_with_it_on_every_try(self):
+        _conversation, exchange, trap = self._mode_ask()
+        exchange_cls = type(exchange)
+        original_refusal, original_close = exchange_cls._app_refusal, exchange_cls._close_unanswered
+        closes = []
+
+        def refusal_while_the_mode_is_gone(record):
+            with self._without_mode():
+                return original_refusal(record)
+
+        def close_after_conflicts(record, error, refusal_reason=None):
+            closes.append(refusal_reason)
+            if len(closes) <= FINISH_TRIES:
+                raise pg_errors.SerializationFailure()
+            return original_close(record, error, refusal_reason=refusal_reason)
+
+        with (
+            patch.object(exchange_cls, "_app_refusal", refusal_while_the_mode_is_gone),
+            patch.object(exchange_cls, "_close_unanswered", close_after_conflicts),
+            self._claude() as claude,
+        ):
+            trap.perform_enqueued_jobs()
+        claude.create.assert_not_called()
+        self.assertEqual(closes, ["mode_removed"] * (FINISH_TRIES + 1), "the last try closes with the same reason")
+        exchange.invalidate_recordset()
+        self.assertEqual(
+            (exchange.state, exchange.refusal_reason, exchange._refusal_reason()),
+            ("unavailable", "mode_removed", "mode_access"),
+            "kept although the mode was back when the row closed",
+        )
+
+    def test_a_close_keeps_the_reason_given_and_decides_one_only_when_given_none(self):
+        _conversation, given_none, _trap = self._mode_ask()
+        _conversation, given_no_reason, _trap = self._mode_ask()
+        self._lose_mode_group()
+        given_none._close_unanswered("Refused.")
+        given_no_reason._close_unanswered("Refused.", refusal_reason=False)
+        self.assertEqual((given_none.refusal_reason, given_no_reason.refusal_reason), ("mode_access", False))
+
     def test_an_owner_who_lost_the_mode_reads_rates_and_retries_nothing_of_it(self):
         conversation, exchange = self._unanswered()
         self.assertTrue(exchange._app_can_retry())
@@ -604,6 +670,56 @@ class TestAiAssistantModes(ModeCase):
         _conversation, long_named, _trap = self._mode_ask(attachment=csv_file(name="parts " * 40 + ".csv"))
         self.assertEqual(len(long_named.attachment_id.name), 120)
         self.assertTrue(long_named.attachment_id.name.endswith(".csv"), "cut before its extension")
+
+    def test_an_earlier_question_s_file_is_named_in_the_history_and_read_by_its_own_question_alone(self):
+        conversation, _first, trap = self._mode_ask(attachment=csv_file())
+        with self._claude(claude_turn([text("Drafted.")], "end_turn")):
+            trap.perform_enqueued_jobs()
+        lines = "part,quantity\nnut,8\n"
+        _conversation, _second, trap = self._mode_ask(
+            "And these?", conversation=conversation, attachment=csv_file(lines, "lines.csv")
+        )
+        lookup = claude_turn([tool_use("draft_read_file", {})], "tool_use")
+        with self._claude(lookup, claude_turn([text("Drafted too.")], "end_turn")) as claude:
+            trap.perform_enqueued_jobs()
+        first_request, second_request = claude.create.call_args_list
+        history_question, history_answer = first_request.kwargs["messages"][:2]
+        self.assertEqual(
+            (history_question["content"], history_answer["content"]),
+            (f"Draft it.\n\n(File attached: parts.csv, {len(FILE_TEXT)} bytes)", "Drafted."),
+        )
+        [result] = second_request.kwargs["messages"][-1]["content"]
+        self.assertEqual((result["content"], result["is_error"]), (lines, False), "the tool reads its question's file")
+
+    def test_the_review_screens_show_a_question_s_mode_by_its_label_its_file_its_retry_and_its_refusal(self):
+        conversation, exchange = self._unanswered(attachment=csv_file())
+        with trap_jobs():
+            conversation.with_user(self.employee).app_retry(exchange.id)
+        retry = exchange.search([("retry_of_id", "=", exchange.id)])
+        self.assertEqual(
+            (retry.assistant_mode_label, retry.retry_of_id, exchange.attachment_id.name),
+            (MODE.label, exchange, "parts.csv"),
+        )
+        with self._without_mode():
+            retry.invalidate_recordset(["assistant_mode_label"])
+            self.assertEqual(retry.assistant_mode_label, MODE.key, "by its key once the AI Assistant lost the mode")
+
+        exchanges = self.env["ai.assistant.exchange"].with_user(self.administrator)
+        views = exchanges.get_views([(False, "form"), (False, "list"), (False, "search")])["views"]
+        form = etree.fromstring(views["form"]["arch"])
+        for name in ("assistant_mode_label", "attachment_id", "retry_of_id", "refusal_reason"):
+            self.assertTrue(form.xpath(f"//field[@name='{name}']"), name)
+        tree = etree.fromstring(views["list"]["arch"])
+        self.assertEqual(tree.xpath("//field[@name='assistant_mode_label']/@optional"), ["hide"])
+        [group_by_mode] = etree.fromstring(views["search"]["arch"]).xpath("//filter[@name='group_assistant_mode']")
+        self.assertEqual(
+            (group_by_mode.get("string"), safe_eval(group_by_mode.get("context"))),
+            ("Mode", {"group_by": "assistant_mode"}),
+        )
+        groups = exchanges.read_group([("id", "in", (exchange | retry).ids)], ["assistant_mode"], ["assistant_mode"])
+        self.assertEqual(
+            [(group["assistant_mode"], group["assistant_mode_count"]) for group in groups], [(MODE.key, 2)]
+        )
 
     def test_what_the_preparation_writes_through_its_env_is_rolled_back(self):
         def prepare(tools, exchange):
