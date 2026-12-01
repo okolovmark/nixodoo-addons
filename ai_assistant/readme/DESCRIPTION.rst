@@ -109,7 +109,9 @@ AI Assistant's own two modes. In a mode:
   tools set while the employee waits shows at once, and each answer reloads
   the form. Unsaved changes are saved before the app reloads the form or
   leaves it; a save that fails keeps the user on the draft with their
-  changes. A draft the employee may not read is not shown;
+  changes, and once they save or discard them the form shows the draft or
+  answer that arrived meanwhile. A draft the employee may not read is not
+  shown;
 * in a mode that asks only its first Claude model (no fallback), an
   unanswered question gets *Retry* while it is the latest of its
   conversation, was not refused and did not run out of tool rounds or time.
