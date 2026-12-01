@@ -1,11 +1,43 @@
+import logging
+
 from odoo import _, api, models, release
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 
-from odoo.addons.ai_claude.models.ai_claude_gateway import NOT_COVERED
+from odoo.addons.ai_claude.models.ai_claude_gateway import (
+    CLAUDE_EFFORT_VALUES,
+    CLAUDE_MAX_TOOL_ROUNDS,
+    CLAUDE_TIMEOUT_SECONDS,
+    CLAUDE_TOOL_BUDGET_SECONDS,
+    NOT_COVERED,
+    positive_int,
+)
 
-from .ai_assistant_tools import ASSISTANT_PREFIX
+from .ai_assistant_exchange import ASSISTANT_GROUP
+from .ai_assistant_mode import AssistantMode
+from .ai_assistant_tools import ASSISTANT_CLAUDE_MAX_TOKENS, ASSISTANT_PREFIX
+
+_logger = logging.getLogger(__name__)
 
 CLAUDE_KEY_ENV = "ANTHROPIC_API_KEY"
+# A mode with settings of its own counts its models on this breaker, never on the AI Assistant's.
+MODE_BREAKER_PREFIX = "ai_assistant.mode_%s"
+MODE_INT_SETTINGS = {
+    "claude_max_tokens": ASSISTANT_CLAUDE_MAX_TOKENS,
+    "claude_timeout_seconds": CLAUDE_TIMEOUT_SECONDS,
+    "claude_max_tool_rounds": CLAUDE_MAX_TOOL_ROUNDS,
+    "claude_tool_budget_seconds": CLAUDE_TOOL_BUDGET_SECONDS,
+}
+MODE_CHAIN_OPTIONS = {
+    "claude_models": "models",
+    "claude_effort": "effort",
+    "claude_max_tokens": "max_tokens",
+    "claude_timeout_seconds": "timeout",
+    "claude_max_tool_rounds": "max_tool_rounds",
+    "claude_tool_budget_seconds": "tool_budget_seconds",
+}
+PREPARE_FAILED = "Preparing this question failed; tell the employee why: %s"
+PREPARE_FAILED_UNEXPECTED = "an unexpected error, which the administrators find in the server log."
+PREPARE_DENIED = "the employee may not read what it needs."
 # A constant, not a setting: a change to the prompt is a reviewed diff. It is
 # the same for every question and employee, so it stays cached with the tools;
 # what varies goes into the question's context block. Its %(...)s parts name the
@@ -80,24 +112,26 @@ class AiAssistantEngine(models.AbstractModel):
     ):
         """The AI Assistant's ClaudeOutcome for one question of `user`: an empty answer when no Claude model answered.
 
-        `mode` is "record" (Ask AI on `context_model` `res_id`) or "app",
-        which alone gets the report tools. `history_turns` are the earlier
+        `mode` is a key of `_assistant_modes`: "record" (Ask AI on
+        `context_model` `res_id`), "app" or a mode a module adds, which sets
+        the prompt, the tools and the models. `history_turns` are the earlier
         turns, oldest first. The tools run as `user` with
         `allowed_company_ids`, the companies selected when the question was
         asked, log their calls on `conversation` and `exchange`, and link the
         reports they save to `exchange`. Claude only: no other model answers.
         """
-        if mode not in MODE_PROMPTS:
-            raise ValueError("mode is one of %s, not %r" % (", ".join(MODE_PROMPTS), mode))
-        if not user.has_group("ai_assistant.group_ai_assistant"):
-            raise AccessError(_("%s may not use the AI Assistant.") % user.name)
+        modes = self._assistant_modes()
+        if mode not in modes:
+            raise ValueError("mode is one of %s, not %r" % (", ".join(modes), mode))
+        assistant_mode = modes[mode]
+        self._check_mode_access(assistant_mode, user)
         tools = self._assistant_tools(user, allowed_company_ids, conversation, exchange=exchange, mode=mode)
         tool_definitions = tools._tool_definitions()
         system = self._system_prompt(mode)
-        turns = [
-            *history_turns,
-            {"role": "user", "content": f"{tools._question_context(context_model, res_id)}\n\n{question}"},
-        ]
+        context_block = tools._question_context(
+            context_model, res_id, self._mode_context_lines(assistant_mode, tools, exchange)
+        )
+        turns = [*history_turns, {"role": "user", "content": f"{context_block}\n\n{question}"}]
         # The reports a model saved before the next one starts over: that one's first save replaces them.
         superseded_report_ids = []
 
@@ -110,6 +144,7 @@ class AiAssistantEngine(models.AbstractModel):
             )
 
         gateway = self.env["ai.claude.gateway"]
+        chain_options = self._mode_chain_options(assistant_mode)
         outcome = gateway._claude_chain(
             ASSISTANT_PREFIX,
             system,
@@ -117,14 +152,109 @@ class AiAssistantEngine(models.AbstractModel):
             tools=tool_definitions,
             tool_executor=execute,
             on_fallback=set_aside_saved_reports,
+            **chain_options,
         )
-        gateway._breaker_write("_claude_record", ASSISTANT_PREFIX, outcome)
+        gateway._breaker_write("_claude_record", chain_options.get("breaker_prefix", ASSISTANT_PREFIX), outcome)
         return outcome
 
     @api.model
+    def _assistant_modes(self):
+        """The AI Assistant's modes by key. A module adds one by overriding this method: super() and its own
+        AssistantMode."""
+        return {
+            "record": AssistantMode("record", _("Ask AI"), MODE_PROMPTS["record"]),
+            "app": AssistantMode("app", _("AI Assistant"), MODE_PROMPTS["app"], report_tools=True),
+        }
+
+    @api.model
+    def _check_mode_access(self, assistant_mode, user):
+        """Fail unless `user` may ask in `assistant_mode`: they have the AI Assistant and the mode's group."""
+        if not user.has_group(ASSISTANT_GROUP):
+            raise AccessError(_("%s may not use the AI Assistant.") % user.name)
+        if assistant_mode.group and not user.has_group(assistant_mode.group):
+            raise AccessError(_("%(user)s may not use %(mode)s.") % {"user": user.name, "mode": assistant_mode.label})
+
+    @api.model
+    def _mode_settings(self, assistant_mode):
+        """The MODE_SETTINGS of a mode with a settings_prefix: each its parameter under that prefix, or else the
+        mode's default, or else the AI Assistant's own."""
+        gateway = self.env["ai.claude.gateway"]
+        prefix, defaults = assistant_mode.settings_prefix, assistant_mode.defaults
+        default_models = defaults.get("claude_models") or gateway._claude_models(ASSISTANT_PREFIX)
+        if isinstance(default_models, str):
+            default_models = default_models.split(",")
+        efforts = (gateway._assistant_param(prefix, "claude_effort").strip(), defaults.get("claude_effort"))
+        settings = {
+            "claude_models": gateway._claude_models(prefix)
+            or [name.strip() for name in default_models if name.strip()],
+            "claude_effort": next(
+                (effort for effort in efforts if effort in CLAUDE_EFFORT_VALUES),
+                gateway._claude_effort(ASSISTANT_PREFIX),
+            ),
+        }
+        for setting, fallback in MODE_INT_SETTINGS.items():
+            default = positive_int(
+                defaults.get(setting), gateway._assistant_int_param(ASSISTANT_PREFIX, setting, fallback)
+            )
+            settings[setting] = gateway._assistant_int_param(prefix, setting, default)
+        return settings
+
+    @api.model
+    def _mode_chain_options(self, assistant_mode):
+        """The `_claude_chain` keywords of a question in `assistant_mode`: none for a mode that asks as the AI
+        Assistant does."""
+        options = {}
+        if assistant_mode.settings_prefix:
+            settings = self._mode_settings(assistant_mode)
+            options = {option: settings[setting] for setting, option in MODE_CHAIN_OPTIONS.items()}
+            options["breaker_prefix"] = MODE_BREAKER_PREFIX % assistant_mode.key
+        if not assistant_mode.fallback:
+            models = options.get("models") or self.env["ai.claude.gateway"]._claude_models(ASSISTANT_PREFIX)
+            options["models"] = models[:1]
+        return options
+
+    @api.model
+    def _mode_context_lines(self, assistant_mode, tools, exchange=None):
+        """The lines the question's context block adds: its attached file, and what the mode's tools model
+        prepares for it."""
+        exchange = exchange or self.env["ai.assistant.exchange"]
+        attachment = exchange.sudo().attachment_id
+        lines = []
+        if attachment:
+            lines.append(f"File attached to the question: {attachment.name}, {attachment.file_size} bytes")
+        if assistant_mode.tools_model:
+            lines.append(self._mode_prepared(assistant_mode, tools, exchange))
+        return [line for line in lines if line]
+
+    @api.model
+    def _mode_prepared(self, assistant_mode, tools, exchange):
+        """The text `_ai_mode_prepare` of the mode's tools model gives the question, run as the employee in a
+        savepoint; when it fails, why, for the model to tell the employee."""
+        try:
+            with self.env.cr.savepoint():
+                return tools.env[assistant_mode.tools_model]._ai_mode_prepare(exchange.with_env(tools.env)) or ""
+        except AccessError:
+            _logger.info("ai assistant: the %s mode may not prepare question %s", assistant_mode.key, exchange.id)
+            reason = PREPARE_DENIED
+        except UserError as error:
+            _logger.info(
+                "ai assistant: the %s mode could not prepare question %s: %s", assistant_mode.key, exchange.id, error
+            )
+            reason = str(error.args[0]) if error.args else PREPARE_FAILED_UNEXPECTED
+        except Exception:  # noqa: BLE001 -- the question is still answered, the model tells the employee
+            _logger.exception(
+                "ai assistant: the %s mode failed to prepare question %s", assistant_mode.key, exchange.id
+            )
+            reason = PREPARE_FAILED_UNEXPECTED
+        return PREPARE_FAILED % reason
+
+    @api.model
     def _system_prompt(self, mode):
-        """The system prompt of a question asked in `mode`."""
-        return "%s\n\n%s" % (ASSISTANT_SYSTEM_PROMPT % self._system_prompt_parts(), MODE_PROMPTS[mode])
+        """The system prompt of a question asked in `mode`, a key of `_assistant_modes`."""
+        return "%s\n\n%s" % (
+            ASSISTANT_SYSTEM_PROMPT % self._system_prompt_parts(),
+            self._assistant_modes()[mode].prompt,
+        )
 
     @api.model
     def _system_prompt_parts(self):
@@ -164,7 +294,7 @@ class AiAssistantEngine(models.AbstractModel):
     @api.model
     def _assistant_tools(self, user, allowed_company_ids=None, conversation=None, exchange=None, mode=None):
         """The tools bound to the employee, their language and timezone, and those of the companies they may use;
-        `mode` "app" opens the report tools."""
+        `mode`, a key of `_assistant_modes`, picks them."""
         return (
             self.env["ai.assistant.tools"]
             .with_user(user)

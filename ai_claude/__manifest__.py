@@ -1,7 +1,7 @@
 {
     "name": "AI Claude",
     "summary": "Answer an assistant's questions through the Claude Messages API, and review its AI conversations",
-    "version": "16.0.1.0.0",
+    "version": "16.0.1.1.0",
     "category": "Productivity",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",

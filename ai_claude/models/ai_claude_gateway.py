@@ -687,6 +687,10 @@ class AiClaudeGateway(models.AbstractModel):
         effort=None,
         timeout=None,
         output_format=None,
+        models=None,
+        max_tool_rounds=None,
+        tool_budget_seconds=None,
+        breaker_prefix=None,
     ):
         """The first answer of the assistant's Claude models, in their order. Never raises, writes nothing.
 
@@ -695,8 +699,13 @@ class AiClaudeGateway(models.AbstractModel):
         it, which share the workspace's limit. Any other model is the
         caller's: each assistant reaches it its own way. The outcome's
         prompt_chars counts the system prompt and the turns sent.
-        `max_tokens`, `effort` and `timeout` replace the assistant's own
-        parameters for this call; `output_format` goes to `_claude_call`.
+        `models`, `max_tokens`, `effort`, `timeout`, `max_tool_rounds` and
+        `tool_budget_seconds` replace the assistant's own parameters for this
+        call; `output_format` goes to `_claude_call`. `breaker_prefix` names
+        the breaker read in place of the assistant's, for a caller that counts
+        these models on a breaker of their own. Anthropic's server tools, which
+        the API runs itself, go before the function tools in `tools`: the cache
+        mark stays on the last function tool, and a pause_turn is sent back.
 
         With a tool executor each model runs the tool loop of `_claude_call`
         under the assistant's claude_max_tool_rounds and
@@ -707,9 +716,15 @@ class AiClaudeGateway(models.AbstractModel):
         of the one before did.
         """
         outcome = ClaudeOutcome()
-        if not self._claude_configured(prefix):
+        breaker_prefix = breaker_prefix or prefix
+        if models is None:
+            is_configured = self._claude_configured(prefix)
+            models = self._claude_models(prefix) if is_configured else []
+        else:
+            is_configured = bool(models and self._claude_key(prefix))
+        if not is_configured:
             return outcome
-        if self._claude_circuit_open(prefix):
+        if self._claude_circuit_open(breaker_prefix):
             return self._claude_circuit_open_outcome()
         try:
             client = self._claude_client(
@@ -731,14 +746,13 @@ class AiClaudeGateway(models.AbstractModel):
         if tool_executor:
             tool_loop = {
                 "tool_executor": tool_executor,
-                "max_tool_rounds": self._assistant_int_param(prefix, "claude_max_tool_rounds", CLAUDE_MAX_TOOL_ROUNDS),
-                "tool_budget_seconds": self._assistant_int_param(
-                    prefix, "claude_tool_budget_seconds", CLAUDE_TOOL_BUDGET_SECONDS
-                ),
+                "max_tool_rounds": max_tool_rounds
+                or self._assistant_int_param(prefix, "claude_max_tool_rounds", CLAUDE_MAX_TOOL_ROUNDS),
+                "tool_budget_seconds": tool_budget_seconds
+                or self._assistant_int_param(prefix, "claude_tool_budget_seconds", CLAUDE_TOOL_BUDGET_SECONDS),
             }
-        models = self._claude_models(prefix)
         for index, model in enumerate(models):
-            if index and self._claude_circuit_open_now(prefix):
+            if index and self._claude_circuit_open_now(breaker_prefix):
                 outcome.attempts.append(Attempt("Claude", "circuit_open", called=False))
                 break
             if index and on_fallback:

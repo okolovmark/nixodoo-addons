@@ -394,6 +394,46 @@ class TestClaudeToolLoop(AiClaudeCase):
         self.gateway._claude_record(PREFIX, both_down)
         self.assertEqual(icp.get_param(f"{PREFIX}.claude_consecutive_failures"), "1", "a real outage counts")
 
+    def test_the_caller_s_models_and_tool_limits_replace_the_assistant_s(self):
+        executor = Mock(return_value=("[]", False))
+        turns = [claude_turn([tool_use("fields", {"model": "x"}, f"toolu_{index}")], "tool_use") for index in range(2)]
+        with self._claude(*turns) as create:
+            outcome = self.gateway._claude_chain(
+                PREFIX,
+                "system",
+                [QUESTION],
+                tools=TOOLS,
+                tool_executor=executor,
+                models=["claude-opus-5-5"],
+                max_tool_rounds=1,
+                tool_budget_seconds=60,
+            )
+        self.assertEqual([call.kwargs["model"] for call in create.call_args_list], ["claude-opus-5-5"] * 2)
+        [attempt] = outcome.attempts
+        self.assertEqual((attempt.model, attempt.kind), ("claude-opus-5-5", "tool_limit"))
+        self.assertIn("more than 1 rounds", attempt.error)
+
+        with self._claude() as create:
+            no_models = self.gateway._claude_chain(PREFIX, "system", [QUESTION], models=[])
+        create.assert_not_called()
+        self.assertEqual(no_models.attempts, [], "no model to ask is no Claude configured")
+
+    def test_a_breaker_prefix_is_read_in_place_of_the_assistant_s(self):
+        icp = self.env["ir.config_parameter"].sudo()
+        icp.set_param(f"{PREFIX}.claude_circuit_open_until", str(time.time() + 300))
+        with self._claude(claude_turn([text("Fine.")], "end_turn")) as create:
+            outcome = self.gateway._claude_chain(
+                PREFIX, "system", [QUESTION], models=["claude-haiku-5-5"], breaker_prefix=f"{PREFIX}.own"
+            )
+        self.assertEqual(outcome.answer, "Fine.", "the assistant's open breaker is not this one")
+        create.assert_called_once()
+
+        icp.set_param(f"{PREFIX}.own.claude_circuit_open_until", str(time.time() + 300))
+        with self._claude() as create:
+            outcome = self.gateway._claude_chain(PREFIX, "system", [QUESTION], breaker_prefix=f"{PREFIX}.own")
+        create.assert_not_called()
+        self.assertTrue(outcome.trace().startswith("Claude: circuit_open"))
+
 
 @tagged("post_install", "-at_install")
 class TestAssistantMarkers(TransactionCase):

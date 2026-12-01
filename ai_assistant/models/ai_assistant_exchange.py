@@ -1,5 +1,8 @@
+import base64
+import binascii
 import json
 import logging
+import os
 from datetime import timedelta
 from fnmatch import fnmatchcase
 
@@ -8,7 +11,7 @@ from psycopg2 import errors as pg_errors
 
 from odoo import Command, _, api, fields, models
 from odoo.exceptions import AccessError, MissingError, UserError
-from odoo.tools import format_datetime, plaintext2html
+from odoo.tools import format_datetime, human_size, plaintext2html
 
 from odoo.addons.ai_claude.models.ai_claude_gateway import (
     CLAUDE_KIND_LABELS,
@@ -31,6 +34,7 @@ ASK_AI_EXCLUDED_MODELS = "ai.*"
 ASSISTANT_PARTNER = "ai_assistant.partner_ai_assistant"
 ANSWER_NOTIFICATION = "ai_assistant/answer"
 APP_ANSWER_NOTIFICATION = "ai_assistant/app_answer"
+APP_DRAFT_NOTIFICATION = "ai_assistant/app_draft"
 APP_ACTION_TAG = "ai_assistant.app"
 APP_MENU = "ai_assistant.ai_assistant_app_menu"
 MAX_QUESTION_CHARS = 2000
@@ -140,6 +144,20 @@ class AiAssistantExchange(models.Model):
         help="The answer to review that an administrator had answered again by this one.",
     )
     reply_ids = fields.One2many("ai.assistant.exchange", "reply_to_id", string="New answers", readonly=True)
+    assistant_mode = fields.Char(
+        string="Mode",
+        readonly=True,
+        index="btree_not_null",
+        help="The mode of the AI Assistant app the question was asked in; empty for Ask AI and the app itself.",
+    )
+    attachment_id = fields.Many2one("ir.attachment", string="File", readonly=True)
+    retry_of_id = fields.Many2one(
+        "ai.assistant.exchange",
+        string="Retry of",
+        readonly=True,
+        index="btree_not_null",
+        help="The unanswered question that its asker asked again by this one.",
+    )
 
     @api.depends("feedback", "not_covered", "state", "review_state")
     def _compute_to_review(self):
@@ -148,6 +166,13 @@ class AiAssistantExchange(models.Model):
 
     def name_get(self):
         return [(exchange.id, question_quote(exchange.question)) for exchange in self]
+
+    def unlink(self):
+        """The question's file goes with it."""
+        attachments = self.sudo().attachment_id
+        result = super().unlink()
+        attachments.unlink()
+        return result
 
     def action_mark_fixed(self):
         """Close the selected answers still to review as Fixed: what made them wrong was corrected."""
@@ -314,11 +339,42 @@ class AiAssistantExchange(models.Model):
         return question
 
     @api.model
-    def _app_enqueue(self, conversation, question, allowed_company_ids=None):
+    def _app_file(self, assistant_mode, attachment):
+        """(name, raw) of the file a question in `assistant_mode` attaches, from the {"name", "data"} the web client
+        sends, its data in base64; None without one. UserError, naming the reason, for a file the mode refuses."""
+        if not attachment:
+            return None
+        name = str(attachment.get("name") or "") if isinstance(attachment, dict) else ""
+        if not assistant_mode.file_types:
+            raise UserError(_("%s takes no files. Send the question without one.") % assistant_mode.label)
+        if os.path.splitext(name)[1].lower() not in assistant_mode.file_types:
+            raise UserError(
+                _("The file %(name)s has a type that %(mode)s does not read. Attach a file of type %(types)s.")
+                % {"name": name, "mode": assistant_mode.label, "types": ", ".join(assistant_mode.file_types)}
+            )
+        try:
+            raw = base64.b64decode(attachment.get("data") or "", validate=True)
+        except (binascii.Error, TypeError, ValueError):
+            raise UserError(_("The file %s could not be read. Attach it again.") % name) from None
+        if len(raw) > assistant_mode.max_file_bytes:
+            raise UserError(
+                _("The file %(name)s is %(size)s, larger than the %(max)s that %(mode)s takes. Attach a smaller file.")
+                % {
+                    "name": name,
+                    "size": human_size(len(raw)),
+                    "max": human_size(assistant_mode.max_file_bytes) or "0 bytes",
+                    "mode": assistant_mode.label,
+                }
+            )
+        return name, raw
+
+    @api.model
+    def _app_enqueue(self, conversation, question, allowed_company_ids=None, file=None, retry_of=None):
         """The exchange of a question in an AI Assistant app conversation, its answer queued.
 
-        It carries the conversation's screen and the companies selected when
-        the question was asked.
+        It carries the conversation's screen and mode, the companies selected
+        when the question was asked, the `file` (name, raw) it attaches and
+        the unanswered exchange it is a `retry_of`.
         """
         user = self.env.user
         company_ids = self.env["ai.assistant.engine"]._asker_company_ids(user, allowed_company_ids)
@@ -332,8 +388,17 @@ class AiAssistantExchange(models.Model):
                 "allowed_company_ids": [Command.set(company_ids)],
                 "question": question,
                 "conversation_id": conversation.id,
+                "assistant_mode": conversation.assistant_mode or False,
+                "retry_of_id": retry_of.id if retry_of else False,
             }
         )
+        if file:
+            name, raw = file
+            exchange.attachment_id = (
+                self.env["ir.attachment"]
+                .sudo()
+                .create({"name": name, "raw": raw, "res_model": self._name, "res_id": exchange.id})
+            )
         exchange.with_delay(
             description=_("AI Assistant: answer question %s") % exchange.id,
             identity_key=exchange._answer_job_key(),
@@ -494,15 +559,15 @@ class AiAssistantExchange(models.Model):
         exchange = self.sudo().exists()
         if len(exchange) != 1 or exchange.state != "pending":
             return
-        user = exchange.user_id
-        if not user.has_group(ASSISTANT_GROUP):
-            exchange._close_in_own_cursor("_close_unanswered", error=_("%s may not use the AI Assistant.") % user.name)
+        refusal = exchange._app_refusal()
+        if refusal:
+            exchange._close_in_own_cursor("_close_unanswered", error=refusal)
             self.env.invalidate_all()
             return
         outcome = self.env["ai.assistant.engine"]._answer(
-            user,
+            exchange.user_id,
             exchange.question,
-            mode="app",
+            mode=exchange.assistant_mode or "app",
             history_turns=exchange._history(),
             context_model=exchange.res_model or None,
             res_id=exchange.res_id or None,
@@ -512,6 +577,45 @@ class AiAssistantExchange(models.Model):
         )
         exchange._in_own_cursor("_app_finish", outcome=outcome)
         self.env.invalidate_all()
+
+    def _app_refusal(self):
+        """Why the asker may no longer have the question answered in its mode, or False."""
+        self.ensure_one()
+        engine = self.env["ai.assistant.engine"]
+        mode = engine._assistant_modes().get(self.assistant_mode or "app")
+        if not mode:
+            return _("The AI Assistant no longer has the mode %s.") % self.assistant_mode
+        try:
+            engine._check_mode_access(mode, self.user_id)
+        except AccessError as error:
+            return str(error.args[0])
+        return False
+
+    def _has_later_question(self):
+        """Whether its conversation has a question after this one, read in a cursor of its own: a concurrent
+        Retry that held this row's lock committed its question after this transaction's snapshot."""
+        self.ensure_one()
+        with self.env.registry.cursor() as cr:
+            cr.execute(
+                "SELECT 1 FROM %s WHERE conversation_id = %%s AND id > %%s LIMIT 1" % self._table,
+                (self.sudo().conversation_id.id, self.id),
+            )
+            return bool(cr.fetchone())
+
+    def _app_can_retry(self):
+        """Whether its asker may ask the question again: the latest of its conversation, in a mode that asks only
+        its first model, which did not answer. A question that ran out of lookups would run out again."""
+        self.ensure_one()
+        exchange = self.sudo()
+        mode = self.env["ai.assistant.engine"]._assistant_modes().get(exchange.assistant_mode)
+        return bool(
+            mode
+            and not mode.fallback
+            and exchange.state == "unavailable"
+            and not exchange.is_refused
+            and not exchange._claude_ended_on_tool_limit()
+            and exchange.id == max(exchange.conversation_id.assistant_exchange_ids.ids, default=0)
+        )
 
     def _history(self):
         """The questions asked before the one this exchange answers, the last HISTORY_EXCHANGES answered, oldest
@@ -834,10 +938,11 @@ class AiAssistantExchange(models.Model):
 
     def _app_message(self):
         """One question and its answer as the AI Assistant app shows them. A new answer carries, as reply_to,
-        the question it answers again, quoted, and when the asker asked it."""
+        the question it answers again, quoted, and when the asker asked it. A question of a mode adds its file,
+        the question it retries and whether it may be retried."""
         self.ensure_one()
         asked = self._asked_exchange()
-        return {
+        message = {
             "id": self.id,
             "question": self.question,
             "answer_html": self._answer_html(),
@@ -853,6 +958,16 @@ class AiAssistantExchange(models.Model):
             if self.reply_to_id
             else False,
         }
+        if self.assistant_mode:
+            attachment = self.sudo().attachment_id
+            message.update(
+                {
+                    "attachment": {"id": attachment.id, "name": attachment.name} if attachment else False,
+                    "retry_of_id": self.retry_of_id.id or False,
+                    "can_retry": self._app_can_retry(),
+                }
+            )
+        return message
 
     def _ask_ai_post(self, body, partner_ids=None):
         """Post on the record as the AI Assistant, in reply to the question: an internal note that notifies

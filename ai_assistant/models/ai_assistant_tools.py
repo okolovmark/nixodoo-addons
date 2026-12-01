@@ -5063,9 +5063,9 @@ class AiAssistantTools(models.AbstractModel):
         ]
 
     @api.model
-    def _question_context(self, context_model=None, res_id=None):
-        """The context block of a question: the employee, now in their timezone, their companies, the record; the
-        URL tokens in their names redacted."""
+    def _question_context(self, context_model=None, res_id=None, extra_lines=()):
+        """The context block of a question: the employee, now in their timezone, their companies, the record, then
+        `extra_lines`; the URL tokens in their names redacted."""
         self._check_runs_as_employee()
         user = self.env.user
         timezone = user.tz or "UTC"
@@ -5077,6 +5077,7 @@ class AiAssistantTools(models.AbstractModel):
         ]
         if context_model:
             lines.append(self._context_record_line(context_model, res_id))
+        lines.extend(extra_lines)
         return "<context>\n%s\n</context>" % self._without_url_tokens("\n".join(lines))
 
     @api.model
@@ -5108,25 +5109,55 @@ class AiAssistantTools(models.AbstractModel):
             yield
 
     @api.model
+    def _assistant_mode(self):
+        """The AssistantMode of the question the tools answer; None outside a mode, which gets the read tools alone."""
+        return self.env["ai.assistant.engine"]._assistant_modes().get(self.env.context.get("ai_assistant_mode"))
+
+    @api.model
+    def _builtin_tool_definitions(self):
+        """The definitions, as written, of this module's tools the question's mode offers: the read tools, and the
+        report tools in the AI Assistant app."""
+        mode = self._assistant_mode()
+        definitions = TOOL_DEFINITIONS if mode is None or mode.read_tools else []
+        if mode and mode.report_tools:
+            definitions = definitions + REPORT_TOOL_DEFINITIONS
+        return definitions
+
+    @api.model
+    def _mode_tool_definitions(self):
+        """The definitions of the tools of the question's mode's own tools model."""
+        mode = self._assistant_mode()
+        if not (mode and mode.tools_model):
+            return []
+        return self.env[mode.tools_model]._ai_tool_definitions()
+
+    @api.model
     def _tool_names(self):
-        """The tools of the question's mode: the report tools only in the AI Assistant app."""
-        if self.env.context.get("ai_assistant_mode") == "app":
-            return TOOL_NAMES + REPORT_TOOL_NAMES
-        return TOOL_NAMES
+        """The tools of the question's mode that `_execute` runs: the API runs the mode's server tools."""
+        return tuple(
+            definition["name"] for definition in self._builtin_tool_definitions() + self._mode_tool_definitions()
+        )
 
     @api.model
     def _tool_definitions(self):
-        """The definitions of the tools of the question's mode, their descriptions in the words of `_tool_texts`,
-        report_save's naming the reply's token cap."""
+        """The definitions of the tools of the question's mode: its server tools first, so the cache mark falls
+        on a function tool, then this module's, their descriptions in the words of `_tool_texts`, report_save's
+        naming the reply's token cap, then the mode's own."""
+        mode = self._assistant_mode()
         texts = {"{%s}" % key: text for key, text in self._tool_texts().items()}
-        definitions = TOOL_DEFINITIONS
-        if self.env.context.get("ai_assistant_mode") == "app":
-            max_tokens = self._assistant_int_param("claude_max_tokens", ASSISTANT_CLAUDE_MAX_TOKENS)
+        if mode and mode.report_tools:
+            if mode.settings_prefix:
+                max_tokens = self.env["ai.assistant.engine"]._mode_settings(mode)["claude_max_tokens"]
+            else:
+                max_tokens = self._assistant_int_param("claude_max_tokens", ASSISTANT_CLAUDE_MAX_TOKENS)
             texts[REPLY_TOKENS_PLACEHOLDER] = str(max_tokens)
-            definitions = TOOL_DEFINITIONS + REPORT_TOOL_DEFINITIONS
         return [
-            {**definition, "description": filled_placeholders(definition["description"], texts)}
-            for definition in definitions
+            *(mode.server_tools if mode else ()),
+            *(
+                {**definition, "description": filled_placeholders(definition["description"], texts)}
+                for definition in self._builtin_tool_definitions()
+            ),
+            *self._mode_tool_definitions(),
         ]
 
     @api.model
@@ -5144,23 +5175,37 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _check_arguments(self, name, arguments):
-        """The arguments' keys and top-level types are those of the tool's schema, so a tool the API does not
-        hold to its schema (report_save is not strict) is refused in words naming the key, not on a TypeError."""
-        properties = next(
-            definition["input_schema"]["properties"]
-            for definition in TOOL_DEFINITIONS + REPORT_TOOL_DEFINITIONS
-            if definition["name"] == name
-        )
-        if not isinstance(arguments, dict) or set(arguments) != set(properties):
+        """The arguments' keys and top-level types are those of the tool's schema, every required key given, so a
+        tool the API does not hold to its schema (report_save is not strict) is refused in words naming the key,
+        not on a TypeError."""
+        definitions = TOOL_DEFINITIONS + REPORT_TOOL_DEFINITIONS
+        if name not in TOOL_NAMES + REPORT_TOOL_NAMES:
+            definitions = self._mode_tool_definitions()
+        input_schema = next(definition["input_schema"] for definition in definitions if definition["name"] == name)
+        properties = input_schema["properties"]
+        required = input_schema.get("required", list(properties))
+        if not isinstance(arguments, dict) or not set(required) <= set(arguments) <= set(properties):
             found = ", ".join(sorted(arguments)) if isinstance(arguments, dict) else type(arguments).__name__
             raise AiToolError("%s takes the arguments %s, not %s." % (name, ", ".join(properties), found or "none"))
         for key, schema in properties.items():
+            if key not in arguments:
+                continue
             expected = ARGUMENT_TYPES.get(schema.get("type"))
             value = arguments[key]
             if expected and (
                 not isinstance(value, expected) or (isinstance(value, bool) and schema["type"] != "boolean")
             ):
                 raise AiToolError("The argument %s of %s takes a JSON %s." % (key, name, schema["type"]))
+
+    @api.model
+    def _mode_tool_call(self, name, arguments):
+        """(payload, row_count) of a tool of the question's mode's tools model, run as the employee.
+
+        Not in a tool scope, as report_save: a mode's tool writes only its
+        own draft, in a transaction of its own. The payload is text, a dict
+        sent as JSON, or a list of content blocks.
+        """
+        return self.env[self._assistant_mode().tools_model]._ai_tool_call(name, arguments)
 
     @api.model
     def _execute(self, name, arguments):
@@ -5179,14 +5224,19 @@ class AiAssistantTools(models.AbstractModel):
                     with self._tool_scope():
                         payload, documents = self._tool_module_docs(**arguments)
                     row_count = len(documents)
+                elif name not in TOOL_NAMES + REPORT_TOOL_NAMES:
+                    payload, row_count = self._mode_tool_call(name, arguments)
                 else:
                     with self._tool_scope():
                         payload, row_count = getattr(self, f"_tool_{name}")(**arguments)
             if name in ROW_TOOLS:
                 payload = self._within_result_cap(payload, ROW_TOOLS[name])
                 row_count = len(payload[ROW_TOOLS[name]])
+            # A list is content blocks, a PDF document for one, which the API reads as they are.
             content = (
-                payload if isinstance(payload, str) else json.dumps(payload, default=json_value, ensure_ascii=False)
+                payload
+                if isinstance(payload, (str, list))
+                else json.dumps(payload, default=json_value, ensure_ascii=False)
             )
         except AiAccessError as exc:
             outcome, content = "denied", f"Not available: {exc}"
