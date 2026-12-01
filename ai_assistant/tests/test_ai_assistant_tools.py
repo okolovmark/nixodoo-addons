@@ -6198,7 +6198,14 @@ class TestAiDenyListNameCopies(DenyListTextCase):
 
     def setUp(self):
         super().setUp()
-        self.job, self.next_job = self.env["hr.job"].create([{"name": "AI Quokka Desk"}, {"name": "AI Wombat Desk"}])
+        # No creation log, whose shape depends on the installed modules: self.message is the job's first message, so
+        # Odoo's flat thread files self.reply under it.
+        self.job, self.next_job = (
+            self.env["hr.job"]
+            .with_context(mail_create_nolog=True)
+            .create([{"name": "AI Quokka Desk"}, {"name": "AI Wombat Desk"}])
+            .with_env(self.env)
+        )
         self.message = self.job.message_post(body="AI note on the job", message_type="comment")
         self.reply = self.job.message_post(
             body="AI reply on the job", message_type="comment", parent_id=self.message.id
@@ -6323,7 +6330,7 @@ class TestAiDenyListNameCopies(DenyListTextCase):
         return composed | titled | mailed | notice, plain
 
     def test_a_message_on_a_record_with_a_masked_name_shows_the_label_for_the_record_s_name(self):
-        self.assertEqual(self.message.record_name, "AI Quokka Desk")
+        self.assertEqual((self.message.record_name, self.reply.parent_id), ("AI Quokka Desk", self.message))
         self._deny_job_names()
         payload, is_error = self._search_read(
             self.reader, "mail.message", [["id", "in", self.messages.ids]], ["record_name", "parent_id"]
@@ -6335,8 +6342,7 @@ class TestAiDenyListNameCopies(DenyListTextCase):
                 (rows[message.id]["record_name"], rows[message.id]["display_name"]),
                 (DENIED_NAME_LABEL, DENIED_NAME_LABEL),
             )
-        # Odoo files a reply under the first message of the record's thread.
-        self.assertEqual(rows[self.reply.id]["parent_id"], [self.reply.parent_id.id, DENIED_NAME_LABEL])
+        self.assertEqual(rows[self.reply.id]["parent_id"], [self.message.id, DENIED_NAME_LABEL])
         self.assertEqual(
             (rows[self.plain_message.id]["record_name"], rows[self.plain_message.id]["display_name"]),
             (self.partner.display_name, self.partner.display_name),
