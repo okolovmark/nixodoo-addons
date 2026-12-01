@@ -89,7 +89,9 @@ million tokens for ``claude-haiku-5-5``, ``claude-sonnet-5-5`` and
 ``claude-opus-5-5``; a ``claude-haiku-5-5`` call past 100,000 input tokens,
 cache included, is billed whole at its higher rates. Each web search a
 response reports adds USD 0.01; a web fetch costs only its tokens. A model
-without a price costs 0.
+without a price costs 0. ``CLAUDE_1M_CONTEXT_MODELS`` names the models known
+to run a 1M-token context window, the same three, for a caller that holds a
+request to the API's limits per context window.
 
 ``_claude_deviations(outcome, fallback)`` gives the lines of what went off
 the normal path: a model that did not answer, why, and where the question
