@@ -14,8 +14,28 @@ function checkNoSidewaysScroll() {
 }
 
 // Kept in step with test_ai_assistant_mode_tour.py.
+const EDITED_DRAFT = "AI Assistant Draft Edited";
 const OTHER_DRAFT = "AI Assistant Draft Beta";
 const UNSENT_QUESTION = "Draft the parts.";
+
+/** Tell the app, as a tool would, that the conversation's draft is the contact `name`; mark the body `marker`. */
+async function setDraft(name, marker) {
+    const { orm, bus_service: bus } = odoo.__WOWL_DEBUG__.root.env.services;
+    const [[conversation], [draft]] = await Promise.all([
+        orm.searchRead("ai.conversation", [["assistant_mode", "=", "test_drafting"]], ["id"]),
+        orm.searchRead("res.partner", [["name", "=", name]], ["display_name"]),
+    ]);
+    bus.trigger("notification", [
+        {
+            type: "ai_assistant/app_draft",
+            payload: {
+                conversation_id: conversation.id,
+                draft: { model: "res.partner", id: draft.id, name: draft.display_name },
+            },
+        },
+    ]);
+    document.body.classList.add(marker);
+}
 
 const openedInTheMode = [
     {
@@ -107,23 +127,7 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
     {
         content: "A tool sets another draft while the form cannot be saved",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
-        run: async () => {
-            const { orm, bus_service: bus } = odoo.__WOWL_DEBUG__.root.env.services;
-            const [[conversation], [draft]] = await Promise.all([
-                orm.searchRead("ai.conversation", [["assistant_mode", "=", "test_drafting"]], ["id"]),
-                orm.searchRead("res.partner", [["name", "=", OTHER_DRAFT]], ["display_name"]),
-            ]);
-            bus.trigger("notification", [
-                {
-                    type: "ai_assistant/app_draft",
-                    payload: {
-                        conversation_id: conversation.id,
-                        draft: { model: "res.partner", id: draft.id, name: draft.display_name },
-                    },
-                },
-            ]);
-            document.body.classList.add("o_ai_assistant_tour_draft_set");
-        },
+        run: () => setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set"),
     },
     {
         content: "Start a new chat, which cannot save the draft",
@@ -142,7 +146,7 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
     {
         content: "Edit the draft",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
-        run: "text AI Assistant Draft Edited",
+        run: `text ${EDITED_DRAFT}`,
     },
     {
         content: "Save the draft",
@@ -151,6 +155,42 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
     {
         content: "Once saved, the pane shows the draft the tool set",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => {},
+    },
+    {
+        content: "Empty the name of that draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
+        run: "remove_text",
+    },
+    {
+        content: "A tool sets the first draft again while the form cannot be saved",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
+        run: () => setDraft(EDITED_DRAFT, "o_ai_assistant_tour_first_draft_set"),
+    },
+    {
+        content: "The form keeps its changes, its name marked invalid",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] input",
+        extra_trigger: "body.o_ai_assistant_tour_first_draft_set",
+        run: () => {},
+    },
+    {
+        content: "Discard the changes",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
+    },
+    {
+        content: "Once discarded, the pane shows the draft the tool set, as stored",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input:propValue("${EDITED_DRAFT}")`,
+        run: () => {},
+    },
+    {
+        content: "A tool sets the other draft again",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
+        run: () => setDraft(OTHER_DRAFT, "o_ai_assistant_tour_other_draft_set"),
+    },
+    {
+        content: "The pane shows the other draft, its emptied name discarded",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        extra_trigger: "body.o_ai_assistant_tour_other_draft_set",
         run: () => {},
     },
     {
