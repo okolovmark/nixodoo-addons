@@ -73,6 +73,25 @@ def pdf_blocks(raw):
     return [{"type": "document", "source": source}]
 
 
+def pdf_of_pages(pages):
+    """A PDF of `pages` blank pages, written out so that any PyPDF2 reads it."""
+    kids = " ".join(f"{3 + page} 0 R" for page in range(pages))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode(),
+        *[b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>"] * pages,
+    ]
+    pdf = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref_offset = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    return pdf + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref_offset)
+
+
 def csv_file(content=FILE_TEXT, name="parts.csv"):
     return {"name": name, "data": base64.b64encode(content.encode()).decode()}
 
@@ -799,6 +818,38 @@ class TestAiAssistantModes(ModeCase):
         self.assertIn("and this answer's earlier tools", second["content"])
         exchange.invalidate_recordset()
         self.assertEqual((exchange.state, exchange.answer), ("answered", "Read one."))
+
+    def test_the_pdf_pages_and_then_the_images_of_one_answer_are_held_under_the_api_s_limits(self):
+        two_reads = claude_turn(
+            [tool_use("draft_read_file", {}, "toolu_1"), tool_use("draft_read_file", {}, "toolu_2")], "tool_use"
+        )
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+        for limit, payload, refusal in (
+            (
+                "MAX_ANSWER_PDF_PAGES",
+                pdf_blocks(pdf_of_pages(3)),
+                "PDFs of 3 pages and this answer's earlier tools 3: together past the 5 pages",
+            ),
+            (
+                "MAX_ANSWER_IMAGES",
+                [image] * 3,
+                "3 images and this answer's earlier tools 3: together past the 5 images",
+            ),
+        ):
+            with self.subTest(limit):
+                self.tool_payload = payload
+                _conversation, exchange, trap = self._mode_ask()
+                with (
+                    patch(f"{TOOLS_MODULE}.{limit}", 5),
+                    self._claude(two_reads, claude_turn([text("Read one.")], "end_turn")) as claude,
+                ):
+                    trap.perform_enqueued_jobs()
+                first, second = claude.create.call_args_list[1].kwargs["messages"][-1]["content"]
+                self.assertEqual((first["content"], first["is_error"]), (payload, False))
+                self.assertTrue(second["is_error"], "the result past the limit never reaches the API")
+                self.assertIn(refusal, second["content"])
+                exchange.invalidate_recordset()
+                self.assertEqual((exchange.state, exchange.answer), ("answered", "Read one."))
 
     def test_a_model_that_starts_over_has_the_whole_budget_for_its_documents(self):
         engine_cls = type(self.env["ai.assistant.engine"])

@@ -1,5 +1,6 @@
 import base64
 import binascii
+import io
 import json
 import logging
 import math
@@ -22,6 +23,7 @@ from odoo import Command, _, api, fields, models, tools
 from odoo.exceptions import AccessError, MissingError
 from odoo.osv import expression
 from odoo.tools import frozendict, html2plaintext
+from odoo.tools.pdf import PdfFileReader
 from odoo.tools.query import Query
 from odoo.tools.sql import escape_psql
 
@@ -732,6 +734,10 @@ REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
 # The Messages API refuses a request past 32 MB, and an answer's documents and images stay in each later request
 # as base64: together they are held under this, which leaves room for the prompt and the other results.
 MAX_ANSWER_BLOCK_CHARS = 24 * 1024 * 1024
+# The Messages API's limits per request for the 1M-token context of the models ai_claude prices (100 each for a
+# 200k context): platform.claude.com/docs/en/build-with-claude/pdf-support and build-with-claude/vision.
+MAX_ANSWER_PDF_PAGES = 600
+MAX_ANSWER_IMAGES = 600
 BASE64_BLOCK_TYPES = ("document", "image")
 MAX_REPORT_TITLE_CHARS = 120
 MAX_REPORT_PAGE_CHARS = 100000
@@ -1157,9 +1163,23 @@ def base64_blocks(content):
     ]
 
 
-def base64_block_chars(content):
-    """The base64 characters of the document and image blocks of a tool's `content`, as the request carries them."""
-    return sum(len(block["source"].get("data") or "") for block in base64_blocks(content))
+def base64_block_counts(content):
+    """(base64 characters, PDF pages, images) of the document and image blocks of a tool's `content`, as the
+    request carries them."""
+    blocks = base64_blocks(content)
+    return (
+        sum(len(block["source"].get("data") or "") for block in blocks),
+        sum(pdf_page_count(block["source"].get("data")) for block in blocks if block["type"] == "document"),
+        sum(block["type"] == "image" for block in blocks),
+    )
+
+
+def pdf_page_count(data):
+    """The pages of the PDF in the base64 text `data`; a PDF the reader cannot parse counts as one."""
+    try:
+        return len(PdfFileReader(io.BytesIO(base64.b64decode(data)), strict=False).pages)
+    except Exception:  # noqa: BLE001 -- PyPDF2 raises errors of many kinds on a damaged file
+        return 1
 
 
 def with_patterns_after(patterns, runs_after):
@@ -5256,8 +5276,9 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _check_content_blocks(self, blocks):
         """Fail, naming why, on blocks the API would refuse, which would end the whole answer: base64 data that is
-        no text, a document that is no PDF, or documents and images past MAX_ANSWER_BLOCK_CHARS of base64 with
-        those the answer's earlier tool calls returned (ai_assistant_answer_block_chars)."""
+        no text, a document that is no PDF, or documents and images past MAX_ANSWER_BLOCK_CHARS of base64,
+        MAX_ANSWER_PDF_PAGES or MAX_ANSWER_IMAGES with those the answer's earlier tool calls returned
+        (ai_assistant_answer_block_chars, ai_assistant_answer_pdf_pages, ai_assistant_answer_images)."""
         for block in base64_blocks(blocks):
             data = block["source"].get("data") or ""
             if not isinstance(data, str):
@@ -5270,13 +5291,27 @@ class AiAssistantTools(models.AbstractModel):
                 header = b""
             if not header.startswith(b"%PDF"):
                 raise AiToolError("The tool returned a document that is not a PDF.")
-        block_chars = base64_block_chars(blocks)
-        earlier_chars = self.env.context.get("ai_assistant_answer_block_chars") or 0
+        block_chars, pdf_pages, images = base64_block_counts(blocks)
+        context = self.env.context
+        earlier_chars = context.get("ai_assistant_answer_block_chars") or 0
         if earlier_chars + block_chars > MAX_ANSWER_BLOCK_CHARS:
             raise AiToolError(
                 "The tool returned %.1f MB of documents and images in base64 and this answer's earlier tools %.1f MB:"
                 " together past the %.1f MB one answer may send to the API. Read fewer or smaller files."
                 % tuple(chars / (1024 * 1024) for chars in (block_chars, earlier_chars, MAX_ANSWER_BLOCK_CHARS))
+            )
+        earlier_pages = context.get("ai_assistant_answer_pdf_pages") or 0
+        if earlier_pages + pdf_pages > MAX_ANSWER_PDF_PAGES:
+            raise AiToolError(
+                "The tool returned PDFs of %s pages and this answer's earlier tools %s: together past the %s pages"
+                " one answer may send to the API. Read fewer or shorter PDFs."
+                % (pdf_pages, earlier_pages, MAX_ANSWER_PDF_PAGES)
+            )
+        earlier_images = context.get("ai_assistant_answer_images") or 0
+        if earlier_images + images > MAX_ANSWER_IMAGES:
+            raise AiToolError(
+                "The tool returned %s images and this answer's earlier tools %s: together past the %s images one"
+                " answer may send to the API. Read fewer images." % (images, earlier_images, MAX_ANSWER_IMAGES)
             )
 
     @api.model

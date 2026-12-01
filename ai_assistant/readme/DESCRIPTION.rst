@@ -935,9 +935,15 @@ with ``sudo()``. A mode's tool writes only the mode's draft records, never
 a business record.
 
 The documents and images the tools of one answer return share 24 MiB of
-base64, counted across its tool calls and from zero for a model that starts
-over. Past it, and for a document that is not a PDF or block data that is
-not a text, the tool gets an error result that says why.
+base64, 600 PDF pages and 600 images; the pages and images are the Messages
+API's limits per request for the 1M-token context of the models
+``ai_claude`` prices. They are counted across the answer's tool calls, from
+zero for a model that starts over. Past any of them, and for a document
+that is not a PDF or block data that is not a text, the tool gets an error
+result that says why, and its blocks never reach the API. A PDF whose pages
+the reader cannot count counts as one page. Anthropic's server tools,
+``web_fetch`` and ``web_search``, are bounded by their own ``max_uses`` and
+``max_content_tokens`` and lie outside this budget.
 
 The mode's module gives it a menu on a client action of the app::
 

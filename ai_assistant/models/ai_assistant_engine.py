@@ -16,7 +16,7 @@ from odoo.addons.ai_claude.models.ai_claude_gateway import (
 
 from .ai_assistant_exchange import ASSISTANT_GROUP, clean_file_name
 from .ai_assistant_mode import MODE_SETTINGS, AssistantMode
-from .ai_assistant_tools import ASSISTANT_CLAUDE_MAX_TOKENS, ASSISTANT_PREFIX, base64_block_chars
+from .ai_assistant_tools import ASSISTANT_CLAUDE_MAX_TOKENS, ASSISTANT_PREFIX, base64_block_counts
 
 _logger = logging.getLogger(__name__)
 
@@ -129,21 +129,25 @@ class AiAssistantEngine(models.AbstractModel):
         turns = [*history_turns, {"role": "user", "content": f"{context_block}\n\n{question}"}]
         # The reports a model saved before the next one starts over: that one's first save replaces them.
         superseded_report_ids = []
-        # The base64 of the documents and images the tools returned, which each later request of the model carries.
-        answer_block_chars = 0
+        # (base64 characters, PDF pages, images) of the documents and images the tools returned, which each later
+        # request of the model carries.
+        answer_blocks = (0, 0, 0)
 
         def start_over():
-            nonlocal answer_block_chars
+            nonlocal answer_blocks
             superseded_report_ids[:] = exchange._saved_report_ids() if exchange else []
-            answer_block_chars = 0
+            answer_blocks = (0, 0, 0)
 
         def execute(name, arguments):
-            nonlocal answer_block_chars
+            nonlocal answer_blocks
+            block_chars, pdf_pages, images = answer_blocks
             content, is_error = tools.with_context(
                 ai_assistant_superseded_report_ids=tuple(superseded_report_ids),
-                ai_assistant_answer_block_chars=answer_block_chars,
+                ai_assistant_answer_block_chars=block_chars,
+                ai_assistant_answer_pdf_pages=pdf_pages,
+                ai_assistant_answer_images=images,
             )._execute(name, arguments)
-            answer_block_chars += base64_block_chars(content)
+            answer_blocks = tuple(total + added for total, added in zip(answer_blocks, base64_block_counts(content)))
             return content, is_error
 
         gateway = self.env["ai.claude.gateway"]
