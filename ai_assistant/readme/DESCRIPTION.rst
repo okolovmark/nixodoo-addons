@@ -95,7 +95,8 @@ AI Assistant's own two modes. In a mode:
   rate, ask or retry; the answer job checks both again. A question whose
   asker lost the mode, or whose mode is no longer installed, is refused, and
   the refusal names the mode, or says *this assistant mode* once the mode is
-  gone;
+  gone. The question keeps the reason (*Asker lost the mode* or *Mode
+  removed*) as it stood when it was refused;
 * a mode that reads files has a paperclip in the composer: one file per
   question, of the mode's types and up to its size. The file is checked
   before anything is created (type by extension, size, readable content);
