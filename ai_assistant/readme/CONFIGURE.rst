@@ -56,6 +56,19 @@ The breaker and incident state, ``claude_consecutive_failures``,
 the module and is in *Settings > Technical > Parameters > System
 Parameters* (developer mode) only.
 
+**Modes.** A mode's menu and group come with the module that adds it. A
+mode with a ``settings_prefix`` reads ``claude_models``, ``claude_effort``,
+``claude_max_tokens``, ``claude_timeout_seconds``, ``claude_max_tool_rounds``
+and ``claude_tool_budget_seconds`` as ``<settings_prefix>.<name>``; an absent
+one, or an effort or number that is not valid, takes the mode's
+``defaults`` entry of that name, then the AI Assistant's own value. It asks
+with the AI Assistant's ``claude_key_env``. Its breaker reads
+``circuit_threshold`` and ``circuit_cooldown_seconds`` as
+``ai_assistant.mode_<key>.<name>`` (absent, 3 and 300), and its breaker and
+incident state are written under that prefix; its incident mails go to the
+AI Assistant's recipients. These are not in Settings: set them in *System
+Parameters*, or in the mode's module.
+
 Set the variable ``claude_key_env`` names in the environment of the Odoo
 service to a key of a workspace of the Anthropic Console of its own. That
 workspace's monthly spend limit caps what the AI Assistant costs; Odoo keeps
@@ -73,5 +86,8 @@ capacity in the job runner's ``channels`` line of ``odoo.conf``, for example
 ``root.ai_assistant:2``: it caps how many answers wait on Claude at once.
 
 A neutralized database has ``claude_models``, ``digest_recipients`` and
-``incident_emails`` blanked, so a copy of production never calls Claude,
-whatever key its host's environment holds, and mails nobody.
+``incident_emails`` blanked, so a copy of production mails nobody and never
+calls Claude for the AI Assistant, whatever key its host's environment
+holds. A mode with models of its own, in ``<settings_prefix>.claude_models``
+or its ``defaults``, keeps them: it calls Claude while the host's
+environment holds the key.

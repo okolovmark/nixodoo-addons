@@ -392,6 +392,7 @@ class AiAssistantExchange(models.Model):
 
     @api.model
     def _app_file_too_big(self, assistant_mode, name, size):
+        """The UserError, for the caller to raise, of the file `name` of `size` bytes past the mode's limit."""
         return UserError(
             _("The file %(name)s is %(size)s, larger than the %(max)s that %(mode)s takes. Attach a smaller file.")
             % {

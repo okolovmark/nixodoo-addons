@@ -2,7 +2,25 @@
   workspace's spend limit), the AI Assistant does not answer. There is no
   fallback to another model and no per-employee budget in Odoo, so one heavy user
   can spend the workspace's monthly limit for everyone.
-* It reads and never acts: it changes no record and offers no actions.
+* Its own tools read and never act: they change no record and offer no
+  actions. A mode's tools write that mode's draft records through a cursor
+  of their own; that they write nothing else is the mode module's
+  contract, which the AI Assistant does not check.
+* A mode's own Claude settings and its breaker's ``circuit_threshold`` and
+  ``circuit_cooldown_seconds`` are not in Settings: they are set in *System
+  Parameters* or by the mode's module.
+* Neutralizing a database blanks the AI Assistant's ``claude_models`` only:
+  a mode with models of its own, in its parameters or its ``defaults``,
+  still calls Claude in a neutralized copy whose host holds the key.
+* The administrators' views of questions and conversations do not show a
+  question's mode, file or the question it retries, nor a conversation's
+  mode or draft.
+* A follow-up question in a mode does not see an earlier question's file:
+  the history carries earlier questions as text, and the context block
+  names only the question's own file.
+* The 24 MiB budget for one answer's documents and images counts what the
+  mode's tools return, not what Anthropic's server tools bring into the
+  request, such as a fetched PDF.
 * An Ask AI answer is seen by everyone who can see the record. Text written
   into a record or an incoming email can steer an answer, but cannot make it
   change anything.

@@ -4,10 +4,11 @@
     "description": """
 The AI Assistant: Claude answers an employee's question from live Odoo data,
 which it reads through read-only tools that run as that employee, with the
-companies selected when the question was asked. It changes no record. The AI
-deny list keeps payroll, contracts, appraisals, private employee data, private
-addresses, bank details, secrets, signatures and the assistants' own records
-out of reach even when the employee may read them. Every tool call is logged
+companies selected when the question was asked. Its own tools change no
+record; a mode's tools may write that mode's draft records, never a business
+record. The AI deny list keeps payroll, contracts, appraisals, private
+employee data, private addresses, bank details, secrets, signatures and the
+assistants' own records out of reach even when the employee may read them. Every tool call is logged
 for the administrators; the data read is not. Claude only: no other model
 answers.
 
@@ -21,6 +22,13 @@ quick panel from the systray that carries the screen and record they have open.
 Conversations are private to their owner, who may delete them; administrators
 review them under the app's Review menu and set the assistant under its
 Configuration menu.
+
+Modes: another module adds a mode of the app under its own menu, with its
+prompt, access group, tools and Anthropic server tools, the files a question
+may attach, and Claude settings and a breaker of its own. The app lists the
+mode's own conversations, takes a file in the composer, shows the draft the
+mode's tools keep beside the chat, and offers Retry on an unanswered question
+of a mode that asks one model.
 
 To Review: the answers with a thumbs-down, not covered or not answered, Ask AI
 and app alike, wait under Review > To Review, and in a weekly digest mail,
