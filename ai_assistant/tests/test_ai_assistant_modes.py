@@ -80,6 +80,8 @@ class ModeCase(AppCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.employee.groups_id = [Command.link(cls.env.ref(MODE.group).id)]
+        # The AI Assistant's partner has no address: its notification mails go from the catchall domain's.
+        cls.env["ir.config_parameter"].sudo().set_param("mail.catchall.domain", "example.com")
 
     def setUp(self):
         super().setUp()
