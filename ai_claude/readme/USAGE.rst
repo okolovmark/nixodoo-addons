@@ -20,6 +20,12 @@ An assistant module depends on ``ai_claude`` and:
 * runs ``_claude_incident_check`` from a cron of its own, over its last 30
   minutes of questions (``CLAUDE_INCIDENT_WINDOW_MINUTES``).
 
+A caller that asks other models than its assistant's on a breaker of its
+own passes ``models`` and ``breaker_prefix`` to ``_claude_chain``, counts
+the outcome with ``_breaker_write("_claude_record", breaker_prefix,
+outcome)``, and checks its questions with ``_claude_incident_check`` on that
+prefix, with ``is_configured``.
+
 An assistant with a model of its own, asked after Claude, gives the words of
 that fallback in ``_claude_not_answered_sentence`` and
 ``_claude_incident_body``, names that model's lines of *Attempts* in
