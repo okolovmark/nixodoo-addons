@@ -30,6 +30,17 @@ installed, it says so and the report keeps its data), *Share* shows it to chosen
 *Export* downloads its data as xlsx, and the bin deletes it, for everyone it
 is shared with.
 
+**In a mode.** A mode another module adds opens from that module's menu
+and lists only its own conversations. When it reads files, attach one with
+the paperclip before you send: a file over the mode's size is refused when
+you pick it, one of another type when you send, and then nothing is sent.
+When its tools keep a draft, the draft's form shows beside the chat; on a
+phone, switch between them with *Chat* and *Draft*. Edit the draft there:
+your changes are saved before the app reloads it or you leave it, and when
+they cannot be saved you stay on the draft to correct them. In a mode that
+asks a single model, *Retry* under your latest question, when the model did
+not answer it, asks it again with its file.
+
 **A new answer to your question.** When an administrator has the AI
 Assistant answer one of your questions again, you are notified in your
 Inbox or by email. On a record the new answer is a note in reply to your

@@ -12,7 +12,8 @@ title ai_claude: the Claude layer and an assistant on it
 package "ai_claude" {
   abstract class "ai.claude.gateway" as Gateway {
     _claude_chain(prefix, system, turns,
-      tools, tool_executor, on_fallback, ...)
+      tools, tool_executor, on_fallback,
+      models, breaker_prefix, ...)
     _breaker_write("_claude_record", prefix, outcome)
     _claude_deviations(outcome, fallback)
     _claude_not_answered_sentence(fallback)
@@ -34,7 +35,7 @@ package "ai_claude" {
     _claude_trace_skip_prefixes()
     _claude_incident_body()
     _claude_incident_check(prefix, exchanges,
-      assistant_name, recipients)
+      assistant_name, recipients, is_configured)
   }
 
   class "ai.conversation" as Conversation <<mail.thread>> {

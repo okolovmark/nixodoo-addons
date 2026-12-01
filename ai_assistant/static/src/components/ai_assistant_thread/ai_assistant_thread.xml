@@ -7,7 +7,7 @@
                 <div t-if="!state.messages.length" class="o_ai_assistant_empty text-center text-muted my-5">
                     <i class="fa fa-comments-o fa-3x mb-3" aria-hidden="true"/>
                     <p class="mb-1">Ask about your data or how Odoo works here.</p>
-                    <p class="small mb-0">The AI Assistant reads with your access rights and changes nothing.</p>
+                    <p t-if="!modeKey" class="small mb-0">The AI Assistant reads with your access rights and changes nothing.</p>
                 </div>
                 <t t-foreach="state.messages" t-as="message" t-key="message.id">
                     <div t-if="!message.reply_to" class="d-flex justify-content-end mb-2">
@@ -16,6 +16,9 @@
                                 <br t-if="!line_first"/>
                                 <t t-esc="line"/>
                             </t>
+                            <div t-if="message.attachment" class="o_ai_assistant_question_file small text-truncate mt-1">
+                                <i class="fa fa-paperclip me-1" aria-hidden="true"/><t t-esc="message.attachment.name"/>
+                            </div>
                         </div>
                     </div>
                     <div class="d-flex mb-3">
@@ -39,6 +42,13 @@
                                                 t-on-click="() => this.props.onOpenReport(report.id)">Open</button>
                                     </div>
                                 </div>
+                                <button t-if="message.can_retry"
+                                        class="o_ai_assistant_retry btn btn-sm btn-secondary mt-2"
+                                        type="button"
+                                        t-att-disabled="isWaiting"
+                                        t-on-click="() => this.retry(message)">
+                                    <i class="fa fa-repeat me-1" aria-hidden="true"/>Retry
+                                </button>
                                 <div t-if="message.state === 'answered'" class="d-flex gap-2 mt-2">
                                     <button class="o_ai_assistant_rate_up btn btn-link p-0"
                                             type="button"
@@ -62,22 +72,52 @@
                     </div>
                 </t>
             </div>
-            <div class="o_ai_assistant_composer d-flex align-items-end gap-2 border-top p-2">
-                <textarea t-ref="composer"
-                          class="o_ai_assistant_question_input form-control"
-                          rows="2"
-                          maxlength="2000"
-                          placeholder="Ask the AI Assistant"
-                          t-model="state.draft"
-                          t-on-keydown="onKeydownComposer"/>
-                <button class="o_ai_assistant_send btn btn-primary"
-                        type="button"
-                        title="Send"
-                        aria-label="Send"
-                        t-att-disabled="!canSend"
-                        t-on-click="send">
-                    <i class="fa fa-paper-plane" aria-hidden="true"/>
-                </button>
+            <div class="o_ai_assistant_composer border-top p-2">
+                <div t-if="state.fileName" class="mb-2">
+                    <span class="o_ai_assistant_file badge rounded-pill bg-light text-dark border d-inline-flex align-items-center mw-100">
+                        <i class="fa fa-paperclip me-1" aria-hidden="true"/>
+                        <span class="text-truncate" t-esc="state.fileName"/>
+                        <button class="o_ai_assistant_file_remove btn btn-link text-reset p-0 ms-2"
+                                type="button"
+                                title="Remove the file"
+                                aria-label="Remove the file"
+                                t-on-click="removeFile">
+                            <i class="fa fa-times" aria-hidden="true"/>
+                        </button>
+                    </span>
+                </div>
+                <div class="d-flex align-items-end gap-2">
+                    <t t-if="fileTypes.length">
+                        <input t-ref="fileInput"
+                               class="o_ai_assistant_file_input d-none"
+                               type="file"
+                               t-att-accept="fileTypes.join(',')"
+                               t-on-change="onFileChange"/>
+                        <button class="o_ai_assistant_attach btn btn-light border"
+                                type="button"
+                                title="Attach a file"
+                                aria-label="Attach a file"
+                                t-att-disabled="isWaiting"
+                                t-on-click="() => this.fileInputRef.el.click()">
+                            <i class="fa fa-paperclip" aria-hidden="true"/>
+                        </button>
+                    </t>
+                    <textarea t-ref="composer"
+                              class="o_ai_assistant_question_input form-control"
+                              rows="2"
+                              maxlength="2000"
+                              t-att-placeholder="placeholder"
+                              t-model="state.draft"
+                              t-on-keydown="onKeydownComposer"/>
+                    <button class="o_ai_assistant_send btn btn-primary"
+                            type="button"
+                            title="Send"
+                            aria-label="Send"
+                            t-att-disabled="!canSend"
+                            t-on-click="send">
+                        <i class="fa fa-paper-plane" aria-hidden="true"/>
+                    </button>
+                </div>
             </div>
         </div>
     </t>

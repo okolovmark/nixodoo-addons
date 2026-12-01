@@ -2,23 +2,32 @@
 
 import { deserializeDateTime, formatDate } from "@web/core/l10n/dates";
 import { useBus, useService } from "@web/core/utils/hooks";
+import { sprintf } from "@web/core/utils/strings";
+import { getDataURLFromFile } from "@web/core/utils/urls";
 
 import { Component, markup, onWillStart, onWillUpdateProps, useEffect, useRef, useState } from "@odoo/owl";
 
 export const APP_ANSWER_NOTIFICATION = "ai_assistant/app_answer";
+export const APP_DRAFT_NOTIFICATION = "ai_assistant/app_draft";
 
 /**
  * One AI Assistant conversation: its questions and answers and the composer.
  * Without a conversation it is a new chat, which the first question creates.
  * Answers arrive from a queue job; the bus carries each one once it is written.
+ * In a mode that takes files the composer attaches one to the question, and
+ * an answer its only model did not give may be retried.
  */
 export class AiAssistantThread extends Component {
     setup() {
         this.orm = useService("orm");
         this.user = useService("user");
-        this.state = useState({ messages: [], draft: "", isSending: false });
+        this.notification = useService("notification");
+        this.state = useState({ messages: [], draft: "", fileName: "", isSending: false });
         this.messagesRef = useRef("messages");
         this.composerRef = useRef("composer");
+        this.fileInputRef = useRef("fileInput");
+        // The chosen File stays out of the reactive state: FileReader reads no proxy.
+        this.file = null;
         // The answers the bus carried, by message id: one may arrive before the app_ask or app_messages
         // response that still holds its question as pending.
         this.answers = new Map();
@@ -95,6 +104,75 @@ export class AiAssistantThread extends Component {
         return Boolean(this.state.draft.trim()) && !this.isWaiting;
     }
 
+    get modeKey() {
+        return this.props.mode?.key || false;
+    }
+
+    get fileTypes() {
+        return this.props.mode?.file_types || [];
+    }
+
+    get placeholder() {
+        if (!this.modeKey) {
+            return this.env._t("Ask the AI Assistant");
+        }
+        return sprintf(this.env._t("Ask %s"), this.props.mode.label);
+    }
+
+    fileSize(bytes) {
+        const units = [this.env._t("bytes"), this.env._t("KB"), this.env._t("MB"), this.env._t("GB")];
+        let size = bytes;
+        let unit = 0;
+        while (size >= 1024 && unit < units.length - 1) {
+            size /= 1024;
+            unit++;
+        }
+        return `${unit ? size.toFixed(1) : size} ${units[unit]}`;
+    }
+
+    onFileChange(ev) {
+        const [file] = ev.target.files;
+        ev.target.value = "";
+        if (!file) {
+            return;
+        }
+        if (file.size > this.props.mode.max_file_bytes) {
+            this.notification.add(
+                sprintf(
+                    this.env._t(
+                        "The file %(name)s is %(size)s, larger than the %(max)s that %(mode)s takes. Attach a smaller file."
+                    ),
+                    {
+                        name: file.name,
+                        size: this.fileSize(file.size),
+                        max: this.fileSize(this.props.mode.max_file_bytes),
+                        mode: this.props.mode.label,
+                    }
+                ),
+                { type: "danger" }
+            );
+            return;
+        }
+        this.file = file;
+        this.state.fileName = file.name;
+    }
+
+    removeFile() {
+        this.file = null;
+        this.state.fileName = "";
+    }
+
+    /** The chosen file as app_ask takes it: null without one, false when it was removed or replaced while it
+     * was read, which stops the send. */
+    async fileAttachment() {
+        const file = this.file;
+        if (!file) {
+            return null;
+        }
+        const dataUrl = await getDataURLFromFile(file);
+        return this.file === file && { name: file.name, data: dataUrl.split(",")[1] };
+    }
+
     answerHtml(message) {
         return markup(message.answer_html);
     }
@@ -113,12 +191,24 @@ export class AiAssistantThread extends Component {
         }
         this.state.isSending = true;
         try {
-            const result = await this.orm.call("ai.conversation", "app_ask", [this.state.draft], {
+            const kwargs = {
                 conversation_id: this.props.conversationId || false,
                 screen: this.props.screen,
                 allowed_company_ids: this.user.context.allowed_company_ids,
-            });
+            };
+            if (this.modeKey) {
+                kwargs.mode = this.modeKey;
+            }
+            const attachment = await this.fileAttachment();
+            if (attachment === false) {
+                return;
+            }
+            if (attachment) {
+                kwargs.attachment = attachment;
+            }
+            const result = await this.orm.call("ai.conversation", "app_ask", [this.state.draft], kwargs);
             this.state.draft = "";
+            this.removeFile();
             if (result.conversation.id === this.props.conversationId) {
                 this.showMessage(result.message);
             } else {
@@ -137,6 +227,21 @@ export class AiAssistantThread extends Component {
         }
     }
 
+    async retry(message) {
+        this.state.isSending = true;
+        try {
+            const result = await this.orm.call("ai.conversation", "app_retry", [
+                [this.props.conversationId],
+                message.id,
+            ]);
+            message.can_retry = false;
+            this.showMessage(result.message);
+            this.props.onAsked(result.conversation);
+        } finally {
+            this.state.isSending = false;
+        }
+    }
+
     async rate(message, feedback) {
         const ratedMessage = await this.orm.call(
             "ai.conversation",
@@ -151,6 +256,8 @@ AiAssistantThread.props = {
     conversationId: { type: [Number, Boolean] },
     // What the quick panel was opened on; the full page has none.
     screen: { type: Object, optional: true },
+    // The app's mode, as app_mode returns it; the quick panel is the app itself.
+    mode: { type: Object, optional: true },
     onAsked: Function,
     onOpenReport: Function,
 };

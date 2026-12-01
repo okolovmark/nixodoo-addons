@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="ai_assistant.AiAssistantDraft" owl="1">
+        <div class="o_ai_assistant_draft_form d-flex flex-column flex-grow-1 min-w-0">
+            <View t-props="viewProps" t-key="viewKey"/>
+        </div>
+    </t>
+
+</templates>
