@@ -29,6 +29,8 @@ CLAUDE_PRICES = {
 # second rates; the two cache rates are scaled from the published base rates.
 CLAUDE_PRICE_STEPS = {"claude-haiku-5-5": (100000, (0.50, 2.50, 0.625, 0.05))}
 CLAUDE_PRICE_STEP_WARNING = 80000
+# USD per web search on top of its tokens; a web fetch costs only its tokens.
+WEB_SEARCH_PRICE = 0.01
 
 # Kinds that count towards the Claude breaker; a refusal, an empty or a cut
 # answer is a working API.
@@ -163,7 +165,7 @@ def claude_prompt_tokens(usage):
 
 
 def claude_cost(model, usage):
-    """USD of one call, or None for a model without a price."""
+    """USD of one call, its web searches included, or None for a model without a price."""
     prices = CLAUDE_PRICES.get(model)
     if not prices:
         return None
@@ -176,7 +178,7 @@ def claude_cost(model, usage):
         + usage.get("output_tokens", 0) * output_price
         + usage.get("cache_write_tokens", 0) * cache_write_price
         + usage.get("cache_read_tokens", 0) * cache_read_price
-    ) / 1_000_000
+    ) / 1_000_000 + usage.get("web_search_requests", 0) * WEB_SEARCH_PRICE
 
 
 def claude_trace_kinds(trace, skip_prefixes=()):
@@ -186,13 +188,18 @@ def claude_trace_kinds(trace, skip_prefixes=()):
 
 
 def response_usage(response):
-    """The tokens of one Messages API response, by USAGE_KEYS."""
-    return {
+    """The tokens of one Messages API response, by USAGE_KEYS, and its web searches when it ran any."""
+    usage = {
         "input_tokens": response.usage.input_tokens or 0,
         "output_tokens": response.usage.output_tokens or 0,
         "cache_read_tokens": response.usage.cache_read_input_tokens or 0,
         "cache_write_tokens": response.usage.cache_creation_input_tokens or 0,
     }
+    server_tool_use = getattr(response.usage, "server_tool_use", None)
+    web_searches = getattr(server_tool_use, "web_search_requests", None) or 0
+    if web_searches:
+        usage["web_search_requests"] = web_searches
+    return usage
 
 
 def block_type(block):

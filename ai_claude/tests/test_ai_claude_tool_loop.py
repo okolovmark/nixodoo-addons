@@ -11,6 +11,7 @@ from odoo.tests import TransactionCase, tagged
 from odoo.addons.ai_claude.models.ai_claude_gateway import (
     NOT_COVERED,
     REACTION_FEEDBACK,
+    WEB_SEARCH_PRICE,
     Attempt,
     ClaudeOutcome,
     block_chars,
@@ -395,7 +396,13 @@ class TestClaudeToolLoop(AiClaudeCase):
         self.assertEqual(icp.get_param(f"{PREFIX}.claude_consecutive_failures"), "1", "a real outage counts")
 
     def test_the_caller_s_models_and_tool_limits_replace_the_assistant_s(self):
-        executor = Mock(return_value=("[]", False))
+        self.env["ir.config_parameter"].sudo().set_param(f"{PREFIX}.claude_tool_budget_seconds", "1")
+
+        def slow_tool(name, tool_input):
+            time.sleep(1.05)
+            return "[]", False
+
+        executor = Mock(side_effect=slow_tool)
         turns = [claude_turn([tool_use("fields", {"model": "x"}, f"toolu_{index}")], "tool_use") for index in range(2)]
         with self._claude(*turns) as create:
             outcome = self.gateway._claude_chain(
@@ -408,15 +415,34 @@ class TestClaudeToolLoop(AiClaudeCase):
                 max_tool_rounds=1,
                 tool_budget_seconds=60,
             )
-        self.assertEqual([call.kwargs["model"] for call in create.call_args_list], ["claude-opus-5-5"] * 2)
+        self.assertEqual(
+            [call.kwargs["model"] for call in create.call_args_list],
+            ["claude-opus-5-5"] * 2,
+            "past the assistant's 1 s budget, the caller's 60 s let the loop call again",
+        )
         [attempt] = outcome.attempts
         self.assertEqual((attempt.model, attempt.kind), ("claude-opus-5-5", "tool_limit"))
-        self.assertIn("more than 1 rounds", attempt.error)
+        self.assertIn("more than 1 rounds", attempt.error, "the caller's round cap ended it, not a budget")
 
         with self._claude() as create:
             no_models = self.gateway._claude_chain(PREFIX, "system", [QUESTION], models=[])
         create.assert_not_called()
         self.assertEqual(no_models.attempts, [], "no model to ask is no Claude configured")
+
+    def test_web_searches_add_their_fee_to_the_cost(self):
+        searched = claude_turn([text("Found.")], "end_turn")
+        searched.usage.server_tool_use = SimpleNamespace(web_search_requests=3, web_fetch_requests=2)
+        self.assertEqual(response_usage(searched), {**usage(), "web_search_requests": 3})
+        with self._claude(searched):
+            outcome = self.gateway._claude_chain(PREFIX, "system", [QUESTION])
+        [attempt] = outcome.attempts
+        self.assertEqual(attempt.usage, usage(), "searches are no tokens")
+        self.assertAlmostEqual(
+            attempt.cost,
+            claude_cost("claude-sonnet-5-5", usage()) + 3 * WEB_SEARCH_PRICE,
+            msg="each search is billed, a fetch only by its tokens",
+        )
+        self.assertAlmostEqual(outcome.billing_values()["cost"], attempt.cost)
 
     def test_a_breaker_prefix_is_read_in_place_of_the_assistant_s(self):
         icp = self.env["ir.config_parameter"].sudo()
