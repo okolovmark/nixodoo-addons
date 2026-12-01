@@ -1,5 +1,7 @@
 import logging
 
+from psycopg2 import errors as pg_errors
+
 from odoo import _, api, models, release
 from odoo.exceptions import AccessError, UserError
 
@@ -14,7 +16,7 @@ from odoo.addons.ai_claude.models.ai_claude_gateway import (
 
 from .ai_assistant_exchange import ASSISTANT_GROUP, clean_file_name
 from .ai_assistant_mode import MODE_SETTINGS, AssistantMode
-from .ai_assistant_tools import ASSISTANT_CLAUDE_MAX_TOKENS, ASSISTANT_PREFIX
+from .ai_assistant_tools import ASSISTANT_CLAUDE_MAX_TOKENS, ASSISTANT_PREFIX, base64_block_chars
 
 _logger = logging.getLogger(__name__)
 
@@ -30,6 +32,7 @@ MODE_INT_SETTINGS = {
 PREPARE_FAILED = "Preparing this question failed; tell the employee why: %s"
 PREPARE_FAILED_UNEXPECTED = "an unexpected error, which the administrators find in the server log."
 PREPARE_DENIED = "the employee may not read what it needs."
+PREPARE_TIMED_OUT = "the query took longer than the assistant allows and was stopped."
 # A constant, not a setting: a change to the prompt is a reviewed diff. It is
 # the same for every question and employee, so it stays cached with the tools;
 # what varies goes into the question's context block. Its %(...)s parts name the
@@ -126,14 +129,22 @@ class AiAssistantEngine(models.AbstractModel):
         turns = [*history_turns, {"role": "user", "content": f"{context_block}\n\n{question}"}]
         # The reports a model saved before the next one starts over: that one's first save replaces them.
         superseded_report_ids = []
+        # The base64 of the documents and images the tools returned, which each later request of the model carries.
+        answer_block_chars = 0
 
-        def set_aside_saved_reports():
+        def start_over():
+            nonlocal answer_block_chars
             superseded_report_ids[:] = exchange._saved_report_ids() if exchange else []
+            answer_block_chars = 0
 
         def execute(name, arguments):
-            return tools.with_context(ai_assistant_superseded_report_ids=tuple(superseded_report_ids))._execute(
-                name, arguments
-            )
+            nonlocal answer_block_chars
+            content, is_error = tools.with_context(
+                ai_assistant_superseded_report_ids=tuple(superseded_report_ids),
+                ai_assistant_answer_block_chars=answer_block_chars,
+            )._execute(name, arguments)
+            answer_block_chars += base64_block_chars(content)
+            return content, is_error
 
         gateway = self.env["ai.claude.gateway"]
         chain_options = self._mode_chain_options(assistant_mode)
@@ -143,7 +154,7 @@ class AiAssistantEngine(models.AbstractModel):
             turns,
             tools=tool_definitions,
             tool_executor=execute,
-            on_fallback=set_aside_saved_reports,
+            on_fallback=start_over,
             **chain_options,
         )
         gateway._breaker_write("_claude_record", chain_options.get("breaker_prefix", ASSISTANT_PREFIX), outcome)
@@ -238,15 +249,20 @@ class AiAssistantEngine(models.AbstractModel):
         """The text `_ai_mode_prepare` of the mode's tools model gives the question, run as the employee; when it
         fails, why, for the model to tell the employee.
 
-        It runs in a tool scope, rolled back whatever happens: a write
-        through the job's env would hold its rows locked through every Claude
-        call, and a tool writing the same row in its own cursor would then
-        wait on this thread forever. The draft is written in a cursor of its
-        own, as AssistantMode says.
+        It runs in a tool scope, rolled back whatever happens, under its
+        statement timeout: a write through the job's env would hold its rows
+        locked through every Claude call, and a tool writing the same row in
+        its own cursor would then wait on this thread forever. The draft is
+        written in a cursor of its own, as AssistantMode says.
         """
         try:
             with tools._tool_scope():
                 return tools.env[assistant_mode.tools_model]._ai_mode_prepare(exchange.with_env(tools.env)) or ""
+        except pg_errors.QueryCanceled:
+            _logger.info(
+                "ai assistant: the %s mode's preparation of question %s timed out", assistant_mode.key, exchange.id
+            )
+            reason = PREPARE_TIMED_OUT
         except AccessError:
             _logger.info("ai assistant: the %s mode may not prepare question %s", assistant_mode.key, exchange.id)
             reason = PREPARE_DENIED

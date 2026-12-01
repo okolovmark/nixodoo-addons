@@ -89,6 +89,7 @@ class AiConversation(models.Model):
         "assistant_exchange_ids.answer",
         "assistant_exchange_ids.state",
         "assistant_exchange_ids.is_refused",
+        "assistant_exchange_ids.refusal_reason",
         "assistant_exchange_ids.attempts",
         "assistant_exchange_ids.reply_to_id",
     )
@@ -263,7 +264,6 @@ class AiConversation(models.Model):
         """Ask the conversation's latest question again when its mode asks only its first model and that one did
         not answer. Returns the conversation and the new message, whose answer a queue job writes."""
         self._app_check(owner=True)
-        self._app_assistant_mode(self.assistant_mode)
         exchange = self.sudo().assistant_exchange_ids.filtered(lambda exchange: exchange.id == exchange_id)
         if exchange:
             # Two presses of Retry queue one question: the second waits here for the first to end.

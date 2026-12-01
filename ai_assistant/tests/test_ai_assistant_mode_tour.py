@@ -5,6 +5,10 @@ from odoo.tests import HttpCase, new_test_user, tagged
 
 from .test_ai_assistant_modes import MODE
 
+# Kept in step with ai_assistant_mode_tour.js.
+OTHER_DRAFT = "AI Assistant Draft Beta"
+UNSENT_QUESTION = "Draft the parts."
+
 
 class ModeTourCase(HttpCase):
     """The app opened on a conversation of MODE, whose draft is a contact."""
@@ -20,7 +24,9 @@ class ModeTourCase(HttpCase):
         cls.owner = new_test_user(
             cls.env, login="test_mode_owner", name="Mona Mode", groups="base.group_user,base.group_partner_manager"
         )
-        cls.draft = cls.env["res.partner"].create({"name": "AI Assistant Draft Acme"})
+        cls.draft, cls.other_draft = cls.env["res.partner"].create(
+            [{"name": "AI Assistant Draft Acme"}, {"name": OTHER_DRAFT}]
+        )
         cls.conversation = (
             cls.env["ai.conversation"]
             .sudo()
@@ -56,6 +62,11 @@ class TestAiAssistantModeTour(ModeTourCase):
     def test_the_draft_shows_beside_the_thread_and_is_saved_before_the_app_leaves_it(self):
         self._start_tour("ai_assistant_mode_draft_tour")
         self.assertEqual(self.draft.name, "AI Assistant Draft Edited")
+        self.assertEqual(self.other_draft.name, f"{OTHER_DRAFT} Edited", "the draft a tool set once the form saved")
+        self.assertFalse(
+            self.env["ai.assistant.exchange"].search_count([("question", "=", UNSENT_QUESTION)]),
+            "a question whose file was removed while it was read is not sent",
+        )
 
 
 @tagged("post_install", "-at_install")

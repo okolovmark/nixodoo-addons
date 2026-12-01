@@ -28,9 +28,13 @@ class AssistantMode:
 
     `_ai_mode_prepare` and `_ai_tool_call` run as the employee in a savepoint
     of the answer job that is always rolled back: the env they are handed
-    writes nothing, and its snapshot is as old as the job. They read and
-    write their draft through a cursor of their own that commits
-    (`env.registry.cursor()`), `_ai_set_draft` included.
+    writes nothing, its queries stop past the AI Assistant's tool_seconds,
+    and its snapshot is as old as the job. They read and write their draft
+    through a cursor of their own that commits (`env.registry.cursor()`),
+    `_ai_set_draft` included. In test mode that cursor shares the test's
+    connection and is rolled back with the savepoint, so a mode module tests
+    its draft-writing tools by calling `_ai_tool_call` directly, or patches
+    `_tool_scope`.
     """
 
     key: str

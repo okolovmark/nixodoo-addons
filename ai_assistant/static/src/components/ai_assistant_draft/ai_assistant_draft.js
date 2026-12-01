@@ -31,15 +31,26 @@ export class AiAssistantDraft extends Component {
         });
         // Built once per reload, and the key moved only after a save: new props or a new key would make the
         // form load its record again, dropping the edits.
-        this.viewProps = this.formProps(this.props.draft);
-        this.viewKey = this.formKey(this.props);
+        this.showForm(this.props);
         onWillUpdateProps(async (nextProps) => {
-            const nextKey = this.formKey(nextProps);
-            if (nextKey !== this.viewKey && (await this.save())) {
-                this.viewProps = this.formProps(nextProps.draft);
-                this.viewKey = nextKey;
+            if (this.formKey(nextProps) !== this.viewKey && (await this.save())) {
+                this.showForm(nextProps);
             }
         });
+    }
+
+    /** Load the draft of `props` in the form, which drops what the form holds. */
+    showForm(props) {
+        this.viewProps = this.formProps(props.draft);
+        this.viewKey = this.formKey(props);
+    }
+
+    /** Once the user saved the form, show the draft or answer that arrived while an earlier save failed. */
+    onFormSaved() {
+        if (this.formKey(this.props) !== this.viewKey) {
+            this.showForm(this.props);
+            this.render();
+        }
     }
 
     formKey({ draft, version }) {
@@ -53,6 +64,7 @@ export class AiAssistantDraft extends Component {
             resId: draft.id,
             preventCreate: true,
             display: { controlPanel: { "top-right": false, "bottom-right": false } },
+            onSave: () => this.onFormSaved(),
         };
     }
 

@@ -2,13 +2,14 @@ import base64
 import math
 import os
 import time
+from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
-from odoo.sql_db import db_connect
 from odoo.tests import tagged
-from odoo.tools import human_size
+from odoo.tools import human_size, mute_logger
 
 from odoo.addons.ai_assistant.models.ai_assistant_engine import (
     ASSISTANT_SYSTEM_PROMPT,
@@ -16,6 +17,7 @@ from odoo.addons.ai_assistant.models.ai_assistant_engine import (
     MODE_PROMPTS,
     PREPARE_DENIED,
     PREPARE_FAILED,
+    PREPARE_TIMED_OUT,
 )
 from odoo.addons.ai_assistant.models.ai_assistant_exchange import APP_DRAFT_NOTIFICATION
 from odoo.addons.ai_assistant.models.ai_assistant_mode import AssistantMode
@@ -28,6 +30,7 @@ from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     filled_placeholders,
 )
 from odoo.addons.ai_claude.models.ai_claude_gateway import claude_cost
+from odoo.addons.ai_claude.models.ai_exchange_mixin import CLAUDE_INCIDENT_WINDOW_MINUTES
 from odoo.addons.queue_job.tests.common import trap_jobs
 
 from .test_ai_assistant_app import AppCase
@@ -59,6 +62,11 @@ TOOLS_MODULE = "odoo.addons.ai_assistant.models.ai_assistant_tools"
 FILE_TEXT = "part,quantity\nscrew,4\n"
 PREPARED = "The draft has 0 lines."
 PDF_BLOCKS = [{"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERi0x"}}]
+
+
+def pdf_blocks(raw):
+    source = {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(raw).decode()}
+    return [{"type": "document", "source": source}]
 
 
 def csv_file(content=FILE_TEXT, name="parts.csv"):
@@ -334,8 +342,18 @@ class TestAiAssistantModes(ModeCase):
         )
 
         as_employee = conversation.with_user(self.employee)
-        with trap_jobs() as trap:
+        conversation_cls = type(self.env["ai.conversation"])
+        with (
+            trap_jobs() as trap,
+            patch.object(
+                conversation_cls,
+                "_app_assistant_mode",
+                autospec=True,
+                side_effect=conversation_cls._app_assistant_mode,
+            ) as mode_check,
+        ):
             result = as_employee.app_retry(exchange.id)
+        self.assertEqual(mode_check.call_count, 1, "the mode is checked once")
         retry = self.env["ai.assistant.exchange"].browse(result["message"]["id"])
         self.assertEqual(
             (retry.question, retry.assistant_mode, retry.retry_of_id, retry.attachment_id.raw.decode()),
@@ -414,6 +432,25 @@ class TestAiAssistantModes(ModeCase):
             self.assertIn(expected, claude.create.call_args.kwargs["messages"][-1]["content"])
             self.assertEqual([record.levelname for record in logs.records], [level])
 
+    def test_a_preparation_past_the_tool_timeout_is_told_as_a_slow_query(self):
+        self.env["ir.config_parameter"].sudo().set_param(f"{ASSISTANT_PREFIX}.tool_seconds", "0.2")
+
+        def slow(tools, exchange):
+            tools.env.cr.execute("SELECT pg_sleep(2)")
+
+        with (
+            patch.object(type(self.env["ai.assistant.tools"]), "_ai_mode_prepare", slow, create=True),
+            self._claude(claude_turn([text("Sorry.")], "end_turn")) as claude,
+            self.assertLogs(ENGINE_LOGGER, "INFO") as logs,
+            mute_logger("odoo.sql_db"),
+        ):
+            outcome = self.env["ai.assistant.engine"]._answer(
+                self.employee, "Draft it.", mode=MODE.key, history_turns=[]
+            )
+        self.assertEqual(outcome.answer, "Sorry.", "the question is still answered")
+        self.assertIn(PREPARE_FAILED % PREPARE_TIMED_OUT, claude.create.call_args.kwargs["messages"][-1]["content"])
+        self.assertEqual([record.levelname for record in logs.records], ["INFO"], "no unexpected error")
+
     def test_a_mode_counts_its_models_on_a_breaker_of_its_own(self):
         icp = self.env["ir.config_parameter"].sudo()
         mode_prefix = MODE_BREAKER_PREFIX % MODE.key
@@ -467,7 +504,7 @@ class TestAiAssistantModes(ModeCase):
         with (
             self._without_mode(),
             self.assertRaisesRegex(
-                UserError, "No new answer was sent: the AI Assistant no longer has the mode test_drafting."
+                UserError, "No new answer was sent: the AI Assistant no longer has this assistant mode."
             ),
         ):
             as_reviewer.action_send_new_answer()
@@ -483,10 +520,10 @@ class TestAiAssistantModes(ModeCase):
             mode_gone_trap.perform_enqueued_jobs()
             mode_gone.invalidate_recordset()
             self.assertEqual(
-                (mode_gone.state, mode_gone.is_refused, mode_gone.error),
-                ("unavailable", True, "The AI Assistant no longer has the mode test_drafting."),
+                (mode_gone.state, mode_gone.is_refused, mode_gone.refusal_reason, mode_gone.error),
+                ("unavailable", True, "mode_removed", "The AI Assistant no longer has this assistant mode."),
             )
-            self.assertIn("the AI Assistant no longer has the mode test_drafting", mode_gone._answer_html())
+            self.assertIn("the AI Assistant no longer has this assistant mode.", mode_gone._answer_html())
         claude.create.assert_not_called()
         self._lose_mode_group()
         with self._claude() as claude:
@@ -494,10 +531,16 @@ class TestAiAssistantModes(ModeCase):
         claude.create.assert_not_called()
         group_lost.invalidate_recordset()
         self.assertEqual(
-            (group_lost.state, group_lost.is_refused, group_lost.error),
-            ("unavailable", True, "Erin Employee may not use Test drafting."),
+            (group_lost.state, group_lost.is_refused, group_lost.refusal_reason, group_lost.error),
+            ("unavailable", True, "mode_access", "Erin Employee may not use Test drafting."),
         )
         self.assertIn("you no longer have access to Test drafting.", group_lost._app_message()["answer_html"])
+        self.env.ref(MODE.group).write({"users": [Command.link(self.employee.id)]})
+        self.assertIn(
+            "you no longer have access to Test drafting.", group_lost._answer_html(), "the reason kept on refusal"
+        )
+        with self._without_mode():
+            self.assertIn("you no longer have access to this assistant mode.", group_lost._answer_html())
 
     def test_an_owner_who_lost_the_mode_reads_rates_and_retries_nothing_of_it(self):
         conversation, exchange = self._unanswered()
@@ -574,68 +617,94 @@ class TestAiAssistantModes(ModeCase):
         self.partner.invalidate_recordset()
         self.assertFalse(self.partner.comment, "the job's transaction keeps no row the preparation wrote")
 
-    def test_a_mode_tool_writes_only_through_a_cursor_of_its_own(self):
+    def test_what_a_mode_tool_writes_through_its_env_is_rolled_back(self):
         _conversation, exchange, _trap = self._mode_ask()
-        own_key, env_key = "ai_assistant_test.mode_tool_own_cursor", "ai_assistant_test.mode_tool_env"
-        dbname = self.env.cr.dbname
-
-        def committed_value(key):
-            with db_connect(dbname).cursor() as cr:
-                cr.execute("SELECT value FROM ir_config_parameter WHERE key = %s", (key,))
-                row = cr.fetchone()
-            return row and row[0]
-
-        def delete_committed(key):
-            with db_connect(dbname).cursor() as cr:
-                cr.execute("DELETE FROM ir_config_parameter WHERE key = %s", (key,))
-
-        def write_both(tools):
-            tools.env["ir.config_parameter"].sudo().set_param(env_key, "lost")
-            with tools.env.registry.cursor() as cr:
-                cr.execute("INSERT INTO ir_config_parameter (key, value) VALUES (%s, 'kept')", (own_key,))
-
-        self.addCleanup(delete_committed, own_key)
-        self.tool_effect = write_both
+        key = "ai_assistant_test.mode_tool_env"
+        self.tool_effect = lambda tools: tools.env["ir.config_parameter"].sudo().set_param(key, "lost")
         self.tool_payload = "Written."
-        tools = self._mode_tools(exchange)
-        # Out of test mode the tool's own cursor is a connection of its own, as in production; the log of the
-        # call, written so too, would not see this transaction's employee.
-        self.registry.leave_test_mode()
-        try:
-            with patch.object(type(self.env["ai.assistant.tool.call"]), "_log"):
-                result = tools._execute(MODE_TOOL["name"], {})
-        finally:
-            self.registry.enter_test_mode(self.cr)
-        self.assertEqual(result, ("Written.", False))
+        self.assertEqual(self._mode_tools(exchange)._execute(MODE_TOOL["name"], {}), ("Written.", False))
         self.assertFalse(
-            self.env["ir.config_parameter"].sudo().search_count([("key", "=", env_key)]),
+            self.env["ir.config_parameter"].sudo().search_count([("key", "=", key)]),
             "what the tool wrote through its env is rolled back",
         )
-        self.assertEqual(committed_value(own_key), "kept", "what it committed in its own cursor stays")
 
     def test_a_document_the_api_would_refuse_is_an_error_result(self):
         _conversation, exchange, _trap = self._mode_ask()
         tools = self._mode_tools(exchange)
-
-        def document(raw):
-            source = {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(raw).decode()}
-            return [{"type": "document", "source": source}]
-
-        self.tool_payload = document(b"PK\x03\x04 a spreadsheet")
+        self.tool_payload = pdf_blocks(b"PK\x03\x04 a spreadsheet")
         self.assertEqual(
             tools._execute(MODE_TOOL["name"], {}),
             ("The tool failed: The tool returned a document that is not a PDF.", True),
         )
-        self.tool_payload = document(b"%PDF-1.7 " + b"x" * 20)
-        with patch(f"{TOOLS_MODULE}.MAX_DOCUMENT_BYTES", 16):
+        # 45 bytes are 60 characters of base64, which the request carries.
+        self.tool_payload = pdf_blocks(b"%PDF-1.7 " + b"x" * 36)
+        with patch(f"{TOOLS_MODULE}.MAX_ANSWER_BLOCK_CHARS", 50):
             content, is_error = tools._execute(MODE_TOOL["name"], {})
         self.assertTrue(is_error)
-        self.assertIn("The tool returned a document larger than the", content)
-        self.assertEqual(tools._execute(MODE_TOOL["name"], {}), (self.tool_payload, False), "a PDF goes as it is")
-        outcomes = self.env["ai.assistant.tool.call"].search([("exchange_id", "=", exchange.id)], order="id")
-        self.assertEqual(outcomes.mapped("outcome"), ["error", "error", "ok"])
+        self.assertIn("past the 0.0 MB one answer may send to the API", content)
+        with patch(f"{TOOLS_MODULE}.MAX_ANSWER_BLOCK_CHARS", 100):
+            self.assertTrue(
+                tools.with_context(ai_assistant_answer_block_chars=41)._execute(MODE_TOOL["name"], {})[1],
+                "with the answer's earlier documents",
+            )
+            self.assertEqual(
+                tools.with_context(ai_assistant_answer_block_chars=40)._execute(MODE_TOOL["name"], {}),
+                (self.tool_payload, False),
+                "a PDF goes as it is",
+            )
+        self.tool_payload = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": 7}}]
+        self.assertEqual(
+            tools._execute(MODE_TOOL["name"], {}),
+            ("The tool failed: The tool returned image data that is not base64 text.", True),
+        )
+        logs = self.env["ai.assistant.tool.call"].search([("exchange_id", "=", exchange.id)], order="id")
+        self.assertEqual(
+            [(log.outcome, log.row_count) for log in logs],
+            [("error", 0), ("error", 0), ("error", 0), ("ok", 1), ("error", 0)],
+            "an error result counts no rows",
+        )
 
-    def test_a_mode_tool_s_schema_may_leave_out_required_and_properties_but_not_take_a_built_in_name(self):
+    def test_the_documents_of_one_answer_are_held_under_the_api_s_request_size(self):
+        self.tool_payload = pdf_blocks(b"%PDF-1.7 " + b"x" * 27)
+        _conversation, exchange, trap = self._mode_ask()
+        two_reads = claude_turn(
+            [tool_use("draft_read_file", {}, "toolu_1"), tool_use("draft_read_file", {}, "toolu_2")], "tool_use"
+        )
+        with (
+            patch(f"{TOOLS_MODULE}.MAX_ANSWER_BLOCK_CHARS", 80),
+            self._claude(two_reads, claude_turn([text("Read one.")], "end_turn")) as claude,
+        ):
+            trap.perform_enqueued_jobs()
+        first, second = claude.create.call_args_list[1].kwargs["messages"][-1]["content"]
+        self.assertEqual((first["content"], first["is_error"]), (self.tool_payload, False))
+        self.assertTrue(second["is_error"], "48 characters of base64 each: the second is past 80")
+        self.assertIn("and this answer's earlier tools", second["content"])
+        exchange.invalidate_recordset()
+        self.assertEqual((exchange.state, exchange.answer), ("answered", "Read one."))
+
+    def test_a_model_that_starts_over_has_the_whole_budget_for_its_documents(self):
+        engine_cls = type(self.env["ai.assistant.engine"])
+        modes = engine_cls._assistant_modes
+        with_fallback = replace(MODE, fallback=True)
+        self.startPatcher(
+            patch.object(engine_cls, "_assistant_modes", lambda engine: {**modes(engine), MODE.key: with_fallback})
+        )
+        self.tool_payload = pdf_blocks(b"%PDF-1.7 " + b"x" * 27)
+        _conversation, _exchange, trap = self._mode_ask()
+        read = claude_turn([tool_use("draft_read_file", {})], "tool_use")
+        with (
+            patch(f"{TOOLS_MODULE}.MAX_ANSWER_BLOCK_CHARS", 80),
+            self._claude(read, api_timeout(), read, claude_turn([text("Read.")], "end_turn")) as claude,
+        ):
+            trap.perform_enqueued_jobs()
+        self.assertEqual(
+            [call.kwargs["model"] for call in claude.create.call_args_list],
+            ["claude-opus-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-haiku-5-5"],
+        )
+        [result] = claude.create.call_args_list[3].kwargs["messages"][-1]["content"]
+        self.assertEqual((result["content"], result["is_error"]), (self.tool_payload, False))
+
+    def test_a_mode_tool_s_schema_may_leave_out_required_and_properties_but_not_take_a_taken_name(self):
         _conversation, exchange, _trap = self._mode_ask()
         tools = self._mode_tools(exchange)
         bare = {"name": "draft_status", "description": "The draft's status.", "input_schema": {"type": "object"}}
@@ -645,11 +714,12 @@ class TestAiAssistantModes(ModeCase):
             "input_schema": {"type": "object", "properties": {"sheet": {"type": "string"}}},
         }
         named_like_read = {**MODE_TOOL, "name": "read"}
+        named_like_server_tool = {**MODE_TOOL, "name": SERVER_TOOL["name"]}
+        definitions = [bare, optional, named_like_read, named_like_server_tool]
         self.tool_payload = "Done."
         with (
-            patch.object(
-                type(tools), "_ai_tool_definitions", lambda tools: [bare, optional, named_like_read], create=True
-            ),
+            patch.object(type(tools), "_ai_tool_definitions", lambda tools: definitions, create=True),
+            patch(f"{TOOLS_MODULE}._logged_tool_clashes", set()),
             self.assertLogs(TOOLS_MODULE, "ERROR") as logs,
         ):
             names = [definition["name"] for definition in tools._tool_definitions()]
@@ -661,10 +731,19 @@ class TestAiAssistantModes(ModeCase):
                     ("draft_lines", {"sheet": "Parts"}),
                     ("draft_lines", {"other": 1}),
                     ("draft_status", {"other": 1}),
+                    (SERVER_TOOL["name"], {}),
                 )
             ]
         self.assertEqual(names, [SERVER_TOOL["name"], *TOOL_NAMES, "draft_status", "draft_lines"])
-        self.assertIn("test_drafting mode's tool read is named like a tool of the AI Assistant", logs.output[0])
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            [
+                "ai assistant: the test_drafting mode's tool %s is named like a tool of the AI Assistant or a server"
+                " tool of the mode and is left out" % name
+                for name in ("read", SERVER_TOOL["name"])
+            ],
+            "logged once each, however often the tools are read",
+        )
         self.assertEqual(
             results,
             [
@@ -673,6 +752,7 @@ class TestAiAssistantModes(ModeCase):
                 ("Done.", False),
                 ("The tool failed: draft_lines takes the arguments sheet, not other.", True),
                 ("The tool failed: draft_status takes the arguments none, not other.", True),
+                ("The tool failed: There is no tool web_search.", True),
             ],
         )
 
@@ -714,8 +794,9 @@ class TestAiAssistantModeIncidents(ModeCase):
         for prefix in (ASSISTANT_PREFIX, MODE_BREAKER_PREFIX % MODE.key):
             icp.set_param(f"{prefix}.claude_incident_open", "0")
         Exchange = self.env["ai.assistant.exchange"].sudo()
-        # The watch reads the last minutes of the whole table: questions asked in this database meanwhile stay out.
-        Exchange.search([]).unlink()
+        # The watch reads the last minutes of the whole table: questions asked in them stay out.
+        since = self.env.cr.now() - timedelta(minutes=CLAUDE_INCIDENT_WINDOW_MINUTES)
+        Exchange.search([("create_date", ">=", since)]).unlink()
         conversation = self.env["ai.conversation"].sudo().create({"assistant": "app", "user_id": self.employee.id})
         common = {"kind": "app", "user_id": self.employee.id, "question": "q", "conversation_id": conversation.id}
         failed = {**common, "assistant_mode": MODE.key, "state": "unavailable", "attempts": CONFIG_FAILURES}

@@ -52,6 +52,8 @@ from ..utils.report_spec import (
 )
 
 _logger = logging.getLogger(__name__)
+# The (mode, tool) names a clash was logged for: the definitions are read on every tool call.
+_logged_tool_clashes = set()
 
 ASSISTANT_PREFIX = "ai_assistant"
 
@@ -727,8 +729,10 @@ ASSISTANT_CLAUDE_MAX_TOKENS = 16000
 REPORT_MAX_TOKENS = 200000
 # Stands in report_save's description for the reply's token cap, claude_max_tokens, filled per question.
 REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
-# The Messages API's request size: a mode tool's document past it would fail the whole answer.
-MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
+# The Messages API refuses a request past 32 MB, and an answer's documents and images stay in each later request
+# as base64: together they are held under this, which leaves room for the prompt and the other results.
+MAX_ANSWER_BLOCK_CHARS = 24 * 1024 * 1024
+BASE64_BLOCK_TYPES = ("document", "image")
 MAX_REPORT_TITLE_CHARS = 120
 MAX_REPORT_PAGE_CHARS = 100000
 REPORT_TABLE_NAME_PROPERTY = {
@@ -1137,6 +1141,25 @@ def filled_placeholders(text, values):
     for placeholder, value in values.items():
         text = text.replace(placeholder, value)
     return text
+
+
+def base64_blocks(content):
+    """The document and image blocks of a tool's `content` whose source is base64 data; none in a text."""
+    if not isinstance(content, list):
+        return []
+    return [
+        block
+        for block in content
+        if isinstance(block, dict)
+        and block.get("type") in BASE64_BLOCK_TYPES
+        and isinstance(block.get("source"), dict)
+        and block["source"].get("type") == "base64"
+    ]
+
+
+def base64_block_chars(content):
+    """The base64 characters of the document and image blocks of a tool's `content`, as the request carries them."""
+    return sum(len(block["source"].get("data") or "") for block in base64_blocks(content))
 
 
 def with_patterns_after(patterns, runs_after):
@@ -5130,20 +5153,23 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _mode_tool_definitions(self):
         """The definitions of the tools of the question's mode's own tools model, but one named like a tool of
-        this module, which is left out and logged."""
+        this module or a server tool of the mode, which is left out and logged once per process."""
         mode = self._assistant_mode()
         if not (mode and mode.tools_model):
             return []
+        taken_names = TOOL_NAMES + REPORT_TOOL_NAMES + tuple(tool.get("name") for tool in mode.server_tools)
         definitions = []
         for definition in self.env[mode.tools_model]._ai_tool_definitions():
-            if definition["name"] in TOOL_NAMES + REPORT_TOOL_NAMES:
+            clash = (mode.key, definition["name"])
+            if definition["name"] not in taken_names:
+                definitions.append(definition)
+            elif clash not in _logged_tool_clashes:
+                _logged_tool_clashes.add(clash)
                 _logger.error(
-                    "ai assistant: the %s mode's tool %s is named like a tool of the AI Assistant and is left out",
-                    mode.key,
-                    definition["name"],
+                    "ai assistant: the %s mode's tool %s is named like a tool of the AI Assistant or a server tool"
+                    " of the mode and is left out",
+                    *clash,
                 )
-                continue
-            definitions.append(definition)
         return definitions
 
     @api.model
@@ -5229,26 +5255,29 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _check_content_blocks(self, blocks):
-        """Fail, naming why, on a document block the API would refuse, which would end the whole answer: a base64
-        source that is no PDF, or larger than MAX_DOCUMENT_BYTES."""
-        for block in blocks:
-            source = block.get("source") if isinstance(block, dict) and block.get("type") == "document" else None
-            if not (isinstance(source, dict) and source.get("type") == "base64"):
-                continue
-            data = source.get("data") or ""
+        """Fail, naming why, on blocks the API would refuse, which would end the whole answer: base64 data that is
+        no text, a document that is no PDF, or documents and images past MAX_ANSWER_BLOCK_CHARS of base64 with
+        those the answer's earlier tool calls returned (ai_assistant_answer_block_chars)."""
+        for block in base64_blocks(blocks):
+            data = block["source"].get("data") or ""
             if not isinstance(data, str):
-                raise AiToolError("The tool returned a document whose data is not base64 text.")
-            if len(data) * 3 // 4 - data[-2:].count("=") > MAX_DOCUMENT_BYTES:
-                raise AiToolError(
-                    "The tool returned a document larger than the %s MB the API reads."
-                    % (MAX_DOCUMENT_BYTES // (1024 * 1024))
-                )
+                raise AiToolError("The tool returned %s data that is not base64 text." % block["type"])
+            if block["type"] != "document":
+                continue
             try:
                 header = base64.b64decode(data[:8])
             except (binascii.Error, ValueError):
                 header = b""
             if not header.startswith(b"%PDF"):
                 raise AiToolError("The tool returned a document that is not a PDF.")
+        block_chars = base64_block_chars(blocks)
+        earlier_chars = self.env.context.get("ai_assistant_answer_block_chars") or 0
+        if earlier_chars + block_chars > MAX_ANSWER_BLOCK_CHARS:
+            raise AiToolError(
+                "The tool returned %.1f MB of documents and images in base64 and this answer's earlier tools %.1f MB:"
+                " together past the %.1f MB one answer may send to the API. Read fewer or smaller files."
+                % tuple(chars / (1024 * 1024) for chars in (block_chars, earlier_chars, MAX_ANSWER_BLOCK_CHARS))
+            )
 
     @api.model
     def _execute(self, name, arguments):
@@ -5296,6 +5325,8 @@ class AiAssistantTools(models.AbstractModel):
         except Exception as exc:  # noqa: BLE001 -- Odoo's own text may name records it read as superuser
             _logger.warning("ai assistant: the tool %s failed unexpectedly", name, exc_info=True)
             outcome, content = "error", "The tool failed on an unexpected %s: check its arguments." % type(exc).__name__
+        if outcome != "ok":
+            row_count = 0
         self.env["ai.assistant.tool.call"]._log(
             {
                 "user_id": self.env.uid,

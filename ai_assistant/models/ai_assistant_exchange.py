@@ -139,6 +139,11 @@ class AiAssistantExchange(models.Model):
         help="Closed without an answer: when its job ran, or an app question closed unanswered, the employee no"
         " longer had the AI Assistant or, for Ask AI, the record.",
     )
+    refusal_reason = fields.Selection(
+        [("mode_access", "Asker lost the mode"), ("mode_removed", "Mode removed")],
+        readonly=True,
+        help="Why a question of a mode was refused while its asker still had the AI Assistant.",
+    )
     latency_ms = fields.Integer(string="Latency (ms)", readonly=True)
     prompt_chars = fields.Integer(string="Prompt size (chars)", readonly=True)
     report_ids = fields.One2many("ai.report", "exchange_id", string="AI reports", readonly=True)
@@ -479,9 +484,7 @@ class AiAssistantExchange(models.Model):
         if self.assistant_mode:
             mode = self.env["ai.assistant.engine"]._assistant_modes().get(self.assistant_mode)
             if not mode:
-                raise UserError(
-                    _("No new answer was sent: the AI Assistant no longer has the mode %s.") % self.assistant_mode
-                )
+                raise UserError(_("No new answer was sent: the AI Assistant no longer has this assistant mode."))
             if mode.group and not user.has_group(mode.group):
                 raise UserError(
                     _("No new answer was sent: %(user)s no longer has access to %(mode)s.")
@@ -629,7 +632,7 @@ class AiAssistantExchange(models.Model):
         engine = self.env["ai.assistant.engine"]
         mode = engine._assistant_modes().get(self.assistant_mode or "app")
         if not mode:
-            return _("The AI Assistant no longer has the mode %s.") % self.assistant_mode
+            return _("The AI Assistant no longer has this assistant mode.")
         try:
             engine._check_mode_access(mode, self.user_id)
         except AccessError as error:
@@ -780,7 +783,9 @@ class AiAssistantExchange(models.Model):
         if not self._is_pending():
             return
         exchange = self.sudo()
-        exchange.write({"state": "unavailable", "error": error, "is_refused": True})
+        exchange.write(
+            {"state": "unavailable", "error": error, "is_refused": True, "refusal_reason": exchange._refusal_reason()}
+        )
         if exchange.reply_to_id:
             return
         if exchange.kind == "app":
@@ -826,19 +831,26 @@ class AiAssistantExchange(models.Model):
             return plaintext2html(_("The AI Assistant is not available right now. Please try again in a few minutes."))
         return False
 
-    def _refusal_text(self):
-        """Why the refused question was not answered, as its asker reads it: a question of a mode names the mode
-        while the asker still has the AI Assistant."""
+    def _refusal_reason(self):
+        """Why the question of a mode is refused now, as refusal_reason keeps it: its mode is gone, or else its
+        asker lost the mode; False outside a mode or when they lost the AI Assistant."""
         self.ensure_one()
-        refused = _("This question was not answered: you no longer have access to the AI Assistant.")
         if not self.assistant_mode or not self.user_id.has_group(ASSISTANT_GROUP):
-            return refused
+            return False
+        modes = self.env["ai.assistant.engine"]._assistant_modes()
+        return "mode_access" if self.assistant_mode in modes else "mode_removed"
+
+    def _refusal_text(self):
+        """Why the refused question was not answered, as its asker reads it, from the reason kept when it was
+        refused: a question of a mode names the mode by its label while the AI Assistant still has it."""
+        self.ensure_one()
         mode = self.env["ai.assistant.engine"]._assistant_modes().get(self.assistant_mode)
-        if not mode:
-            return (
-                _("This question was not answered: the AI Assistant no longer has the mode %s.") % self.assistant_mode
-            )
-        return _("This question was not answered: you no longer have access to %s.") % mode.label
+        mode_label = mode.label if mode else _("this assistant mode")
+        if self.refusal_reason == "mode_removed":
+            return _("This question was not answered: the AI Assistant no longer has %s.") % mode_label
+        if self.refusal_reason == "mode_access":
+            return _("This question was not answered: you no longer have access to %s.") % mode_label
+        return _("This question was not answered: you no longer have access to the AI Assistant.")
 
     def _ask_ai_finish(self, outcome):
         """Post the answer, or a note that the AI Assistant is unavailable, and close the row, if it is still pending.
