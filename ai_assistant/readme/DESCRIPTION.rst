@@ -937,15 +937,20 @@ with ``sudo()``. A mode's tool writes only the mode's draft records, never
 a business record.
 
 The documents and images the tools of one answer return share 24 MiB of
-base64, 600 PDF pages and 600 images; the pages and images are the Messages
-API's limits per request for the 1M-token context of the models
-``ai_claude`` prices. They are counted across the answer's tool calls, from
-zero for a model that starts over. Past any of them, and for a document
-that is not a PDF or block data that is not a text, the tool gets an error
-result that says why, and its blocks never reach the API. A PDF whose pages
-the reader cannot count counts as one page. Anthropic's server tools,
-``web_fetch`` and ``web_search``, are bounded by their own ``max_uses`` and
-``max_content_tokens`` and lie outside this budget.
+base64 and the Messages API's limits per request on PDF pages and on
+images: 600 each with a 1M-token context window, 100 each under it
+(`PDF support <https://platform.claude.com/docs/en/build-with-claude/pdf-support>`_,
+`Vision <https://platform.claude.com/docs/en/build-with-claude/vision>`_).
+The 600 apply only when every model the question may go to, the fallbacks
+included, is one ``ai_claude`` lists in ``CLAUDE_1M_CONTEXT_MODELS``;
+any other model holds the answer to 100. They are counted across the
+answer's tool calls, from zero for a model that starts over. Past any of
+them, and for a document that is not a PDF or block data that is not a
+text, the tool gets an error result that says why, and its blocks never
+reach the API. A PDF whose pages the reader cannot count counts as one
+page. Anthropic's server tools, ``web_fetch`` and ``web_search``, lie
+outside this budget: they are bounded by the ``max_uses`` (and, for
+``web_fetch``, ``max_content_tokens``) the mode sets on them.
 
 The mode's module gives it a menu on a client action of the app::
 

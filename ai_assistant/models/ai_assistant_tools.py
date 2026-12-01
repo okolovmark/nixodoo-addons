@@ -27,6 +27,8 @@ from odoo.tools.pdf import PdfFileReader
 from odoo.tools.query import Query
 from odoo.tools.sql import escape_psql
 
+from odoo.addons.ai_claude.models.ai_claude_gateway import CLAUDE_1M_CONTEXT_MODELS
+
 from ..utils.report_page import clean_page, page_element_ids
 from ..utils.report_spec import (
     CHART_TYPES,
@@ -734,10 +736,12 @@ REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
 # The Messages API refuses a request past 32 MB, and an answer's documents and images stay in each later request
 # as base64: together they are held under this, which leaves room for the prompt and the other results.
 MAX_ANSWER_BLOCK_CHARS = 24 * 1024 * 1024
-# The Messages API's limits per request for the 1M-token context of the models ai_claude prices (100 each for a
-# 200k context): platform.claude.com/docs/en/build-with-claude/pdf-support and build-with-claude/vision.
+# The Messages API's limits per request on PDF pages and on images: 600 each with a 1M-token context window, 100
+# each under it (platform.claude.com/docs/en/build-with-claude/pdf-support and build-with-claude/vision).
 MAX_ANSWER_PDF_PAGES = 600
 MAX_ANSWER_IMAGES = 600
+UNDER_1M_MAX_ANSWER_PDF_PAGES = 100
+UNDER_1M_MAX_ANSWER_IMAGES = 100
 BASE64_BLOCK_TYPES = ("document", "image")
 MAX_REPORT_TITLE_CHARS = 120
 MAX_REPORT_PAGE_CHARS = 100000
@@ -1172,6 +1176,14 @@ def base64_block_counts(content):
         sum(pdf_page_count(block["source"].get("data")) for block in blocks if block["type"] == "document"),
         sum(block["type"] == "image" for block in blocks),
     )
+
+
+def answer_block_limits(models):
+    """(PDF pages, images) one request may carry to any of `models`: the limits under a 1M-token context window
+    unless each is in CLAUDE_1M_CONTEXT_MODELS."""
+    if models and all(model in CLAUDE_1M_CONTEXT_MODELS for model in models):
+        return MAX_ANSWER_PDF_PAGES, MAX_ANSWER_IMAGES
+    return UNDER_1M_MAX_ANSWER_PDF_PAGES, UNDER_1M_MAX_ANSWER_IMAGES
 
 
 def pdf_page_count(data):
@@ -5276,9 +5288,10 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _check_content_blocks(self, blocks):
         """Fail, naming why, on blocks the API would refuse, which would end the whole answer: base64 data that is
-        no text, a document that is no PDF, or documents and images past MAX_ANSWER_BLOCK_CHARS of base64,
-        MAX_ANSWER_PDF_PAGES or MAX_ANSWER_IMAGES with those the answer's earlier tool calls returned
-        (ai_assistant_answer_block_chars, ai_assistant_answer_pdf_pages, ai_assistant_answer_images)."""
+        no text, a document that is no PDF, or documents and images past MAX_ANSWER_BLOCK_CHARS of base64, or past
+        the answer_block_limits of the models the answer may go to (ai_assistant_answer_models), with those the
+        answer's earlier tool calls returned (ai_assistant_answer_block_chars, ai_assistant_answer_pdf_pages,
+        ai_assistant_answer_images)."""
         for block in base64_blocks(blocks):
             data = block["source"].get("data") or ""
             if not isinstance(data, str):
@@ -5300,18 +5313,18 @@ class AiAssistantTools(models.AbstractModel):
                 " together past the %.1f MB one answer may send to the API. Read fewer or smaller files."
                 % tuple(chars / (1024 * 1024) for chars in (block_chars, earlier_chars, MAX_ANSWER_BLOCK_CHARS))
             )
+        max_pages, max_images = answer_block_limits(context.get("ai_assistant_answer_models"))
         earlier_pages = context.get("ai_assistant_answer_pdf_pages") or 0
-        if earlier_pages + pdf_pages > MAX_ANSWER_PDF_PAGES:
+        if earlier_pages + pdf_pages > max_pages:
             raise AiToolError(
                 "The tool returned PDFs of %s pages and this answer's earlier tools %s: together past the %s pages"
-                " one answer may send to the API. Read fewer or shorter PDFs."
-                % (pdf_pages, earlier_pages, MAX_ANSWER_PDF_PAGES)
+                " one answer may send to the API. Read fewer or shorter PDFs." % (pdf_pages, earlier_pages, max_pages)
             )
         earlier_images = context.get("ai_assistant_answer_images") or 0
-        if earlier_images + images > MAX_ANSWER_IMAGES:
+        if earlier_images + images > max_images:
             raise AiToolError(
                 "The tool returned %s images and this answer's earlier tools %s: together past the %s images one"
-                " answer may send to the API. Read fewer images." % (images, earlier_images, MAX_ANSWER_IMAGES)
+                " answer may send to the API. Read fewer images." % (images, earlier_images, max_images)
             )
 
     @api.model

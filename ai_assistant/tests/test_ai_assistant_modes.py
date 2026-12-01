@@ -31,6 +31,8 @@ from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     REPORT_TOOL_DEFINITIONS,
     TOOL_DEFINITIONS,
     TOOL_NAMES,
+    answer_block_limits,
+    base64_block_counts,
     filled_placeholders,
 )
 from odoo.addons.ai_claude.models.ai_claude_gateway import claude_cost
@@ -520,6 +522,9 @@ class TestAiAssistantModes(ModeCase):
 
         self.assertEqual(seconds_open_after_failures(2), [0, 60], "the AI Assistant's threshold and cooldown")
         icp.set_param(f"{mode_prefix}.circuit_threshold", "3")
+        self.assertEqual(
+            seconds_open_after_failures(3), [0, 0, 60], "the mode's threshold, the AI Assistant's cooldown"
+        )
         icp.set_param(f"{mode_prefix}.circuit_cooldown_seconds", "600")
         self.assertEqual(seconds_open_after_failures(3), [0, 0, 600], "the mode's own parameters win")
 
@@ -705,7 +710,11 @@ class TestAiAssistantModes(ModeCase):
         history_question, history_answer = first_request.kwargs["messages"][:2]
         self.assertEqual(
             (history_question["content"], history_answer["content"]),
-            (f"Draft it.\n\n(File attached: parts.csv, {len(FILE_TEXT)} bytes)", "Drafted."),
+            (
+                f"Draft it.\n\n(File attached: parts.csv, {len(FILE_TEXT)} bytes. Only the tools of this earlier"
+                " question could read it; no tool reads it now.)",
+                "Drafted.",
+            ),
         )
         [result] = second_request.kwargs["messages"][-1]["content"]
         self.assertEqual((result["content"], result["is_error"]), (lines, False), "the tool reads its question's file")
@@ -851,27 +860,75 @@ class TestAiAssistantModes(ModeCase):
                 exchange.invalidate_recordset()
                 self.assertEqual((exchange.state, exchange.answer), ("answered", "Read one."))
 
-    def test_a_model_that_starts_over_has_the_whole_budget_for_its_documents(self):
+    def test_a_model_that_starts_over_has_the_whole_budget_for_its_documents_pages_and_images(self):
         engine_cls = type(self.env["ai.assistant.engine"])
         modes = engine_cls._assistant_modes
         with_fallback = replace(MODE, fallback=True)
         self.startPatcher(
             patch.object(engine_cls, "_assistant_modes", lambda engine: {**modes(engine), MODE.key: with_fallback})
         )
-        self.tool_payload = pdf_blocks(b"%PDF-1.7 " + b"x" * 27)
-        _conversation, _exchange, trap = self._mode_ask()
         read = claude_turn([tool_use("draft_read_file", {})], "tool_use")
-        with (
-            patch(f"{TOOLS_MODULE}.MAX_ANSWER_BLOCK_CHARS", 80),
-            self._claude(read, api_timeout(), read, claude_turn([text("Read.")], "end_turn")) as claude,
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+        # Each payload is over half its limit: read again on top of the first model's, it would cross it.
+        for limit, value, payload in (
+            ("MAX_ANSWER_BLOCK_CHARS", 80, pdf_blocks(b"%PDF-1.7 " + b"x" * 27)),
+            ("MAX_ANSWER_PDF_PAGES", 5, pdf_blocks(pdf_of_pages(3))),
+            ("MAX_ANSWER_IMAGES", 5, [image] * 3),
         ):
-            trap.perform_enqueued_jobs()
-        self.assertEqual(
-            [call.kwargs["model"] for call in claude.create.call_args_list],
-            ["claude-opus-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-haiku-5-5"],
+            with self.subTest(limit):
+                self.tool_payload = payload
+                _conversation, _exchange, trap = self._mode_ask()
+                with (
+                    patch(f"{TOOLS_MODULE}.{limit}", value),
+                    self._claude(read, api_timeout(), read, claude_turn([text("Read.")], "end_turn")) as claude,
+                ):
+                    trap.perform_enqueued_jobs()
+                self.assertEqual(
+                    [call.kwargs["model"] for call in claude.create.call_args_list],
+                    ["claude-opus-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-haiku-5-5"],
+                )
+                [result] = claude.create.call_args_list[3].kwargs["messages"][-1]["content"]
+                self.assertEqual((result["content"], result["is_error"]), (payload, False))
+
+    def test_a_chain_with_a_model_not_known_to_run_a_1m_context_holds_the_answer_to_the_lower_limits(self):
+        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-5-5")), (600, 600))
+        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-4-5")), (100, 100))
+        self.assertEqual(answer_block_limits(()), (100, 100), "no model known")
+        icp = self.env["ir.config_parameter"].sudo()
+        engine_cls = type(self.env["ai.assistant.engine"])
+        modes = engine_cls._assistant_modes
+        two_reads = claude_turn(
+            [tool_use("draft_read_file", {}, "toolu_1"), tool_use("draft_read_file", {}, "toolu_2")], "tool_use"
         )
-        [result] = claude.create.call_args_list[3].kwargs["messages"][-1]["content"]
-        self.assertEqual((result["content"], result["is_error"]), (self.tool_payload, False))
+        self.tool_payload = pdf_blocks(pdf_of_pages(3))
+        for models, fallback, refused in (
+            ("claude-opus-5-5", False, False),
+            ("claude-haiku-4-5", False, True),
+            # Without fallback the mode asks its first model alone; with it, any of them may get the requests.
+            ("claude-opus-5-5,claude-haiku-4-5", False, False),
+            ("claude-opus-5-5,claude-haiku-4-5", True, True),
+        ):
+            with self.subTest(models=models, fallback=fallback):
+                icp.set_param(f"{MODE.settings_prefix}.claude_models", models)
+                mode = replace(MODE, fallback=fallback)
+                _conversation, _exchange, trap = self._mode_ask()
+                with (
+                    patch.object(
+                        engine_cls, "_assistant_modes", lambda engine, mode=mode: {**modes(engine), MODE.key: mode}
+                    ),
+                    patch(f"{TOOLS_MODULE}.UNDER_1M_MAX_ANSWER_PDF_PAGES", 5),
+                    self._claude(two_reads, claude_turn([text("Read.")], "end_turn")) as claude,
+                ):
+                    trap.perform_enqueued_jobs()
+                self.assertEqual(claude.create.call_args_list[0].kwargs["model"], models.split(",")[0])
+                _first, second = claude.create.call_args_list[1].kwargs["messages"][-1]["content"]
+                self.assertEqual(second["is_error"], refused)
+                if refused:
+                    self.assertIn("together past the 5 pages", second["content"])
+
+    def test_a_pdf_whose_pages_cannot_be_counted_counts_as_one_page(self):
+        self.assertEqual(base64_block_counts(pdf_blocks(b"%PDF-1.7 no objects, no trailer"))[1:], (1, 0))
+        self.assertEqual(base64_block_counts(pdf_blocks(pdf_of_pages(3)))[1:], (3, 0))
 
     def test_a_mode_tool_s_schema_may_leave_out_required_and_properties_but_not_take_a_taken_name(self):
         _conversation, exchange, _trap = self._mode_ask()

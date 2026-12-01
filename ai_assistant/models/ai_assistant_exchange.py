@@ -744,7 +744,10 @@ class AiAssistantExchange(models.Model):
         attachment = self.sudo().attachment_id
         if not attachment:
             return question
-        return f"{question}\n\n(File attached: {clean_file_name(attachment.name)}, {attachment.file_size} bytes)"
+        return (
+            f"{question}\n\n(File attached: {clean_file_name(attachment.name)}, {attachment.file_size} bytes. Only the"
+            " tools of this earlier question could read it; no tool reads it now.)"
+        )
 
     def _history_answer(self):
         """The answer as a later question's history carries it, with the AI reports it saved, by id for report_get."""

@@ -14,12 +14,13 @@
 * A follow-up question in a mode cannot read an earlier question's file:
   the history names the file, and only the tools of the question it is
   attached to read it.
-* The budget for one answer's documents and images, 24 MiB of base64,
-  600 PDF pages and 600 images, counts what the mode's tools return, not
+* The budget for one answer's documents and images, 24 MiB of base64 and
+  the API's PDF pages and images, counts what the mode's tools return, not
   what Anthropic's server tools bring into the request, such as a fetched
-  PDF: those are bounded by the server tool's ``max_uses`` and
-  ``max_content_tokens``. A model with a 200k context, which ``ai_claude``
-  does not price, takes 100 pages and 100 images per request.
+  PDF: those are bounded by the ``max_uses`` (and, for ``web_fetch``,
+  ``max_content_tokens``) the mode sets on them.
+* The pages and images are held to the lowest limits among the models a
+  question may go to, even when a model with the higher ones answers.
 * An Ask AI answer is seen by everyone who can see the record. Text written
   into a record or an incoming email can steer an answer, but cannot make it
   change anything.

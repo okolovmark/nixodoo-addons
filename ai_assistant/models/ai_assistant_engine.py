@@ -132,6 +132,10 @@ class AiAssistantEngine(models.AbstractModel):
         # (base64 characters, PDF pages, images) of the documents and images the tools returned, which each later
         # request of the model carries.
         answer_blocks = (0, 0, 0)
+        gateway = self.env["ai.claude.gateway"]
+        chain_options = self._mode_chain_options(assistant_mode)
+        # Any model of the chain may get the requests: the tools are held to the lowest limits among them.
+        answer_models = tuple(chain_options.get("models") or gateway._claude_models(ASSISTANT_PREFIX))
 
         def start_over():
             nonlocal answer_blocks
@@ -143,6 +147,7 @@ class AiAssistantEngine(models.AbstractModel):
             block_chars, pdf_pages, images = answer_blocks
             content, is_error = tools.with_context(
                 ai_assistant_superseded_report_ids=tuple(superseded_report_ids),
+                ai_assistant_answer_models=answer_models,
                 ai_assistant_answer_block_chars=block_chars,
                 ai_assistant_answer_pdf_pages=pdf_pages,
                 ai_assistant_answer_images=images,
@@ -150,8 +155,6 @@ class AiAssistantEngine(models.AbstractModel):
             answer_blocks = tuple(total + added for total, added in zip(answer_blocks, base64_block_counts(content)))
             return content, is_error
 
-        gateway = self.env["ai.claude.gateway"]
-        chain_options = self._mode_chain_options(assistant_mode)
         outcome = gateway._claude_chain(
             ASSISTANT_PREFIX,
             system,
