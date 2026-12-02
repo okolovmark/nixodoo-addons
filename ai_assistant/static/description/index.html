@@ -1126,7 +1126,10 @@ closed it. <em>Review &gt; To Review</em> lists these answers, the newest first;
 and <em>Reviewed on</em>, the answer it is a new answer to, and the new answers
 sent to it; for a question of a mode, the mode by its label, its file, the
 question it retries and why it was refused. The list has an optional
-<em>Mode</em> column, and the search a <em>Mode</em> group, by the mode’s key.</p>
+<em>Mode</em> column, and the search a <em>Mode</em> group. Both show the label the
+mode had when the question was asked, in English whatever the asker’s
+language, so a mode makes one group and keeps its label once the module
+that adds it is uninstalled.</p>
 <p>The review buttons are for Settings administrators. <em>Fixed</em> and <em>Dismiss</em>,
 on the form of an answer to review or on a selection in the list, close
 the selected answers still to review as <em>Fixed</em> or <em>Dismissed</em>, keeping who
@@ -1275,18 +1278,29 @@ and its file are for Settings administrators only, so a tool reads them
 with <tt class="docutils literal">sudo()</tt>. A mode’s tool writes only the mode’s draft records, never
 a business record.</p>
 <p>The documents and images the tools of one answer return share 24 MiB of
-base64 and the Messages API’s limits per request on PDF pages and on
-images: 600 each with a 1M-token context window, 100 each under it
-(<a class="reference external" href="https://platform.claude.com/docs/en/build-with-claude/pdf-support">PDF support</a>,
-<a class="reference external" href="https://platform.claude.com/docs/en/build-with-claude/vision">Vision</a>).
-The 600 apply only when every model the question may go to, the fallbacks
-included, is one <tt class="docutils literal">ai_claude</tt> lists in <tt class="docutils literal">CLAUDE_1M_CONTEXT_MODELS</tt>;
-any other model holds the answer to 100. They are counted across the
-answer’s tool calls, from zero for a model that starts over. Past any of
-them, and for a document that is not a PDF or block data that is not a
+base64, a number of PDF pages and a number of images. The pages are held
+by the context window rather than by the Messages API’s 600 pages per
+request (100 under a 1M-token context window): a page takes about 2,000
+to 4,000 tokens, so the context fills first
+(<a class="reference external" href="https://platform.claude.com/docs/en/build-with-claude/pdf-support">PDF support</a>).
+One answer reads 200 pages when every model the question may go to, the
+fallbacks included, is one <tt class="docutils literal">ai_claude</tt> lists in
+<tt class="docutils literal">CLAUDE_1M_CONTEXT_MODELS</tt>, and 50 when any is not: the lowest of the
+chain applies. The images are held to the API’s limit per request by the
+same rule, 600 with a 1M-token context window and 100 under it
+(<a class="reference external" href="https://platform.claude.com/docs/en/build-with-claude/vision">Vision</a>).
+The API also takes no image wider or taller than 8000 px, and none past
+3000 px in a request of more than 20 images, those of its earlier turns
+and tool results included: the history and the question are text, so a
+request’s images are the ones the answer’s tools returned. All of these
+are counted across the answer’s tool calls, from zero for a model that
+starts over. Past any of them, for an image past 8000 px, for a result
+that takes the answer past 20 images while one of them is past 3000 px,
+and for a document that is not a PDF or block data that is not a
 text, the tool gets an error result that says why, and its blocks never
 reach the API. A PDF whose pages the reader cannot count counts as one
-page. Anthropic’s server tools, <tt class="docutils literal">web_fetch</tt> and <tt class="docutils literal">web_search</tt>, lie
+page, and an image whose size cannot be read is taken as within the
+sizes. Anthropic’s server tools, <tt class="docutils literal">web_fetch</tt> and <tt class="docutils literal">web_search</tt>, lie
 outside this budget: they are bounded by the <tt class="docutils literal">max_uses</tt> (and, for
 <tt class="docutils literal">web_fetch</tt>, <tt class="docutils literal">max_content_tokens</tt>) the mode sets on them.</p>
 <p>The mode’s module gives it a menu on a client action of the app:</p>
@@ -1539,8 +1553,9 @@ mode or draft.</li>
 <li>A follow-up question in a mode cannot read an earlier question’s file:
 the history names the file, and only the tools of the question it is
 attached to read it.</li>
-<li>The budget for one answer’s documents and images, 24 MiB of base64 and
-the API’s PDF pages and images, counts what the mode’s tools return, not
+<li>The budget for one answer’s documents and images, 24 MiB of base64, its
+PDF pages, its images and their sizes, counts what the mode’s tools
+return, not
 what Anthropic’s server tools bring into the request, such as a fetched
 PDF: those are bounded by the <tt class="docutils literal">max_uses</tt> (and, for <tt class="docutils literal">web_fetch</tt>,
 <tt class="docutils literal">max_content_tokens</tt>) the mode sets on them.</li>

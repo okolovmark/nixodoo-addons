@@ -804,7 +804,10 @@ closed it. *Review > To Review* lists these answers, the newest first;
 and *Reviewed on*, the answer it is a new answer to, and the new answers
 sent to it; for a question of a mode, the mode by its label, its file, the
 question it retries and why it was refused. The list has an optional
-*Mode* column, and the search a *Mode* group, by the mode's key.
+*Mode* column, and the search a *Mode* group. Both show the label the
+mode had when the question was asked, in English whatever the asker's
+language, so a mode makes one group and keeps its label once the module
+that adds it is uninstalled.
 
 The review buttons are for Settings administrators. *Fixed* and *Dismiss*,
 on the form of an answer to review or on a selection in the list, close
@@ -962,18 +965,29 @@ with ``sudo()``. A mode's tool writes only the mode's draft records, never
 a business record.
 
 The documents and images the tools of one answer return share 24 MiB of
-base64 and the Messages API's limits per request on PDF pages and on
-images: 600 each with a 1M-token context window, 100 each under it
-(`PDF support <https://platform.claude.com/docs/en/build-with-claude/pdf-support>`_,
-`Vision <https://platform.claude.com/docs/en/build-with-claude/vision>`_).
-The 600 apply only when every model the question may go to, the fallbacks
-included, is one ``ai_claude`` lists in ``CLAUDE_1M_CONTEXT_MODELS``;
-any other model holds the answer to 100. They are counted across the
-answer's tool calls, from zero for a model that starts over. Past any of
-them, and for a document that is not a PDF or block data that is not a
+base64, a number of PDF pages and a number of images. The pages are held
+by the context window rather than by the Messages API's 600 pages per
+request (100 under a 1M-token context window): a page takes about 2,000
+to 4,000 tokens, so the context fills first
+(`PDF support <https://platform.claude.com/docs/en/build-with-claude/pdf-support>`_).
+One answer reads 200 pages when every model the question may go to, the
+fallbacks included, is one ``ai_claude`` lists in
+``CLAUDE_1M_CONTEXT_MODELS``, and 50 when any is not: the lowest of the
+chain applies. The images are held to the API's limit per request by the
+same rule, 600 with a 1M-token context window and 100 under it
+(`Vision <https://platform.claude.com/docs/en/build-with-claude/vision>`_).
+The API also takes no image wider or taller than 8000 px, and none past
+3000 px in a request of more than 20 images, those of its earlier turns
+and tool results included: the history and the question are text, so a
+request's images are the ones the answer's tools returned. All of these
+are counted across the answer's tool calls, from zero for a model that
+starts over. Past any of them, for an image past 8000 px, for a result
+that takes the answer past 20 images while one of them is past 3000 px,
+and for a document that is not a PDF or block data that is not a
 text, the tool gets an error result that says why, and its blocks never
 reach the API. A PDF whose pages the reader cannot count counts as one
-page. Anthropic's server tools, ``web_fetch`` and ``web_search``, lie
+page, and an image whose size cannot be read is taken as within the
+sizes. Anthropic's server tools, ``web_fetch`` and ``web_search``, lie
 outside this budget: they are bounded by the ``max_uses`` (and, for
 ``web_fetch``, ``max_content_tokens``) the mode sets on them.
 
@@ -1233,8 +1247,9 @@ Known issues / Roadmap
 * A follow-up question in a mode cannot read an earlier question's file:
   the history names the file, and only the tools of the question it is
   attached to read it.
-* The budget for one answer's documents and images, 24 MiB of base64 and
-  the API's PDF pages and images, counts what the mode's tools return, not
+* The budget for one answer's documents and images, 24 MiB of base64, its
+  PDF pages, its images and their sizes, counts what the mode's tools
+  return, not
   what Anthropic's server tools bring into the request, such as a fetched
   PDF: those are bounded by the ``max_uses`` (and, for ``web_fetch``,
   ``max_content_tokens``) the mode sets on them.
