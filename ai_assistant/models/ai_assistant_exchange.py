@@ -179,8 +179,8 @@ class AiAssistantExchange(models.Model):
     assistant_mode_label = fields.Char(
         string="Mode",
         compute="_compute_assistant_mode_label",
-        help="The mode of the AI Assistant app the question was asked in, by its label; by its key once the AI"
-        " Assistant no longer has the mode.",
+        store=True,
+        help="The mode of the AI Assistant app the question was asked in, by the label it had then.",
     )
     attachment_id = fields.Many2one("ir.attachment", string="File", readonly=True)
     retry_of_id = fields.Many2one(
@@ -198,7 +198,8 @@ class AiAssistantExchange(models.Model):
 
     @api.depends("assistant_mode")
     def _compute_assistant_mode_label(self):
-        modes = self.env["ai.assistant.engine"]._assistant_modes()
+        # In English whoever asks, so that grouping by it gives one group per mode, never one per language.
+        modes = self.env["ai.assistant.engine"].with_context(lang="en_US")._assistant_modes()
         for exchange in self:
             mode = modes.get(exchange.assistant_mode)
             exchange.assistant_mode_label = mode.label if mode else exchange.assistant_mode

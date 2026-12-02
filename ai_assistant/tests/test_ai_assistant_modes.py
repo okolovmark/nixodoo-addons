@@ -1,4 +1,5 @@
 import base64
+import io
 import math
 import os
 import time
@@ -7,10 +8,12 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from lxml import etree
+from PIL import Image
 from psycopg2 import errors as pg_errors
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
+from odoo.modules.migration import load_script
 from odoo.tests import tagged
 from odoo.tools import human_size, mute_logger
 from odoo.tools.safe_eval import safe_eval
@@ -92,6 +95,13 @@ def pdf_of_pages(pages):
     pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
     pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
     return pdf + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref_offset)
+
+
+def png_block(width, height=1):
+    png = io.BytesIO()
+    Image.new("L", (width, height)).save(png, "PNG")
+    source = {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png.getvalue()).decode()}
+    return {"type": "image", "source": source}
 
 
 def csv_file(content=FILE_TEXT, name="parts.csv"):
@@ -730,7 +740,7 @@ class TestAiAssistantModes(ModeCase):
         )
         with self._without_mode():
             retry.invalidate_recordset(["assistant_mode_label"])
-            self.assertEqual(retry.assistant_mode_label, MODE.key, "by its key once the AI Assistant lost the mode")
+            self.assertEqual(retry.assistant_mode_label, MODE.label, "the label it had when it was asked")
 
         exchanges = self.env["ai.assistant.exchange"].with_user(self.administrator)
         views = exchanges.get_views([(False, "form"), (False, "list"), (False, "search")])["views"]
@@ -742,12 +752,45 @@ class TestAiAssistantModes(ModeCase):
         [group_by_mode] = etree.fromstring(views["search"]["arch"]).xpath("//filter[@name='group_assistant_mode']")
         self.assertEqual(
             (group_by_mode.get("string"), safe_eval(group_by_mode.get("context"))),
-            ("Mode", {"group_by": "assistant_mode"}),
+            ("Mode", {"group_by": "assistant_mode_label"}),
         )
-        groups = exchanges.read_group([("id", "in", (exchange | retry).ids)], ["assistant_mode"], ["assistant_mode"])
+        groups = exchanges.read_group(
+            [("id", "in", (exchange | retry).ids)], ["assistant_mode_label"], ["assistant_mode_label"]
+        )
         self.assertEqual(
-            [(group["assistant_mode"], group["assistant_mode_count"]) for group in groups], [(MODE.key, 2)]
+            [(group["assistant_mode_label"], group["assistant_mode_label_count"]) for group in groups],
+            [(MODE.label, 2)],
         )
+
+        self.env["res.lang"]._activate_lang("fr_FR")
+        engine_cls = type(self.env["ai.assistant.engine"])
+        with patch.object(
+            engine_cls, "_assistant_modes", lambda engine: {MODE.key: replace(MODE, label=engine.env.lang)}
+        ):
+            self.env.add_to_compute(retry._fields["assistant_mode_label"], retry)
+            self.assertEqual(retry.with_context(lang="fr_FR").assistant_mode_label, "en_US", "in English whoever asks")
+
+    def test_the_upgrade_labels_again_the_questions_of_a_mode_another_module_adds(self):
+        _conversation, exchange = self._unanswered()
+        exchange.flush_recordset()
+        self.env.cr.execute(
+            "UPDATE ai_assistant_exchange SET assistant_mode_label = assistant_mode WHERE id = %s", [exchange.id]
+        )
+        exchange.invalidate_recordset(["assistant_mode_label"])
+        self.assertEqual(exchange.assistant_mode_label, MODE.key, "as filled while ai_assistant loaded alone")
+        upgrade = load_script("ai_assistant/migrations/16.0.1.3.1/end-mode-label.py", "ai_assistant")
+        upgrade.migrate(self.env.cr, "16.0.1.3.0")
+        exchange.invalidate_recordset(["assistant_mode_label"])
+        self.assertEqual(exchange.assistant_mode_label, MODE.label)
+
+    def test_the_upgrade_labels_a_question_of_a_mode_no_module_adds_by_the_mode_s_key(self):
+        _conversation, exchange = self._unanswered()
+        self.assertEqual(exchange.assistant_mode_label, MODE.label)
+        upgrade = load_script("ai_assistant/migrations/16.0.1.3.1/end-mode-label.py", "ai_assistant")
+        with self._without_mode():
+            upgrade.migrate(self.env.cr, "16.0.1.3.0")
+        exchange.invalidate_recordset(["assistant_mode_label"])
+        self.assertEqual(exchange.assistant_mode_label, MODE.key)
 
     def test_what_the_preparation_writes_through_its_env_is_rolled_back(self):
         def prepare(tools, exchange):
@@ -844,6 +887,12 @@ class TestAiAssistantModes(ModeCase):
                 [image] * 3,
                 "3 images and this answer's earlier tools 3: together past the 5 images",
             ),
+            (
+                "MANY_IMAGES",
+                [png_block(3001)] * 3,
+                "3 images and this answer's earlier tools 3: past 5 images in one request the API takes none wider or"
+                " taller than 3000 px, and 3 of these and 3 of the earlier ones are.",
+            ),
         ):
             with self.subTest(limit):
                 self.tool_payload = payload
@@ -868,32 +917,52 @@ class TestAiAssistantModes(ModeCase):
             patch.object(engine_cls, "_assistant_modes", lambda engine: {**modes(engine), MODE.key: with_fallback})
         )
         read = claude_turn([tool_use("draft_read_file", {})], "tool_use")
+
+        def second_model_s_result(limit, value):
+            _conversation, _exchange, trap = self._mode_ask()
+            with (
+                patch(f"{TOOLS_MODULE}.{limit}", value),
+                self._claude(read, api_timeout(), read, claude_turn([text("Read.")], "end_turn")) as claude,
+            ):
+                trap.perform_enqueued_jobs()
+            self.assertEqual(
+                [call.kwargs["model"] for call in claude.create.call_args_list],
+                ["claude-opus-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-haiku-5-5"],
+            )
+            [result] = claude.create.call_args_list[3].kwargs["messages"][-1]["content"]
+            return result["content"], result["is_error"]
+
         image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
         # Each payload is over half its limit: read again on top of the first model's, it would cross it.
         for limit, value, payload in (
             ("MAX_ANSWER_BLOCK_CHARS", 80, pdf_blocks(b"%PDF-1.7 " + b"x" * 27)),
             ("MAX_ANSWER_PDF_PAGES", 5, pdf_blocks(pdf_of_pages(3))),
             ("MAX_ANSWER_IMAGES", 5, [image] * 3),
+            ("MANY_IMAGES", 5, [png_block(3001)] * 3),
         ):
             with self.subTest(limit):
                 self.tool_payload = payload
-                _conversation, _exchange, trap = self._mode_ask()
-                with (
-                    patch(f"{TOOLS_MODULE}.{limit}", value),
-                    self._claude(read, api_timeout(), read, claude_turn([text("Read.")], "end_turn")) as claude,
-                ):
-                    trap.perform_enqueued_jobs()
-                self.assertEqual(
-                    [call.kwargs["model"] for call in claude.create.call_args_list],
-                    ["claude-opus-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-haiku-5-5"],
-                )
-                [result] = claude.create.call_args_list[3].kwargs["messages"][-1]["content"]
-                self.assertEqual((result["content"], result["is_error"]), (payload, False))
+                self.assertEqual(second_model_s_result(limit, value), (payload, False))
+        with self.subTest("MANY_IMAGES after a large image"):
+            small_images = [png_block(1)] * 6
+            payloads = [[png_block(3001)], small_images]
+
+            def read_next_payload(tools):
+                self.tool_payload = payloads.pop(0)
+
+            self.tool_effect = read_next_payload
+            self.assertEqual(
+                second_model_s_result("MANY_IMAGES", 5),
+                (small_images, False),
+                "past 5 images, none past 3000 px once the first model's large one is forgotten",
+            )
 
     def test_a_chain_with_a_model_not_known_to_run_a_1m_context_holds_the_answer_to_the_lower_limits(self):
-        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-5-5")), (600, 600))
-        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-4-5")), (100, 100))
-        self.assertEqual(answer_block_limits(()), (100, 100), "no model known")
+        self.assertEqual(
+            answer_block_limits(("claude-opus-5-5", "claude-haiku-5-5")), (200, 600), "pages by the 1M context"
+        )
+        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-4-5")), (50, 100))
+        self.assertEqual(answer_block_limits(()), (50, 100), "no model known")
         icp = self.env["ir.config_parameter"].sudo()
         engine_cls = type(self.env["ai.assistant.engine"])
         modes = engine_cls._assistant_modes
@@ -927,8 +996,56 @@ class TestAiAssistantModes(ModeCase):
                     self.assertIn("together past the 5 pages", second["content"])
 
     def test_a_pdf_whose_pages_cannot_be_counted_counts_as_one_page(self):
-        self.assertEqual(base64_block_counts(pdf_blocks(b"%PDF-1.7 no objects, no trailer"))[1:], (1, 0))
-        self.assertEqual(base64_block_counts(pdf_blocks(pdf_of_pages(3)))[1:], (3, 0))
+        self.assertEqual(base64_block_counts(pdf_blocks(b"%PDF-1.7 no objects, no trailer"))[1:3], (1, 0))
+        self.assertEqual(base64_block_counts(pdf_blocks(pdf_of_pages(3)))[1:3], (3, 0))
+
+    def test_an_image_past_8000_px_or_past_3000_px_in_a_request_of_more_than_20_images_is_an_error_result(self):
+        _conversation, exchange, _trap = self._mode_ask()
+        tools = self._mode_tools(exchange)
+        self.tool_payload = [png_block(8000, 2)]
+        self.assertFalse(tools._execute(MODE_TOOL["name"], {})[1], "8000 px is within")
+        self.tool_payload = [png_block(2, 8001)]
+        self.assertEqual(
+            tools._execute(MODE_TOOL["name"], {}),
+            (
+                "The tool failed: The tool returned an image wider or taller than 8000 px, which the API refuses."
+                " Read a smaller image.",
+                True,
+            ),
+        )
+        many_images = "past 20 images in one request the API takes none wider or taller than 3000 px"
+        for payload, earlier_images, earlier_large_images, refusal in (
+            ([png_block(3001), png_block(3000)], 18, 0, None),
+            ([png_block(3001), png_block(3000)], 19, 0, f"{many_images}, and 1 of these and 0 of the earlier ones"),
+            ([png_block(3000)], 20, 0, None),
+            ([png_block(3000)], 20, 1, f"{many_images}, and 0 of these and 1 of the earlier ones"),
+        ):
+            with self.subTest(images=len(payload) + earlier_images, earlier_large_images=earlier_large_images):
+                self.tool_payload = payload
+                content, is_error = tools.with_context(
+                    ai_assistant_answer_images=earlier_images, ai_assistant_answer_large_images=earlier_large_images
+                )._execute(MODE_TOOL["name"], {})
+                self.assertEqual(is_error, bool(refusal))
+                if refusal:
+                    self.assertIn(refusal, content)
+        unreadable = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+        self.assertEqual(base64_block_counts([unreadable, png_block(3001)])[2:], (2, 1), "unreadable: within sizes")
+
+    def test_an_image_pil_opens_as_a_decompression_bomb_is_past_8000_px(self):
+        _conversation, exchange, _trap = self._mode_ask()
+        tools = self._mode_tools(exchange)
+        self.tool_payload = [png_block(20, 20)]
+        with patch.object(Image, "MAX_IMAGE_PIXELS", 100):
+            self.assertEqual(base64_block_counts(self.tool_payload)[3], 1, "one image past 3000 px")
+            content, is_error = tools._execute(MODE_TOOL["name"], {})
+        self.assertTrue(is_error)
+        self.assertIn("an image wider or taller than 8000 px, which the API refuses", content)
+
+    def test_an_image_in_a_format_the_api_does_not_take_counts_as_unreadable(self):
+        tiff = io.BytesIO()
+        Image.new("L", (3001, 1)).save(tiff, "TIFF")
+        source = {"type": "base64", "media_type": "image/tiff", "data": base64.b64encode(tiff.getvalue()).decode()}
+        self.assertEqual(base64_block_counts([{"type": "image", "source": source}])[2:], (1, 0), "0 px, not 3001")
 
     def test_a_mode_tool_s_schema_may_leave_out_required_and_properties_but_not_take_a_taken_name(self):
         _conversation, exchange, _trap = self._mode_ask()

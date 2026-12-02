@@ -17,6 +17,7 @@ from html.entities import html5
 from lxml import etree
 from lxml import html as lxml_html
 from markupsafe import escape as markup_escape
+from PIL import Image
 from psycopg2 import errors as pg_errors
 
 from odoo import Command, _, api, fields, models, tools
@@ -733,15 +734,24 @@ ASSISTANT_CLAUDE_MAX_TOKENS = 16000
 REPORT_MAX_TOKENS = 200000
 # Stands in report_save's description for the reply's token cap, claude_max_tokens, filled per question.
 REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
-# The Messages API refuses a request past 32 MB, and an answer's documents and images stay in each later request
-# as base64: together they are held under this, which leaves room for the prompt and the other results.
+# Well under the 128 MB the Messages API takes in one request: an answer's documents and images go as base64 in
+# each later request, held in the job's memory and uploaded again every tool round.
 MAX_ANSWER_BLOCK_CHARS = 24 * 1024 * 1024
-# The Messages API's limits per request on PDF pages and on images: 600 each with a 1M-token context window, 100
-# each under it (platform.claude.com/docs/en/build-with-claude/pdf-support and build-with-claude/vision).
-MAX_ANSWER_PDF_PAGES = 600
+# PDF pages by the context window, not the API's 600 (100 under 1M tokens): at about 2-4k tokens a page, 50 pages
+# can already fill a 200k-token window.
+MAX_ANSWER_PDF_PAGES = 200
+UNDER_1M_MAX_ANSWER_PDF_PAGES = 50
+# The Messages API's limit per request on images: 600 with a 1M-token context window, 100 under it
+# (platform.claude.com/docs/en/build-with-claude/vision).
 MAX_ANSWER_IMAGES = 600
-UNDER_1M_MAX_ANSWER_PDF_PAGES = 100
 UNDER_1M_MAX_ANSWER_IMAGES = 100
+# The API refuses an image wider or taller than 8000 px, and one past 3000 px in a request of more than 20 images,
+# those of its earlier turns and tool results included.
+MAX_IMAGE_SIDE = 8000
+MANY_IMAGES = 20
+MANY_IMAGES_MAX_SIDE = 3000
+# The image formats the API takes, by their PIL names.
+API_IMAGE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
 BASE64_BLOCK_TYPES = ("document", "image")
 MAX_REPORT_TITLE_CHARS = 120
 MAX_REPORT_PAGE_CHARS = 100000
@@ -1168,18 +1178,20 @@ def base64_blocks(content):
 
 
 def base64_block_counts(content):
-    """(base64 characters, PDF pages, images) of the document and image blocks of a tool's `content`, as the
-    request carries them."""
+    """(base64 characters, PDF pages, images, images with a side past MANY_IMAGES_MAX_SIDE) of the document and
+    image blocks of a tool's `content`, as the request carries them."""
     blocks = base64_blocks(content)
+    image_sides = [image_longest_side(block["source"].get("data")) for block in blocks if block["type"] == "image"]
     return (
         sum(len(block["source"].get("data") or "") for block in blocks),
         sum(pdf_page_count(block["source"].get("data")) for block in blocks if block["type"] == "document"),
-        sum(block["type"] == "image" for block in blocks),
+        len(image_sides),
+        sum(side > MANY_IMAGES_MAX_SIDE for side in image_sides),
     )
 
 
 def answer_block_limits(models):
-    """(PDF pages, images) one request may carry to any of `models`: the limits under a 1M-token context window
+    """(PDF pages, images) one answer may send to any of `models`: those for a context window under 1M tokens
     unless each is in CLAUDE_1M_CONTEXT_MODELS."""
     if models and all(model in CLAUDE_1M_CONTEXT_MODELS for model in models):
         return MAX_ANSWER_PDF_PAGES, MAX_ANSWER_IMAGES
@@ -1192,6 +1204,19 @@ def pdf_page_count(data):
         return len(PdfFileReader(io.BytesIO(base64.b64decode(data)), strict=False).pages)
     except Exception:  # noqa: BLE001 -- PyPDF2 raises errors of many kinds on a damaged file
         return 1
+
+
+def image_longest_side(data):
+    """The longer side in pixels of the image in the base64 text `data`; 0 for an image PIL cannot read or in a
+    format the API does not take."""
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(data)), formats=API_IMAGE_FORMATS) as image:
+            return max(image.size)
+    except Image.DecompressionBombError:
+        # PIL opens no image past 2 * MAX_IMAGE_PIXELS, which only one with a side past MAX_IMAGE_SIDE reaches.
+        return math.inf
+    except Exception:  # noqa: BLE001 -- PIL raises errors of many kinds on a damaged file
+        return 0
 
 
 def with_patterns_after(patterns, runs_after):
@@ -5287,15 +5312,21 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _check_content_blocks(self, blocks):
-        """Fail, naming why, on blocks the API would refuse, which would end the whole answer: base64 data that is
-        no text, a document that is no PDF, or documents and images past MAX_ANSWER_BLOCK_CHARS of base64, or past
-        the answer_block_limits of the models the answer may go to (ai_assistant_answer_models), with those the
-        answer's earlier tool calls returned (ai_assistant_answer_block_chars, ai_assistant_answer_pdf_pages,
-        ai_assistant_answer_images)."""
+        """Fail, naming why, on blocks the API would refuse or the context not hold, which would end the whole
+        answer: base64 data that is no text, a document that is no PDF, an image with a side past MAX_IMAGE_SIDE,
+        or documents and images past MAX_ANSWER_BLOCK_CHARS of base64, past the answer_block_limits of the models
+        the answer may go to (ai_assistant_answer_models), or past MANY_IMAGES with one whose side is past
+        MANY_IMAGES_MAX_SIDE, with those the answer's earlier tool calls returned (ai_assistant_answer_block_chars,
+        ai_assistant_answer_pdf_pages, ai_assistant_answer_images, ai_assistant_answer_large_images)."""
         for block in base64_blocks(blocks):
             data = block["source"].get("data") or ""
             if not isinstance(data, str):
                 raise AiToolError("The tool returned %s data that is not base64 text." % block["type"])
+            if block["type"] == "image" and image_longest_side(data) > MAX_IMAGE_SIDE:
+                raise AiToolError(
+                    "The tool returned an image wider or taller than %s px, which the API refuses. Read a smaller"
+                    " image." % MAX_IMAGE_SIDE
+                )
             if block["type"] != "document":
                 continue
             try:
@@ -5304,7 +5335,7 @@ class AiAssistantTools(models.AbstractModel):
                 header = b""
             if not header.startswith(b"%PDF"):
                 raise AiToolError("The tool returned a document that is not a PDF.")
-        block_chars, pdf_pages, images = base64_block_counts(blocks)
+        block_chars, pdf_pages, images, large_images = base64_block_counts(blocks)
         context = self.env.context
         earlier_chars = context.get("ai_assistant_answer_block_chars") or 0
         if earlier_chars + block_chars > MAX_ANSWER_BLOCK_CHARS:
@@ -5325,6 +5356,14 @@ class AiAssistantTools(models.AbstractModel):
             raise AiToolError(
                 "The tool returned %s images and this answer's earlier tools %s: together past the %s images one"
                 " answer may send to the API. Read fewer images." % (images, earlier_images, max_images)
+            )
+        earlier_large_images = context.get("ai_assistant_answer_large_images") or 0
+        if earlier_images + images > MANY_IMAGES and earlier_large_images + large_images:
+            raise AiToolError(
+                "The tool returned %s images and this answer's earlier tools %s: past %s images in one request the API"
+                " takes none wider or taller than %s px, and %s of these and %s of the earlier ones are. Read fewer"
+                " or smaller images."
+                % (images, earlier_images, MANY_IMAGES, MANY_IMAGES_MAX_SIDE, large_images, earlier_large_images)
             )
 
     @api.model
