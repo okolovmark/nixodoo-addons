@@ -949,12 +949,18 @@ fallbacks included, is one ``ai_claude`` lists in
 chain applies. The images are held to the API's limit per request by the
 same rule, 600 with a 1M-token context window and 100 under it
 (`Vision <https://platform.claude.com/docs/en/build-with-claude/vision>`_).
-They are counted across the answer's tool calls, from zero for a model
-that starts over. Past any of
-them, and for a document that is not a PDF or block data that is not a
+The API also takes no image wider or taller than 8000 px, and none past
+3000 px in a request of more than 20 images, those of its earlier turns
+and tool results included: the history and the question are text, so a
+request's images are the ones the answer's tools returned. All of these
+are counted across the answer's tool calls, from zero for a model that
+starts over. Past any of them, for an image past 8000 px, for a result
+that takes the answer past 20 images while one of them is past 3000 px,
+and for a document that is not a PDF or block data that is not a
 text, the tool gets an error result that says why, and its blocks never
 reach the API. A PDF whose pages the reader cannot count counts as one
-page. Anthropic's server tools, ``web_fetch`` and ``web_search``, lie
+page, and an image whose size cannot be read is taken as within the
+sizes. Anthropic's server tools, ``web_fetch`` and ``web_search``, lie
 outside this budget: they are bounded by the ``max_uses`` (and, for
 ``web_fetch``, ``max_content_tokens``) the mode sets on them.
 

@@ -15,7 +15,8 @@
   the history names the file, and only the tools of the question it is
   attached to read it.
 * The budget for one answer's documents and images, 24 MiB of base64, its
-  PDF pages and its images, counts what the mode's tools return, not
+  PDF pages, its images and their sizes, counts what the mode's tools
+  return, not
   what Anthropic's server tools bring into the request, such as a fetched
   PDF: those are bounded by the ``max_uses`` (and, for ``web_fetch``,
   ``max_content_tokens``) the mode sets on them.

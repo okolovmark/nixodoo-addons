@@ -129,9 +129,9 @@ class AiAssistantEngine(models.AbstractModel):
         turns = [*history_turns, {"role": "user", "content": f"{context_block}\n\n{question}"}]
         # The reports a model saved before the next one starts over: that one's first save replaces them.
         superseded_report_ids = []
-        # (base64 characters, PDF pages, images) of the documents and images the tools returned, which each later
-        # request of the model carries.
-        answer_blocks = (0, 0, 0)
+        # The base64_block_counts of the documents and images the tools returned, which each later request of the
+        # model carries.
+        answer_blocks = (0, 0, 0, 0)
         gateway = self.env["ai.claude.gateway"]
         chain_options = self._mode_chain_options(assistant_mode)
         # Any model of the chain may get the requests: the tools are held to the lowest limits among them.
@@ -140,17 +140,18 @@ class AiAssistantEngine(models.AbstractModel):
         def start_over():
             nonlocal answer_blocks
             superseded_report_ids[:] = exchange._saved_report_ids() if exchange else []
-            answer_blocks = (0, 0, 0)
+            answer_blocks = (0, 0, 0, 0)
 
         def execute(name, arguments):
             nonlocal answer_blocks
-            block_chars, pdf_pages, images = answer_blocks
+            block_chars, pdf_pages, images, large_images = answer_blocks
             content, is_error = tools.with_context(
                 ai_assistant_superseded_report_ids=tuple(superseded_report_ids),
                 ai_assistant_answer_models=answer_models,
                 ai_assistant_answer_block_chars=block_chars,
                 ai_assistant_answer_pdf_pages=pdf_pages,
                 ai_assistant_answer_images=images,
+                ai_assistant_answer_large_images=large_images,
             )._execute(name, arguments)
             answer_blocks = tuple(total + added for total, added in zip(answer_blocks, base64_block_counts(content)))
             return content, is_error

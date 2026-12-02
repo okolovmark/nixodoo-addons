@@ -1,4 +1,5 @@
 import base64
+import io
 import math
 import os
 import time
@@ -7,6 +8,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from lxml import etree
+from PIL import Image
 from psycopg2 import errors as pg_errors
 
 from odoo import Command
@@ -92,6 +94,13 @@ def pdf_of_pages(pages):
     pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
     pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
     return pdf + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref_offset)
+
+
+def png_block(width, height=1):
+    png = io.BytesIO()
+    Image.new("L", (width, height)).save(png, "PNG")
+    source = {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png.getvalue()).decode()}
+    return {"type": "image", "source": source}
 
 
 def csv_file(content=FILE_TEXT, name="parts.csv"):
@@ -844,6 +853,12 @@ class TestAiAssistantModes(ModeCase):
                 [image] * 3,
                 "3 images and this answer's earlier tools 3: together past the 5 images",
             ),
+            (
+                "MANY_IMAGES",
+                [png_block(3001)] * 3,
+                "3 images and this answer's earlier tools 3: past 5 images in one request the API takes none wider or"
+                " taller than 3000 px, and 3 of these and 3 of the earlier ones are.",
+            ),
         ):
             with self.subTest(limit):
                 self.tool_payload = payload
@@ -874,6 +889,7 @@ class TestAiAssistantModes(ModeCase):
             ("MAX_ANSWER_BLOCK_CHARS", 80, pdf_blocks(b"%PDF-1.7 " + b"x" * 27)),
             ("MAX_ANSWER_PDF_PAGES", 5, pdf_blocks(pdf_of_pages(3))),
             ("MAX_ANSWER_IMAGES", 5, [image] * 3),
+            ("MANY_IMAGES", 5, [png_block(3001)] * 3),
         ):
             with self.subTest(limit):
                 self.tool_payload = payload
@@ -929,8 +945,40 @@ class TestAiAssistantModes(ModeCase):
                     self.assertIn("together past the 5 pages", second["content"])
 
     def test_a_pdf_whose_pages_cannot_be_counted_counts_as_one_page(self):
-        self.assertEqual(base64_block_counts(pdf_blocks(b"%PDF-1.7 no objects, no trailer"))[1:], (1, 0))
-        self.assertEqual(base64_block_counts(pdf_blocks(pdf_of_pages(3)))[1:], (3, 0))
+        self.assertEqual(base64_block_counts(pdf_blocks(b"%PDF-1.7 no objects, no trailer"))[1:3], (1, 0))
+        self.assertEqual(base64_block_counts(pdf_blocks(pdf_of_pages(3)))[1:3], (3, 0))
+
+    def test_an_image_past_8000_px_or_past_3000_px_in_a_request_of_more_than_20_images_is_an_error_result(self):
+        _conversation, exchange, _trap = self._mode_ask()
+        tools = self._mode_tools(exchange)
+        self.tool_payload = [png_block(8000, 2)]
+        self.assertFalse(tools._execute(MODE_TOOL["name"], {})[1], "8000 px is within")
+        self.tool_payload = [png_block(2, 8001)]
+        self.assertEqual(
+            tools._execute(MODE_TOOL["name"], {}),
+            (
+                "The tool failed: The tool returned an image wider or taller than 8000 px, which the API refuses."
+                " Read a smaller image.",
+                True,
+            ),
+        )
+        many_images = "past 20 images in one request the API takes none wider or taller than 3000 px"
+        for payload, earlier_images, earlier_large_images, refusal in (
+            ([png_block(3001), png_block(3000)], 18, 0, None),
+            ([png_block(3001), png_block(3000)], 19, 0, f"{many_images}, and 1 of these and 0 of the earlier ones"),
+            ([png_block(3000)], 20, 0, None),
+            ([png_block(3000)], 20, 1, f"{many_images}, and 0 of these and 1 of the earlier ones"),
+        ):
+            with self.subTest(images=len(payload) + earlier_images, earlier_large_images=earlier_large_images):
+                self.tool_payload = payload
+                content, is_error = tools.with_context(
+                    ai_assistant_answer_images=earlier_images, ai_assistant_answer_large_images=earlier_large_images
+                )._execute(MODE_TOOL["name"], {})
+                self.assertEqual(is_error, bool(refusal))
+                if refusal:
+                    self.assertIn(refusal, content)
+        unreadable = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+        self.assertEqual(base64_block_counts([unreadable, png_block(3001)])[2:], (2, 1), "unreadable: within sizes")
 
     def test_a_mode_tool_s_schema_may_leave_out_required_and_properties_but_not_take_a_taken_name(self):
         _conversation, exchange, _trap = self._mode_ask()
