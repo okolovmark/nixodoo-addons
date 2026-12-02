@@ -22,10 +22,17 @@ turns that are not a user question are dropped: the API wants a question
 first.
 
 Each call has the assistant's ``claude_effort``, ``claude_max_tokens`` and
-``claude_timeout_seconds`` (a caller may give its own for one chain), 5
-seconds to connect, no retries, no temperature and no thinking setting. An
-``output_format`` (a JSON schema) makes the answer that JSON. The system
-prompt carries a prompt-cache mark.
+``claude_timeout_seconds``, 5 seconds to connect, no retries, no
+temperature and no thinking setting. An ``output_format`` (a JSON schema)
+makes the answer that JSON. The system prompt carries a prompt-cache mark.
+
+A caller may replace the assistant's own parameters for one chain:
+``models``, ``effort``, ``max_tokens``, ``timeout``, ``max_tool_rounds`` and
+``tool_budget_seconds``. With ``models`` the chain asks those, and asks none
+while they are empty or the assistant has no key. ``breaker_prefix`` names
+the breaker read in place of the assistant's, for a caller that counts these
+models on a breaker of its own: it then passes the same prefix to
+``_breaker_write``.
 
 Each model tried ends in one kind, kept in its attempt:
 
@@ -57,6 +64,12 @@ so. A later model starts over from the original turns, after
 before did. The last tool definition and, from a loop's second call on, the
 latest tool results carry a cache mark. The attempt counts the tool calls.
 
+A caller puts Anthropic's server tools, such as web search, which the API
+runs itself, in ``tools`` before its function tools, so the cache mark
+falls on a function tool. The executor's content goes into the tool result
+as it is: a text, or a list of content blocks such as a base64 PDF
+document.
+
 **The breaker**
 
 ``_claude_record(prefix, outcome)`` counts one question on the assistant's
@@ -74,8 +87,11 @@ An attempt adds up the input, output, cache-read and cache-write tokens and
 the cost of each billed call, from the price table ``CLAUDE_PRICES``: USD per
 million tokens for ``claude-haiku-5-5``, ``claude-sonnet-5-5`` and
 ``claude-opus-5-5``; a ``claude-haiku-5-5`` call past 100,000 input tokens,
-cache included, is billed whole at its higher rates. A model without a price
-costs 0.
+cache included, is billed whole at its higher rates. Each web search a
+response reports adds USD 0.01; a web fetch costs only its tokens. A model
+without a price costs 0. ``CLAUDE_1M_CONTEXT_MODELS`` names the models known
+to run a 1M-token context window, the same three, for a caller that holds a
+request to the API's limits per context window.
 
 ``_claude_deviations(outcome, fallback)`` gives the lines of what went off
 the normal path: a model that did not answer, why, and where the question
@@ -113,7 +129,10 @@ Claude answers again. The mail says
 *another model answered them, or nothing did*. An exchange whose last Claude
 step ended in *tool_limit* counts for neither; no exchange is silence. With
 Claude not configured, an open incident closes without a mail. Without
-recipients the mail is only logged.
+recipients the mail is only logged. A caller whose ``prefix`` names only a
+breaker of its own, without models or a key under it, passes
+``is_configured``, its own answer to whether Claude is configured, in
+place of that check.
 
 **AI conversation** (``ai.conversation``)
 

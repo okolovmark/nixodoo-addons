@@ -41,8 +41,8 @@ page writes the default shown for an absent parameter.
   allowed; ``max_rows`` (200), the most rows or groups one tool call
   returns, and the most a report dataset holds.
 * *Circuit breaker*: ``circuit_threshold`` and ``circuit_cooldown_seconds``,
-  the AI Assistant's Claude breaker, not installed; absent, 3 failed
-  questions in a row and 300 seconds.
+  the AI Assistant's Claude breaker and that of each mode without its own,
+  not installed; absent, 3 failed questions in a row and 300 seconds.
 * *Answers and AI reports*: ``pending_stale_seconds`` (1800), a question
   still pending this long is closed as *Unavailable*;
   ``report_max_tokens`` (200000), the most data, in estimated tokens, the
@@ -63,6 +63,20 @@ The breaker and incident state, ``claude_consecutive_failures``,
 the module and is in *Settings > Technical > Parameters > System
 Parameters* (developer mode) only.
 
+**Modes.** A mode's menu and group come with the module that adds it. A
+mode with a ``settings_prefix`` reads ``claude_models``, ``claude_effort``,
+``claude_max_tokens``, ``claude_timeout_seconds``, ``claude_max_tool_rounds``
+and ``claude_tool_budget_seconds`` as ``<settings_prefix>.<name>``; an absent
+one, or an effort or number that is not valid, takes the mode's
+``defaults`` entry of that name, then the AI Assistant's own value. It asks
+with the AI Assistant's ``claude_key_env``. Its breaker reads
+``circuit_threshold`` and ``circuit_cooldown_seconds`` as
+``ai_assistant.mode_<key>.<name>``; an absent one takes the AI Assistant's,
+which Settings shows, and its breaker and incident state are written under
+that prefix; its incident mails go to the AI Assistant's recipients. A
+mode's own parameters are not in Settings: set them in *System Parameters*,
+or in the mode's module.
+
 Set the variable ``claude_key_env`` names in the environment of the Odoo
 service to a key of a workspace of the Anthropic Console of its own. That
 workspace's monthly spend limit caps what the AI Assistant costs; Odoo keeps
@@ -78,6 +92,10 @@ Answers run as queue jobs on the channel ``root.ai_assistant``. Give it a
 capacity in the job runner's ``channels`` line of ``odoo.conf``, for example
 ``root.ai_assistant:2``: it caps how many answers wait on Claude at once.
 
-A neutralized database has ``claude_models``, ``digest_recipients`` and
-``incident_emails`` blanked, so a copy of production never calls Claude,
-whatever key its host's environment holds, and mails nobody.
+A neutralized database has ``claude_models``, ``claude_key_env``,
+``digest_recipients`` and ``incident_emails`` blanked, so a copy of
+production mails nobody and never calls Claude, whatever key its host's
+environment holds. Every mode asks with the AI Assistant's
+``claude_key_env``, so a mode with models of its own does not call Claude
+either. The parameters stay: set ``claude_key_env`` and ``claude_models``
+again for a copy that answers.

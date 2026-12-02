@@ -2,7 +2,28 @@
   workspace's spend limit), the AI Assistant does not answer. There is no
   fallback to another model and no per-employee budget in Odoo, so one heavy user
   can spend the workspace's monthly limit for everyone.
-* It reads and never acts: it changes no record and offers no actions.
+* Its own tools read and never act: they change no record and offer no
+  actions. A mode's tools write that mode's draft records through a cursor
+  of their own; that they write nothing else is the mode module's
+  contract, which the AI Assistant does not check.
+* A mode's own Claude settings and its breaker's ``circuit_threshold`` and
+  ``circuit_cooldown_seconds`` are not in Settings: they are set in *System
+  Parameters* or by the mode's module.
+* The administrators' views of conversations do not show a conversation's
+  mode or draft.
+* A follow-up question in a mode cannot read an earlier question's file:
+  the history names the file, and only the tools of the question it is
+  attached to read it.
+* The budget for one answer's documents and images, 24 MiB of base64, its
+  PDF pages, its images and their sizes, counts what the mode's tools
+  return, not what Anthropic's server tools bring into the request, such
+  as a fetched PDF: those are bounded by the ``max_uses`` (and, for
+  ``web_fetch``, ``max_content_tokens``) the mode sets on them.
+* The pages and images are held to the lowest limits among the models a
+  question may go to, even when a model with the higher ones answers.
+* A page reload of the app loses the conversation it shows, and the mode of
+  an app opened from a link or a notification: Odoo 20 pushes the app's URL
+  without them. Opened from a mode's menu, it reloads in that mode.
 * An Ask AI answer is seen by everyone who can see the record. Text written
   into a record or an incoming email can steer an answer, but cannot make it
   change anything.

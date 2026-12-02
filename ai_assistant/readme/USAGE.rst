@@ -31,6 +31,18 @@ installed, it says so and the report keeps its data), *Share* shows it to chosen
 *Export* downloads its data as xlsx, and the bin deletes it, for everyone it
 is shared with.
 
+**In a mode.** A mode another module adds opens from that module's menu
+and lists only its own conversations. When it reads files, attach one with
+the paperclip before you send: a file of another type or over the mode's
+size is refused when you pick it. When its tools keep a draft, the draft's
+form shows beside the chat; on a phone, switch between them with *Chat* and
+*Draft*. Edit the draft there: your changes are saved before the app
+reloads it or you leave it, and when they cannot be saved you stay on the
+draft to correct or discard them. Once you save or discard them, the draft
+shows as it is stored now. In a mode that asks a single model, *Retry*
+under your latest question, when the model did not answer it, asks it
+again with its file.
+
 **A new answer to your question.** When an administrator has the AI
 Assistant answer one of your questions again, you are notified in Odoo
 (*Notifications* in the messaging menu) or by email. On a record the new
