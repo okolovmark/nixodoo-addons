@@ -736,11 +736,13 @@ REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
 # The Messages API refuses a request past 32 MB, and an answer's documents and images stay in each later request
 # as base64: together they are held under this, which leaves room for the prompt and the other results.
 MAX_ANSWER_BLOCK_CHARS = 24 * 1024 * 1024
-# The Messages API's limits per request on PDF pages and on images: 600 each with a 1M-token context window, 100
-# each under it (platform.claude.com/docs/en/build-with-claude/pdf-support and build-with-claude/vision).
-MAX_ANSWER_PDF_PAGES = 600
+# PDF pages by the context window, not the API's 600 (100 under 1M tokens): at about 2-4k tokens a page, the
+# context fills first. 200 pages with a 1M-token context window, 50 under it.
+MAX_ANSWER_PDF_PAGES = 200
+UNDER_1M_MAX_ANSWER_PDF_PAGES = 50
+# The Messages API's limit per request on images: 600 with a 1M-token context window, 100 under it
+# (platform.claude.com/docs/en/build-with-claude/vision).
 MAX_ANSWER_IMAGES = 600
-UNDER_1M_MAX_ANSWER_PDF_PAGES = 100
 UNDER_1M_MAX_ANSWER_IMAGES = 100
 BASE64_BLOCK_TYPES = ("document", "image")
 MAX_REPORT_TITLE_CHARS = 120
@@ -1179,7 +1181,7 @@ def base64_block_counts(content):
 
 
 def answer_block_limits(models):
-    """(PDF pages, images) one request may carry to any of `models`: the limits under a 1M-token context window
+    """(PDF pages, images) one answer may send to any of `models`: those for a context window under 1M tokens
     unless each is in CLAUDE_1M_CONTEXT_MODELS."""
     if models and all(model in CLAUDE_1M_CONTEXT_MODELS for model in models):
         return MAX_ANSWER_PDF_PAGES, MAX_ANSWER_IMAGES

@@ -938,14 +938,19 @@ with ``sudo()``. A mode's tool writes only the mode's draft records, never
 a business record.
 
 The documents and images the tools of one answer return share 24 MiB of
-base64 and the Messages API's limits per request on PDF pages and on
-images: 600 each with a 1M-token context window, 100 each under it
-(`PDF support <https://platform.claude.com/docs/en/build-with-claude/pdf-support>`_,
-`Vision <https://platform.claude.com/docs/en/build-with-claude/vision>`_).
-The 600 apply only when every model the question may go to, the fallbacks
-included, is one ``ai_claude`` lists in ``CLAUDE_1M_CONTEXT_MODELS``;
-any other model holds the answer to 100. They are counted across the
-answer's tool calls, from zero for a model that starts over. Past any of
+base64, a number of PDF pages and a number of images. The pages are held
+by the context window rather than by the Messages API's 600 pages per
+request (100 under a 1M-token context window): a page takes about 2,000
+to 4,000 tokens, so the context fills first
+(`PDF support <https://platform.claude.com/docs/en/build-with-claude/pdf-support>`_).
+One answer reads 200 pages when every model the question may go to, the
+fallbacks included, is one ``ai_claude`` lists in
+``CLAUDE_1M_CONTEXT_MODELS``, and 50 when any is not: the lowest of the
+chain applies. The images are held to the API's limit per request by the
+same rule, 600 with a 1M-token context window and 100 under it
+(`Vision <https://platform.claude.com/docs/en/build-with-claude/vision>`_).
+They are counted across the answer's tool calls, from zero for a model
+that starts over. Past any of
 them, and for a document that is not a PDF or block data that is not a
 text, the tool gets an error result that says why, and its blocks never
 reach the API. A PDF whose pages the reader cannot count counts as one

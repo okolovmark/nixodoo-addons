@@ -891,9 +891,11 @@ class TestAiAssistantModes(ModeCase):
                 self.assertEqual((result["content"], result["is_error"]), (payload, False))
 
     def test_a_chain_with_a_model_not_known_to_run_a_1m_context_holds_the_answer_to_the_lower_limits(self):
-        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-5-5")), (600, 600))
-        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-4-5")), (100, 100))
-        self.assertEqual(answer_block_limits(()), (100, 100), "no model known")
+        self.assertEqual(
+            answer_block_limits(("claude-opus-5-5", "claude-haiku-5-5")), (200, 600), "pages by the 1M context"
+        )
+        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-4-5")), (50, 100))
+        self.assertEqual(answer_block_limits(()), (50, 100), "no model known")
         icp = self.env["ir.config_parameter"].sudo()
         engine_cls = type(self.env["ai.assistant.engine"])
         modes = engine_cls._assistant_modes
