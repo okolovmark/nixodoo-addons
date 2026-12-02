@@ -55,6 +55,7 @@
                 <field name="name"/>
                 <field name="key"/>
                 <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}"/>
+                <field name="deployer_id" widget="many2one_avatar_user" optional="show"/>
                 <field name="published_date"/>
                 <field name="is_published" widget="boolean_toggle" readonly="1"/>
             </tree>
@@ -72,6 +73,7 @@
                 <filter string="Unpublished" name="unpublished" domain="[('is_published', '=', False)]"/>
                 <group expand="0" string="Group By">
                     <filter string="Tags" name="group_by_tags" context="{'group_by': 'tag_ids'}"/>
+                    <filter string="Deployed by" name="group_by_deployer" context="{'group_by': 'deployer_id'}"/>
                 </group>
             </search>
         </field>
