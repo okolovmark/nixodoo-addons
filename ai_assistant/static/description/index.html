@@ -1126,10 +1126,12 @@ closed it. <em>Review &gt; To Review</em> lists these answers, the newest first;
 and <em>Reviewed on</em>, the answer it is a new answer to, and the new answers
 sent to it; for a question of a mode, the mode by its label, its file, the
 question it retries and why it was refused. The list has an optional
-<em>Mode</em> column, and the search a <em>Mode</em> group. Both show the label the
-mode had when the question was asked, in English whatever the asker’s
-language, so a mode makes one group and keeps its label once the module
-that adds it is uninstalled.</p>
+<em>Mode</em> column, and the search a <em>Mode</em> group. Both show the label stored
+when the question was asked, in English whatever the asker’s language,
+which the question keeps once the module that adds the mode is
+uninstalled. The group is by that label: the questions asked before a
+mode’s label was renamed stay under the old one, and two modes with one
+English label share a group.</p>
 <p>The review buttons are for Settings administrators. <em>Fixed</em> and <em>Dismiss</em>,
 on the form of an answer to review or on a selection in the list, close
 the selected answers still to review as <em>Fixed</em> or <em>Dismissed</em>, keeping who
@@ -1555,10 +1557,9 @@ the history names the file, and only the tools of the question it is
 attached to read it.</li>
 <li>The budget for one answer’s documents and images, 24 MiB of base64, its
 PDF pages, its images and their sizes, counts what the mode’s tools
-return, not
-what Anthropic’s server tools bring into the request, such as a fetched
-PDF: those are bounded by the <tt class="docutils literal">max_uses</tt> (and, for <tt class="docutils literal">web_fetch</tt>,
-<tt class="docutils literal">max_content_tokens</tt>) the mode sets on them.</li>
+return, not what Anthropic’s server tools bring into the request, such
+as a fetched PDF: those are bounded by the <tt class="docutils literal">max_uses</tt> (and, for
+<tt class="docutils literal">web_fetch</tt>, <tt class="docutils literal">max_content_tokens</tt>) the mode sets on them.</li>
 <li>The pages and images are held to the lowest limits among the models a
 question may go to, even when a model with the higher ones answers.</li>
 <li>An Ask AI answer is seen by everyone who can see the record. Text written

@@ -16,10 +16,9 @@
   attached to read it.
 * The budget for one answer's documents and images, 24 MiB of base64, its
   PDF pages, its images and their sizes, counts what the mode's tools
-  return, not
-  what Anthropic's server tools bring into the request, such as a fetched
-  PDF: those are bounded by the ``max_uses`` (and, for ``web_fetch``,
-  ``max_content_tokens``) the mode sets on them.
+  return, not what Anthropic's server tools bring into the request, such
+  as a fetched PDF: those are bounded by the ``max_uses`` (and, for
+  ``web_fetch``, ``max_content_tokens``) the mode sets on them.
 * The pages and images are held to the lowest limits among the models a
   question may go to, even when a model with the higher ones answers.
 * An Ask AI answer is seen by everyone who can see the record. Text written

@@ -804,10 +804,12 @@ closed it. *Review > To Review* lists these answers, the newest first;
 and *Reviewed on*, the answer it is a new answer to, and the new answers
 sent to it; for a question of a mode, the mode by its label, its file, the
 question it retries and why it was refused. The list has an optional
-*Mode* column, and the search a *Mode* group. Both show the label the
-mode had when the question was asked, in English whatever the asker's
-language, so a mode makes one group and keeps its label once the module
-that adds it is uninstalled.
+*Mode* column, and the search a *Mode* group. Both show the label stored
+when the question was asked, in English whatever the asker's language,
+which the question keeps once the module that adds the mode is
+uninstalled. The group is by that label: the questions asked before a
+mode's label was renamed stay under the old one, and two modes with one
+English label share a group.
 
 The review buttons are for Settings administrators. *Fixed* and *Dismiss*,
 on the form of an answer to review or on a selection in the list, close
@@ -1249,10 +1251,9 @@ Known issues / Roadmap
   attached to read it.
 * The budget for one answer's documents and images, 24 MiB of base64, its
   PDF pages, its images and their sizes, counts what the mode's tools
-  return, not
-  what Anthropic's server tools bring into the request, such as a fetched
-  PDF: those are bounded by the ``max_uses`` (and, for ``web_fetch``,
-  ``max_content_tokens``) the mode sets on them.
+  return, not what Anthropic's server tools bring into the request, such
+  as a fetched PDF: those are bounded by the ``max_uses`` (and, for
+  ``web_fetch``, ``max_content_tokens``) the mode sets on them.
 * The pages and images are held to the lowest limits among the models a
   question may go to, even when a model with the higher ones answers.
 * An Ask AI answer is seen by everyone who can see the record. Text written
