@@ -164,7 +164,7 @@
                 <group expand="0" string="Group By">
                     <filter string="Employee" name="group_user" context="{'group_by': 'user_id'}"/>
                     <filter string="Model" name="group_res_model" context="{'group_by': 'res_model'}"/>
-                    <filter string="Mode" name="group_assistant_mode" context="{'group_by': 'assistant_mode'}"/>
+                    <filter string="Mode" name="group_assistant_mode" context="{'group_by': 'assistant_mode_label'}"/>
                 </group>
             </search>
         </field>

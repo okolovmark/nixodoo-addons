@@ -13,6 +13,7 @@ from psycopg2 import errors as pg_errors
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
+from odoo.modules.migration import load_script
 from odoo.tests import tagged
 from odoo.tools import human_size, mute_logger
 from odoo.tools.safe_eval import safe_eval
@@ -739,7 +740,7 @@ class TestAiAssistantModes(ModeCase):
         )
         with self._without_mode():
             retry.invalidate_recordset(["assistant_mode_label"])
-            self.assertEqual(retry.assistant_mode_label, MODE.key, "by its key once the AI Assistant lost the mode")
+            self.assertEqual(retry.assistant_mode_label, MODE.label, "the label it had when it was asked")
 
         exchanges = self.env["ai.assistant.exchange"].with_user(self.administrator)
         views = exchanges.get_views([(False, "form"), (False, "list"), (False, "search")])["views"]
@@ -751,12 +752,36 @@ class TestAiAssistantModes(ModeCase):
         [group_by_mode] = etree.fromstring(views["search"]["arch"]).xpath("//filter[@name='group_assistant_mode']")
         self.assertEqual(
             (group_by_mode.get("string"), safe_eval(group_by_mode.get("context"))),
-            ("Mode", {"group_by": "assistant_mode"}),
+            ("Mode", {"group_by": "assistant_mode_label"}),
         )
-        groups = exchanges.read_group([("id", "in", (exchange | retry).ids)], ["assistant_mode"], ["assistant_mode"])
+        groups = exchanges.read_group(
+            [("id", "in", (exchange | retry).ids)], ["assistant_mode_label"], ["assistant_mode_label"]
+        )
         self.assertEqual(
-            [(group["assistant_mode"], group["assistant_mode_count"]) for group in groups], [(MODE.key, 2)]
+            [(group["assistant_mode_label"], group["assistant_mode_label_count"]) for group in groups],
+            [(MODE.label, 2)],
         )
+
+        self.env["res.lang"]._activate_lang("fr_FR")
+        engine_cls = type(self.env["ai.assistant.engine"])
+        with patch.object(
+            engine_cls, "_assistant_modes", lambda engine: {MODE.key: replace(MODE, label=engine.env.lang)}
+        ):
+            self.env.add_to_compute(retry._fields["assistant_mode_label"], retry)
+            self.assertEqual(retry.with_context(lang="fr_FR").assistant_mode_label, "en_US", "in English whoever asks")
+
+    def test_the_upgrade_labels_again_the_questions_of_a_mode_another_module_adds(self):
+        _conversation, exchange = self._unanswered()
+        exchange.flush_recordset()
+        self.env.cr.execute(
+            "UPDATE ai_assistant_exchange SET assistant_mode_label = assistant_mode WHERE id = %s", [exchange.id]
+        )
+        exchange.invalidate_recordset(["assistant_mode_label"])
+        self.assertEqual(exchange.assistant_mode_label, MODE.key, "as filled while ai_assistant loaded alone")
+        upgrade = load_script("ai_assistant/migrations/16.0.1.3.1/end-mode-label.py", "ai_assistant")
+        upgrade.migrate(self.env.cr, "16.0.1.3.0")
+        exchange.invalidate_recordset(["assistant_mode_label"])
+        self.assertEqual(exchange.assistant_mode_label, MODE.label)
 
     def test_what_the_preparation_writes_through_its_env_is_rolled_back(self):
         def prepare(tools, exchange):
