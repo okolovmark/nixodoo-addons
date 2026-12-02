@@ -7,25 +7,38 @@ import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates";
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
+import { pick } from "@web/core/utils/objects";
+import { CallbackRecorder, useSetupAction } from "@web/search/action_hook";
 import { Layout } from "@web/search/layout";
 import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 
+import { AiAssistantDraft } from "@ai_assistant/components/ai_assistant_draft/ai_assistant_draft";
 import {
     APP_ANSWER_NOTIFICATION,
+    APP_DRAFT_NOTIFICATION,
     AiAssistantThread,
 } from "@ai_assistant/components/ai_assistant_thread/ai_assistant_thread";
 import { useAiReportActions } from "@ai_assistant/components/ai_report_view/ai_report_actions";
 import { AiReportView } from "@ai_assistant/components/ai_report_view/ai_report_view";
+
+// What the app opens on again when the employee comes back to it over the breadcrumb, from a record its draft or
+// an answer led to.
+const LOCAL_STATE_KEYS = ["conversationId", "reportId", "page", "isListShown", "isDraftShown"];
 
 /**
  * The AI Assistant app: the employee's conversations, newest first, a
  * conversation with its composer, and My reports: their AI reports and those
  * shared with them, each opening on its page. On a phone the list and the
  * page take the screen in turn.
+ *
+ * The action's params.mode opens a mode another module adds: its own
+ * conversations, its files in the composer, My reports only when it has the
+ * report tools, and the draft its tools keep beside the thread, which a phone
+ * shows in turn with the thread.
  */
 export class AiAssistantApp extends Component {
     static template = "ai_assistant.AiAssistantApp";
-    static components = { AiAssistantThread, AiReportView, Dropdown, DropdownItem, Layout };
+    static components = { AiAssistantDraft, AiAssistantThread, AiReportView, Dropdown, DropdownItem, Layout };
     // Opened by its tag, from a link or a button, the action has no name: the breadcrumb would read none.
     static displayName = _t("AI Assistant");
 
@@ -43,6 +56,9 @@ export class AiAssistantApp extends Component {
         const params = this.props.action.params || {};
         const reportId = this.props.reportId || params.report_id || false;
         const conversationId = this.props.conversationId || params.conversation_id || false;
+        this.modeKey = params.mode || false;
+        this.mode = {};
+        this.draftSavers = new CallbackRecorder();
         this.state = proxy({
             conversations: [],
             conversationId,
@@ -51,9 +67,24 @@ export class AiAssistantApp extends Component {
             reportName: "",
             page: reportId ? "report" : "chat",
             isListShown: !conversationId && !reportId,
+            isDraftShown: false,
+            draftVersion: 0,
+            ...pick(this.props.state || {}, ...LOCAL_STATE_KEYS),
         });
+        useSetupAction({ getLocalState: () => pick(this.state, ...LOCAL_STATE_KEYS) });
         onWillStart(async () => {
-            await Promise.all([this.loadConversations(), this.loadReports()]);
+            const [mode] = await Promise.all([
+                this.orm.call("ai.conversation", "app_mode", [], { mode: this.modeKey }),
+                this.loadConversations(),
+                this.modeKey ? null : this.loadReports(),
+            ]);
+            this.mode = mode;
+            if (this.modeKey && !this.props.action.name) {
+                this.env.config.setDisplayName(mode.label);
+            }
+            if (this.modeKey && mode.report_tools) {
+                await this.loadReports();
+            }
             // The list holds the employee's linked conversation however old: one not in it was deleted
             // since, and its thread would fail to load.
             const conversationIds = this.state.conversations.map(({ id }) => id);
@@ -61,24 +92,69 @@ export class AiAssistantApp extends Component {
                 Object.assign(this.state, { conversationId: false, isListShown: true });
             }
         });
-        const unsubscribe = usePlugin(BusPlugin).subscribe(APP_ANSWER_NOTIFICATION, ({ message }) => {
+        const bus = usePlugin(BusPlugin);
+        const unsubscribeAnswers = bus.subscribe(APP_ANSWER_NOTIFICATION, ({ conversation_id, message }) => {
             // A refused asker may no longer read their conversations and reports: no reload to fail.
-            if (!message.is_refused) {
-                this.loadConversations();
+            if (message.is_refused) {
+                return;
+            }
+            this.loadConversations();
+            if (this.hasReports) {
                 this.loadReports();
             }
+            if (conversation_id === this.state.conversationId) {
+                this.state.draftVersion++;
+            }
         });
-        onWillDestroy(unsubscribe);
+        const unsubscribeDrafts = bus.subscribe(APP_DRAFT_NOTIFICATION, ({ conversation_id, draft }) =>
+            this.showDraft(conversation_id, draft)
+        );
+        onWillDestroy(() => {
+            unsubscribeAnswers();
+            unsubscribeDrafts();
+        });
     }
 
     async loadConversations() {
-        this.state.conversations = await this.orm.call("ai.conversation", "app_conversations", [], {
-            conversation_id: this.state.conversationId,
-        });
+        const kwargs = { conversation_id: this.state.conversationId };
+        if (this.modeKey) {
+            kwargs.mode = this.modeKey;
+        }
+        this.state.conversations = await this.orm.call("ai.conversation", "app_conversations", [], kwargs);
     }
 
     async loadReports() {
         this.state.reports = await this.orm.call("ai.report", "app_reports", []);
+    }
+
+    get hasReports() {
+        return !this.modeKey || this.mode.report_tools;
+    }
+
+    get currentConversation() {
+        return this.state.conversations.find(({ id }) => id === this.state.conversationId);
+    }
+
+    /** The draft beside the open conversation's thread, false without one. */
+    get draft() {
+        return (this.state.page === "chat" && this.currentConversation?.draft) || false;
+    }
+
+    /** A draft the tools set while the employee waits: shown at once, the form loaded again. */
+    showDraft(conversationId, draft) {
+        const conversation = this.state.conversations.find(({ id }) => id === conversationId);
+        if (conversation) {
+            conversation.draft = draft;
+        }
+        if (conversationId === this.state.conversationId) {
+            this.state.draftVersion++;
+        }
+    }
+
+    /** Save the open draft's changes; false when they could not be saved: the caller stays on the draft. */
+    async saveDraft() {
+        const results = await Promise.all(this.draftSavers.callbacks.map((save) => save()));
+        return !results.includes(false);
     }
 
     get title() {
@@ -88,8 +164,7 @@ export class AiAssistantApp extends Component {
         if (this.state.page === "report") {
             return this.state.reportName;
         }
-        const conversation = this.state.conversations.find(({ id }) => id === this.state.conversationId);
-        return conversation ? conversation.name : _t("New chat");
+        return this.currentConversation ? this.currentConversation.name : _t("New chat");
     }
 
     lastActivity(conversation) {
@@ -100,19 +175,31 @@ export class AiAssistantApp extends Component {
         return formatDateTime(deserializeDateTime(value));
     }
 
-    newChat() {
-        Object.assign(this.state, { conversationId: false, page: "chat", isListShown: false });
+    async newChat() {
+        if (!(await this.saveDraft())) {
+            return;
+        }
+        Object.assign(this.state, { conversationId: false, page: "chat", isListShown: false, isDraftShown: false });
     }
 
-    openConversation(conversationId) {
-        Object.assign(this.state, { conversationId, page: "chat", isListShown: false });
+    async openConversation(conversationId) {
+        if (!(await this.saveDraft())) {
+            return;
+        }
+        Object.assign(this.state, { conversationId, page: "chat", isListShown: false, isDraftShown: false });
     }
 
-    openReports() {
+    async openReports() {
+        if (!(await this.saveDraft())) {
+            return;
+        }
         Object.assign(this.state, { page: "reports", isListShown: false });
     }
 
-    openReport(reportId) {
+    async openReport(reportId) {
+        if (!(await this.saveDraft())) {
+            return;
+        }
         const report = this.state.reports.find(({ id }) => id === reportId);
         Object.assign(this.state, {
             reportId,
@@ -144,10 +231,10 @@ export class AiAssistantApp extends Component {
         this.reportActions.remove(report, () => this.onReportDeleted());
     }
 
-    goBack() {
+    async goBack() {
         if (this.state.page === "report") {
-            this.openReports();
-        } else {
+            await this.openReports();
+        } else if (await this.saveDraft()) {
             this.state.isListShown = true;
         }
     }
@@ -157,7 +244,11 @@ export class AiAssistantApp extends Component {
         this.loadConversations();
     }
 
-    deleteConversation(conversation) {
+    async deleteConversation(conversation) {
+        // Deleting the open conversation unmounts its draft, which is no part of it and keeps the edits.
+        if (conversation.id === this.state.conversationId && !(await this.saveDraft())) {
+            return;
+        }
         this.dialog.add(ConfirmationDialog, {
             title: _t("Delete conversation"),
             body: _t("Delete this conversation? Its questions and answers are deleted for good."),

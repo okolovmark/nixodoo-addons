@@ -42,6 +42,14 @@ function servePanel({ conversation = false, messages = [makeMessage()] } = {}) {
         expect.step(["app_messages", args[0][0]]);
         return messages;
     });
+    onRpc("ai.conversation", "app_mode", () => ({
+        key: false,
+        label: "AI Assistant",
+        file_types: [],
+        max_file_bytes: 0,
+        report_tools: true,
+        can_retry: false,
+    }));
     onRpc("ai.conversation", "app_conversations", ({ kwargs }) => {
         expect.step(["app_conversations", kwargs.conversation_id]);
         return [makeConversation(), makeConversation({ id: 7 })];
