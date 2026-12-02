@@ -734,8 +734,8 @@ ASSISTANT_CLAUDE_MAX_TOKENS = 16000
 REPORT_MAX_TOKENS = 200000
 # Stands in report_save's description for the reply's token cap, claude_max_tokens, filled per question.
 REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
-# The Messages API refuses a request past 32 MB, and an answer's documents and images stay in each later request
-# as base64: together they are held under this, which leaves room for the prompt and the other results.
+# Well under the 128 MB the Messages API takes in one request: an answer's documents and images go as base64 in
+# each later request, held in the job's memory and uploaded again every tool round.
 MAX_ANSWER_BLOCK_CHARS = 24 * 1024 * 1024
 # PDF pages by the context window, not the API's 600 (100 under 1M tokens): at about 2-4k tokens a page, the
 # context fills first. 200 pages with a 1M-token context window, 50 under it.
