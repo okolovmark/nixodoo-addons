@@ -65,5 +65,6 @@ Rules:
 * The key opens the note's ticket for users who can read tickets; the others
   see it as text.
 * The newest video attached to a note plays above its text.
-* *Release Notes* lists the published notes, newest first. Search by title,
-  key or summary, filter by tag, or group by *Tags*.
+* *Release Notes* lists the published notes, newest first, with the
+  *Deployed by* user of each (a column the user can hide). Search by title,
+  key or summary, filter by tag, or group by *Tags* or *Deployed by*.

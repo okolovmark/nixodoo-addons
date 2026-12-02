@@ -1,6 +1,6 @@
 {
     "name": "Release Notes",
-    "version": "20.0.2.0.0",
+    "version": "20.0.2.0.1",
     "summary": "Release notes shown to users in Odoo, announced in the main menu on publish",
     "description": "Release notes loaded from the notes folder of a project module, published by "
     "their deployer and announced in the main menu of the users of the affected models.",
