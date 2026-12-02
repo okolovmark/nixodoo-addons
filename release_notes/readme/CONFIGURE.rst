@@ -39,7 +39,7 @@ holder (``-u acme_release_notes``) loads the note files whose key is new.
 Keep the ``<function>`` out of a ``noupdate`` block: there it would run on
 install only, and notes added later would never load.
 
-**Ticket link** (Settings > Technical > System Parameters)
+**Ticket link** (Settings > Technical > Parameters > System Parameters, developer mode)
 
 * ``release_notes.ticket_url``: the link a note's key opens, with ``{key}``
   where the key goes, e.g. ``/tasks/{key}`` when a module serves that route.
