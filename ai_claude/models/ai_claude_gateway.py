@@ -29,6 +29,9 @@ CLAUDE_PRICES = {
 # second rates; the two cache rates are scaled from the published base rates.
 CLAUDE_PRICE_STEPS = {"claude-haiku-5-5": (100000, (0.50, 2.50, 0.625, 0.05))}
 CLAUDE_PRICE_STEP_WARNING = 80000
+# The models known to run a 1M-token context window, whose requests take the API's higher limits:
+# platform.claude.com/docs/en/about-claude/models/overview. Any other is taken to run less.
+CLAUDE_1M_CONTEXT_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5")
 # USD per web search on top of its tokens; a web fetch costs only its tokens.
 WEB_SEARCH_PRICE = 0.01
 

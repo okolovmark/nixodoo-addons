@@ -14,7 +14,8 @@ import { Component, onWillUpdateProps, useSubEnv } from "@odoo/owl";
  * thread. The form is no view of the app's action: its name, breadcrumbs and
  * state stay its own. Its unsaved changes are saved before it reloads, on a
  * new answer or another draft, and before the app leaves it; a save that
- * fails, on an invalid field or "Stay here", keeps the form and its edits.
+ * fails, on an invalid field or "Stay here", keeps the form and its edits
+ * until the user saves or discards them.
  */
 export class AiAssistantDraft extends Component {
     setup() {
@@ -45,8 +46,9 @@ export class AiAssistantDraft extends Component {
         this.viewKey = this.formKey(props);
     }
 
-    /** Once the user saved the form, show the draft or answer that arrived while an earlier save failed. */
-    onFormSaved() {
+    /** Once the user saved or discarded the form's changes, show the draft or answer that arrived while an earlier
+     * save failed. */
+    onFormSettled() {
         if (this.formKey(this.props) !== this.viewKey) {
             this.showForm(this.props);
             this.render();
@@ -64,7 +66,8 @@ export class AiAssistantDraft extends Component {
             resId: draft.id,
             preventCreate: true,
             display: { controlPanel: { "top-right": false, "bottom-right": false } },
-            onSave: () => this.onFormSaved(),
+            onSave: () => this.onFormSettled(),
+            onDiscard: () => this.onFormSettled(),
         };
     }
 

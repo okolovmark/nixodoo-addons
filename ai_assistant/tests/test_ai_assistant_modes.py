@@ -6,10 +6,14 @@ from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import patch
 
+from lxml import etree
+from psycopg2 import errors as pg_errors
+
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 from odoo.tools import human_size, mute_logger
+from odoo.tools.safe_eval import safe_eval
 
 from odoo.addons.ai_assistant.models.ai_assistant_engine import (
     ASSISTANT_SYSTEM_PROMPT,
@@ -19,7 +23,7 @@ from odoo.addons.ai_assistant.models.ai_assistant_engine import (
     PREPARE_FAILED,
     PREPARE_TIMED_OUT,
 )
-from odoo.addons.ai_assistant.models.ai_assistant_exchange import APP_DRAFT_NOTIFICATION
+from odoo.addons.ai_assistant.models.ai_assistant_exchange import APP_DRAFT_NOTIFICATION, FINISH_TRIES
 from odoo.addons.ai_assistant.models.ai_assistant_mode import AssistantMode
 from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     ASSISTANT_PREFIX,
@@ -27,6 +31,8 @@ from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     REPORT_TOOL_DEFINITIONS,
     TOOL_DEFINITIONS,
     TOOL_NAMES,
+    answer_block_limits,
+    base64_block_counts,
     filled_placeholders,
 )
 from odoo.addons.ai_claude.models.ai_claude_gateway import claude_cost
@@ -67,6 +73,25 @@ PDF_BLOCKS = [{"type": "document", "source": {"type": "base64", "media_type": "a
 def pdf_blocks(raw):
     source = {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(raw).decode()}
     return [{"type": "document", "source": source}]
+
+
+def pdf_of_pages(pages):
+    """A PDF of `pages` blank pages, written out so that any PyPDF2 reads it."""
+    kids = " ".join(f"{3 + page} 0 R" for page in range(pages))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode(),
+        *[b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>"] * pages,
+    ]
+    pdf = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref_offset = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    return pdf + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref_offset)
 
 
 def csv_file(content=FILE_TEXT, name="parts.csv"):
@@ -477,6 +502,32 @@ class TestAiAssistantModes(ModeCase):
             outcome = engine._answer(self.employee, "Draft it.", mode=MODE.key, history_turns=[])
         self.assertEqual(outcome.answer, "Drafted.", "the AI Assistant's open breaker is not the mode's")
 
+    def test_a_mode_s_breaker_opens_as_the_ai_assistant_s_settings_say_unless_it_has_its_own(self):
+        icp = self.env["ir.config_parameter"].sudo()
+        mode_prefix = MODE_BREAKER_PREFIX % MODE.key
+        icp.set_param(f"{ASSISTANT_PREFIX}.circuit_threshold", "2")
+        icp.set_param(f"{ASSISTANT_PREFIX}.circuit_cooldown_seconds", "60")
+        engine = self.env["ai.assistant.engine"]
+
+        def seconds_open_after_failures(failures):
+            icp.set_param(f"{mode_prefix}.claude_consecutive_failures", "0")
+            icp.set_param(f"{mode_prefix}.claude_circuit_open_until", "0")
+            open_seconds = []
+            for _failure in range(failures):
+                with self._claude(api_timeout()):
+                    engine._answer(self.employee, "Draft it.", mode=MODE.key, history_turns=[])
+                open_until = float(icp.get_param(f"{mode_prefix}.claude_circuit_open_until") or 0)
+                open_seconds.append(round(open_until - time.time(), -1) if open_until else 0)
+            return open_seconds
+
+        self.assertEqual(seconds_open_after_failures(2), [0, 60], "the AI Assistant's threshold and cooldown")
+        icp.set_param(f"{mode_prefix}.circuit_threshold", "3")
+        self.assertEqual(
+            seconds_open_after_failures(3), [0, 0, 60], "the mode's threshold, the AI Assistant's cooldown"
+        )
+        icp.set_param(f"{mode_prefix}.circuit_cooldown_seconds", "600")
+        self.assertEqual(seconds_open_after_failures(3), [0, 0, 600], "the mode's own parameters win")
+
     def test_a_new_answer_to_a_mode_question_is_asked_in_its_mode_with_a_copy_of_its_file(self):
         _conversation, exchange = self._unanswered(attachment=csv_file())
         with trap_jobs() as trap:
@@ -544,6 +595,45 @@ class TestAiAssistantModes(ModeCase):
         with self._without_mode():
             self.assertIn("you no longer have access to this assistant mode.", group_lost._answer_html())
 
+    def test_a_refusal_keeps_the_reason_decided_with_it_on_every_try(self):
+        _conversation, exchange, trap = self._mode_ask()
+        exchange_cls = type(exchange)
+        original_refusal, original_close = exchange_cls._app_refusal, exchange_cls._close_unanswered
+        closes = []
+
+        def refusal_while_the_mode_is_gone(record):
+            with self._without_mode():
+                return original_refusal(record)
+
+        def close_after_conflicts(record, error, refusal_reason=None):
+            closes.append(refusal_reason)
+            if len(closes) <= FINISH_TRIES:
+                raise pg_errors.SerializationFailure()
+            return original_close(record, error, refusal_reason=refusal_reason)
+
+        with (
+            patch.object(exchange_cls, "_app_refusal", refusal_while_the_mode_is_gone),
+            patch.object(exchange_cls, "_close_unanswered", close_after_conflicts),
+            self._claude() as claude,
+        ):
+            trap.perform_enqueued_jobs()
+        claude.create.assert_not_called()
+        self.assertEqual(closes, ["mode_removed"] * (FINISH_TRIES + 1), "the last try closes with the same reason")
+        exchange.invalidate_recordset()
+        self.assertEqual(
+            (exchange.state, exchange.refusal_reason, exchange._refusal_reason()),
+            ("unavailable", "mode_removed", "mode_access"),
+            "kept although the mode was back when the row closed",
+        )
+
+    def test_a_close_keeps_the_reason_given_and_decides_one_only_when_given_none(self):
+        _conversation, given_none, _trap = self._mode_ask()
+        _conversation, given_no_reason, _trap = self._mode_ask()
+        self._lose_mode_group()
+        given_none._close_unanswered("Refused.")
+        given_no_reason._close_unanswered("Refused.", refusal_reason=False)
+        self.assertEqual((given_none.refusal_reason, given_no_reason.refusal_reason), ("mode_access", False))
+
     def test_an_owner_who_lost_the_mode_reads_rates_and_retries_nothing_of_it(self):
         conversation, exchange = self._unanswered()
         self.assertTrue(exchange._app_can_retry())
@@ -604,6 +694,60 @@ class TestAiAssistantModes(ModeCase):
         _conversation, long_named, _trap = self._mode_ask(attachment=csv_file(name="parts " * 40 + ".csv"))
         self.assertEqual(len(long_named.attachment_id.name), 120)
         self.assertTrue(long_named.attachment_id.name.endswith(".csv"), "cut before its extension")
+
+    def test_an_earlier_question_s_file_is_named_in_the_history_and_read_by_its_own_question_alone(self):
+        conversation, _first, trap = self._mode_ask(attachment=csv_file())
+        with self._claude(claude_turn([text("Drafted.")], "end_turn")):
+            trap.perform_enqueued_jobs()
+        lines = "part,quantity\nnut,8\n"
+        _conversation, _second, trap = self._mode_ask(
+            "And these?", conversation=conversation, attachment=csv_file(lines, "lines.csv")
+        )
+        lookup = claude_turn([tool_use("draft_read_file", {})], "tool_use")
+        with self._claude(lookup, claude_turn([text("Drafted too.")], "end_turn")) as claude:
+            trap.perform_enqueued_jobs()
+        first_request, second_request = claude.create.call_args_list
+        history_question, history_answer = first_request.kwargs["messages"][:2]
+        self.assertEqual(
+            (history_question["content"], history_answer["content"]),
+            (
+                f"Draft it.\n\n(File attached: parts.csv, {len(FILE_TEXT)} bytes. Only the tools of this earlier"
+                " question could read it; no tool reads it now.)",
+                "Drafted.",
+            ),
+        )
+        [result] = second_request.kwargs["messages"][-1]["content"]
+        self.assertEqual((result["content"], result["is_error"]), (lines, False), "the tool reads its question's file")
+
+    def test_the_review_screens_show_a_question_s_mode_by_its_label_its_file_its_retry_and_its_refusal(self):
+        conversation, exchange = self._unanswered(attachment=csv_file())
+        with trap_jobs():
+            conversation.with_user(self.employee).app_retry(exchange.id)
+        retry = exchange.search([("retry_of_id", "=", exchange.id)])
+        self.assertEqual(
+            (retry.assistant_mode_label, retry.retry_of_id, exchange.attachment_id.name),
+            (MODE.label, exchange, "parts.csv"),
+        )
+        with self._without_mode():
+            retry.invalidate_recordset(["assistant_mode_label"])
+            self.assertEqual(retry.assistant_mode_label, MODE.key, "by its key once the AI Assistant lost the mode")
+
+        exchanges = self.env["ai.assistant.exchange"].with_user(self.administrator)
+        views = exchanges.get_views([(False, "form"), (False, "list"), (False, "search")])["views"]
+        form = etree.fromstring(views["form"]["arch"])
+        for name in ("assistant_mode_label", "attachment_id", "retry_of_id", "refusal_reason"):
+            self.assertTrue(form.xpath(f"//field[@name='{name}']"), name)
+        tree = etree.fromstring(views["list"]["arch"])
+        self.assertEqual(tree.xpath("//field[@name='assistant_mode_label']/@optional"), ["hide"])
+        [group_by_mode] = etree.fromstring(views["search"]["arch"]).xpath("//filter[@name='group_assistant_mode']")
+        self.assertEqual(
+            (group_by_mode.get("string"), safe_eval(group_by_mode.get("context"))),
+            ("Mode", {"group_by": "assistant_mode"}),
+        )
+        groups = exchanges.read_group([("id", "in", (exchange | retry).ids)], ["assistant_mode"], ["assistant_mode"])
+        self.assertEqual(
+            [(group["assistant_mode"], group["assistant_mode_count"]) for group in groups], [(MODE.key, 2)]
+        )
 
     def test_what_the_preparation_writes_through_its_env_is_rolled_back(self):
         def prepare(tools, exchange):
@@ -684,27 +828,107 @@ class TestAiAssistantModes(ModeCase):
         exchange.invalidate_recordset()
         self.assertEqual((exchange.state, exchange.answer), ("answered", "Read one."))
 
-    def test_a_model_that_starts_over_has_the_whole_budget_for_its_documents(self):
+    def test_the_pdf_pages_and_then_the_images_of_one_answer_are_held_under_the_api_s_limits(self):
+        two_reads = claude_turn(
+            [tool_use("draft_read_file", {}, "toolu_1"), tool_use("draft_read_file", {}, "toolu_2")], "tool_use"
+        )
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+        for limit, payload, refusal in (
+            (
+                "MAX_ANSWER_PDF_PAGES",
+                pdf_blocks(pdf_of_pages(3)),
+                "PDFs of 3 pages and this answer's earlier tools 3: together past the 5 pages",
+            ),
+            (
+                "MAX_ANSWER_IMAGES",
+                [image] * 3,
+                "3 images and this answer's earlier tools 3: together past the 5 images",
+            ),
+        ):
+            with self.subTest(limit):
+                self.tool_payload = payload
+                _conversation, exchange, trap = self._mode_ask()
+                with (
+                    patch(f"{TOOLS_MODULE}.{limit}", 5),
+                    self._claude(two_reads, claude_turn([text("Read one.")], "end_turn")) as claude,
+                ):
+                    trap.perform_enqueued_jobs()
+                first, second = claude.create.call_args_list[1].kwargs["messages"][-1]["content"]
+                self.assertEqual((first["content"], first["is_error"]), (payload, False))
+                self.assertTrue(second["is_error"], "the result past the limit never reaches the API")
+                self.assertIn(refusal, second["content"])
+                exchange.invalidate_recordset()
+                self.assertEqual((exchange.state, exchange.answer), ("answered", "Read one."))
+
+    def test_a_model_that_starts_over_has_the_whole_budget_for_its_documents_pages_and_images(self):
         engine_cls = type(self.env["ai.assistant.engine"])
         modes = engine_cls._assistant_modes
         with_fallback = replace(MODE, fallback=True)
         self.startPatcher(
             patch.object(engine_cls, "_assistant_modes", lambda engine: {**modes(engine), MODE.key: with_fallback})
         )
-        self.tool_payload = pdf_blocks(b"%PDF-1.7 " + b"x" * 27)
-        _conversation, _exchange, trap = self._mode_ask()
         read = claude_turn([tool_use("draft_read_file", {})], "tool_use")
-        with (
-            patch(f"{TOOLS_MODULE}.MAX_ANSWER_BLOCK_CHARS", 80),
-            self._claude(read, api_timeout(), read, claude_turn([text("Read.")], "end_turn")) as claude,
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+        # Each payload is over half its limit: read again on top of the first model's, it would cross it.
+        for limit, value, payload in (
+            ("MAX_ANSWER_BLOCK_CHARS", 80, pdf_blocks(b"%PDF-1.7 " + b"x" * 27)),
+            ("MAX_ANSWER_PDF_PAGES", 5, pdf_blocks(pdf_of_pages(3))),
+            ("MAX_ANSWER_IMAGES", 5, [image] * 3),
         ):
-            trap.perform_enqueued_jobs()
-        self.assertEqual(
-            [call.kwargs["model"] for call in claude.create.call_args_list],
-            ["claude-opus-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-haiku-5-5"],
+            with self.subTest(limit):
+                self.tool_payload = payload
+                _conversation, _exchange, trap = self._mode_ask()
+                with (
+                    patch(f"{TOOLS_MODULE}.{limit}", value),
+                    self._claude(read, api_timeout(), read, claude_turn([text("Read.")], "end_turn")) as claude,
+                ):
+                    trap.perform_enqueued_jobs()
+                self.assertEqual(
+                    [call.kwargs["model"] for call in claude.create.call_args_list],
+                    ["claude-opus-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-haiku-5-5"],
+                )
+                [result] = claude.create.call_args_list[3].kwargs["messages"][-1]["content"]
+                self.assertEqual((result["content"], result["is_error"]), (payload, False))
+
+    def test_a_chain_with_a_model_not_known_to_run_a_1m_context_holds_the_answer_to_the_lower_limits(self):
+        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-5-5")), (600, 600))
+        self.assertEqual(answer_block_limits(("claude-opus-5-5", "claude-haiku-4-5")), (100, 100))
+        self.assertEqual(answer_block_limits(()), (100, 100), "no model known")
+        icp = self.env["ir.config_parameter"].sudo()
+        engine_cls = type(self.env["ai.assistant.engine"])
+        modes = engine_cls._assistant_modes
+        two_reads = claude_turn(
+            [tool_use("draft_read_file", {}, "toolu_1"), tool_use("draft_read_file", {}, "toolu_2")], "tool_use"
         )
-        [result] = claude.create.call_args_list[3].kwargs["messages"][-1]["content"]
-        self.assertEqual((result["content"], result["is_error"]), (self.tool_payload, False))
+        self.tool_payload = pdf_blocks(pdf_of_pages(3))
+        for models, fallback, refused in (
+            ("claude-opus-5-5", False, False),
+            ("claude-haiku-4-5", False, True),
+            # Without fallback the mode asks its first model alone; with it, any of them may get the requests.
+            ("claude-opus-5-5,claude-haiku-4-5", False, False),
+            ("claude-opus-5-5,claude-haiku-4-5", True, True),
+        ):
+            with self.subTest(models=models, fallback=fallback):
+                icp.set_param(f"{MODE.settings_prefix}.claude_models", models)
+                mode = replace(MODE, fallback=fallback)
+                _conversation, _exchange, trap = self._mode_ask()
+                with (
+                    patch.object(
+                        engine_cls, "_assistant_modes", lambda engine, mode=mode: {**modes(engine), MODE.key: mode}
+                    ),
+                    patch(f"{TOOLS_MODULE}.UNDER_1M_MAX_ANSWER_PDF_PAGES", 5),
+                    self._claude(two_reads, claude_turn([text("Read.")], "end_turn")) as claude,
+                ):
+                    trap.perform_enqueued_jobs()
+                self.assertEqual(claude.create.call_args_list[0].kwargs["model"], models.split(",")[0])
+                _first, second = claude.create.call_args_list[1].kwargs["messages"][-1]["content"]
+                self.assertEqual(second["is_error"], refused)
+                if refused:
+                    self.assertIn("together past the 5 pages", second["content"])
+
+    def test_a_pdf_whose_pages_cannot_be_counted_counts_as_one_page(self):
+        self.assertEqual(base64_block_counts(pdf_blocks(b"%PDF-1.7 no objects, no trailer"))[1:], (1, 0))
+        self.assertEqual(base64_block_counts(pdf_blocks(pdf_of_pages(3)))[1:], (3, 0))
 
     def test_a_mode_tool_s_schema_may_leave_out_required_and_properties_but_not_take_a_taken_name(self):
         _conversation, exchange, _trap = self._mode_ask()

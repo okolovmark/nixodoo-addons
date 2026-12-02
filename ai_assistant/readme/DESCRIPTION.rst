@@ -95,7 +95,8 @@ AI Assistant's own two modes. In a mode:
   rate, ask or retry; the answer job checks both again. A question whose
   asker lost the mode, or whose mode is no longer installed, is refused, and
   the refusal names the mode, or says *this assistant mode* once the mode is
-  gone;
+  gone. The question keeps the reason (*Asker lost the mode* or *Mode
+  removed*) as it stood when it was refused;
 * a mode that reads files has a paperclip in the composer: one file per
   question, of the mode's types and up to its size. The file is checked
   before anything is created (type by extension, size, readable content);
@@ -109,7 +110,9 @@ AI Assistant's own two modes. In a mode:
   tools set while the employee waits shows at once, and each answer reloads
   the form. Unsaved changes are saved before the app reloads the form or
   leaves it; a save that fails keeps the user on the draft with their
-  changes. A draft the employee may not read is not shown;
+  changes, and once they save or discard them the form shows the draft or
+  answer that arrived meanwhile. A draft the employee may not read is not
+  shown;
 * in a mode that asks only its first Claude model (no fallback), an
   unanswered question gets *Retry* while it is the latest of its
   conversation, was not refused and did not run out of tool rounds or time.
@@ -151,7 +154,8 @@ mode).
 The history is the last 10 answered questions asked before the question,
 oldest first: the record's for Ask AI, the conversation's in the app. Each
 goes with its latest answer: a new answer takes the place of the answer it
-answers again.
+answers again. An earlier question's file is named with its size; only the
+tools of the question it is attached to read it.
 
 The job's own transaction writes nothing; the answer is written in a short
 transaction of its own, only while the question is still pending, so a
@@ -774,7 +778,9 @@ closed it. *Review > To Review* lists these answers, the newest first;
 *Assistant Answers* has the same filter, *To Review*, next to *Fixed* and
 *Dismissed*. An answer's form shows *To Review*, *Review*, *Reviewed by*
 and *Reviewed on*, the answer it is a new answer to, and the new answers
-sent to it.
+sent to it; for a question of a mode, the mode by its label, its file, the
+question it retries and why it was refused. The list has an optional
+*Mode* column, and the search a *Mode* group, by the mode's key.
 
 The review buttons are for Settings administrators. *Fixed* and *Dismiss*,
 on the form of an answer to review or on a selection in the list, close
@@ -932,9 +938,20 @@ with ``sudo()``. A mode's tool writes only the mode's draft records, never
 a business record.
 
 The documents and images the tools of one answer return share 24 MiB of
-base64, counted across its tool calls and from zero for a model that starts
-over. Past it, and for a document that is not a PDF or block data that is
-not a text, the tool gets an error result that says why.
+base64 and the Messages API's limits per request on PDF pages and on
+images: 600 each with a 1M-token context window, 100 each under it
+(`PDF support <https://platform.claude.com/docs/en/build-with-claude/pdf-support>`_,
+`Vision <https://platform.claude.com/docs/en/build-with-claude/vision>`_).
+The 600 apply only when every model the question may go to, the fallbacks
+included, is one ``ai_claude`` lists in ``CLAUDE_1M_CONTEXT_MODELS``;
+any other model holds the answer to 100. They are counted across the
+answer's tool calls, from zero for a model that starts over. Past any of
+them, and for a document that is not a PDF or block data that is not a
+text, the tool gets an error result that says why, and its blocks never
+reach the API. A PDF whose pages the reader cannot count counts as one
+page. Anthropic's server tools, ``web_fetch`` and ``web_search``, lie
+outside this budget: they are bounded by the ``max_uses`` (and, for
+``web_fetch``, ``max_content_tokens``) the mode sets on them.
 
 The mode's module gives it a menu on a client action of the app::
 

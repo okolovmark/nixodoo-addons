@@ -55,9 +55,9 @@ end note
 
 partition "queue job" {
   if (checks again: group; in a mode its group;\nfor Ask AI the record) then (refused)
-    :closed as Unavailable and refused,
-    in a short transaction of its own,
-    without asking Claude;
+    :closed as Unavailable and refused, with the
+    reason decided at the check, in a short
+    transaction of its own, without asking Claude;
     if (new answer?) then (yes)
       :nothing posted, nobody told;
     elseif (Ask AI?) then (yes)
@@ -72,8 +72,9 @@ partition "queue job" {
   endif
   :system prompt (+ the mode's prompt) + history (last 10
   answered questions before the question, each with its
-  latest answer) + context block (employee, now, companies,
-  record or screen; in a mode the file and what
+  latest answer and its file's name) + context block
+  (employee, now, companies, record or screen; in a mode
+  the file and what
   _ai_mode_prepare gives, run in a rolled-back savepoint)
   + question;
   :_claude_chain: claude_models in order
@@ -90,7 +91,12 @@ partition "queue job" {
         then the AI deny list.
         Errors are results the model reads.
         A mode's tools write its draft only, in a cursor
-        of their own; its server tools run at Anthropic.
+        of their own; its server tools run at Anthropic,
+        bounded by the mode's max_uses.
+        Documents and images returned in one answer:
+        24 MiB of base64, and 600 PDF pages and 600
+        images when every model of the chain runs a
+        1M-token context, else 100 of each.
       end note
     else (no)
     endif

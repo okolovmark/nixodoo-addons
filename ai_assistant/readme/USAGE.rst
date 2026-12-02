@@ -37,7 +37,8 @@ you pick it, one of another type when you send, and then nothing is sent.
 When its tools keep a draft, the draft's form shows beside the chat; on a
 phone, switch between them with *Chat* and *Draft*. Edit the draft there:
 your changes are saved before the app reloads it or you leave it, and when
-they cannot be saved you stay on the draft to correct them. In a mode that
+they cannot be saved you stay on the draft to correct or discard them. Once
+you save or discard them, the draft shows as it is stored now. In a mode that
 asks a single model, *Retry* under your latest question, when the model did
 not answer it, asks it again with its file.
 

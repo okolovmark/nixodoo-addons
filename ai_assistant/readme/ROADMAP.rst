@@ -9,18 +9,18 @@
 * A mode's own Claude settings and its breaker's ``circuit_threshold`` and
   ``circuit_cooldown_seconds`` are not in Settings: they are set in *System
   Parameters* or by the mode's module.
-* Neutralizing a database blanks the AI Assistant's ``claude_models`` only:
-  a mode with models of its own, in its parameters or its ``defaults``,
-  still calls Claude in a neutralized copy whose host holds the key.
-* The administrators' views of questions and conversations do not show a
-  question's mode, file or the question it retries, nor a conversation's
+* The administrators' views of conversations do not show a conversation's
   mode or draft.
-* A follow-up question in a mode does not see an earlier question's file:
-  the history carries earlier questions as text, and the context block
-  names only the question's own file.
-* The 24 MiB budget for one answer's documents and images counts what the
-  mode's tools return, not what Anthropic's server tools bring into the
-  request, such as a fetched PDF.
+* A follow-up question in a mode cannot read an earlier question's file:
+  the history names the file, and only the tools of the question it is
+  attached to read it.
+* The budget for one answer's documents and images, 24 MiB of base64 and
+  the API's PDF pages and images, counts what the mode's tools return, not
+  what Anthropic's server tools bring into the request, such as a fetched
+  PDF: those are bounded by the ``max_uses`` (and, for ``web_fetch``,
+  ``max_content_tokens``) the mode sets on them.
+* The pages and images are held to the lowest limits among the models a
+  question may go to, even when a model with the higher ones answers.
 * An Ask AI answer is seen by everyone who can see the record. Text written
   into a record or an incoming email can steer an answer, but cannot make it
   change anything.
