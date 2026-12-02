@@ -153,7 +153,9 @@ class AiAssistantEngine(models.AbstractModel):
                 ai_assistant_answer_images=images,
                 ai_assistant_answer_large_images=large_images,
             )._execute(name, arguments)
-            answer_blocks = tuple(total + added for total, added in zip(answer_blocks, base64_block_counts(content)))
+            answer_blocks = tuple(
+                total + added for total, added in zip(answer_blocks, base64_block_counts(content), strict=True)
+            )
             return content, is_error
 
         outcome = gateway._claude_chain(

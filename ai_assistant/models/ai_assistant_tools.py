@@ -737,8 +737,8 @@ REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
 # Well under the 128 MB the Messages API takes in one request: an answer's documents and images go as base64 in
 # each later request, held in the job's memory and uploaded again every tool round.
 MAX_ANSWER_BLOCK_CHARS = 24 * 1024 * 1024
-# PDF pages by the context window, not the API's 600 (100 under 1M tokens): at about 2-4k tokens a page, the
-# context fills first. 200 pages with a 1M-token context window, 50 under it.
+# PDF pages by the context window, not the API's 600 (100 under 1M tokens): at about 2-4k tokens a page, 50 pages
+# can already fill a 200k-token window.
 MAX_ANSWER_PDF_PAGES = 200
 UNDER_1M_MAX_ANSWER_PDF_PAGES = 50
 # The Messages API's limit per request on images: 600 with a 1M-token context window, 100 under it
