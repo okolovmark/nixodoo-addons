@@ -1041,6 +1041,12 @@ class TestAiAssistantModes(ModeCase):
         self.assertTrue(is_error)
         self.assertIn("an image wider or taller than 8000 px, which the API refuses", content)
 
+    def test_an_image_in_a_format_the_api_does_not_take_counts_as_unreadable(self):
+        tiff = io.BytesIO()
+        Image.new("L", (3001, 1)).save(tiff, "TIFF")
+        source = {"type": "base64", "media_type": "image/tiff", "data": base64.b64encode(tiff.getvalue()).decode()}
+        self.assertEqual(base64_block_counts([{"type": "image", "source": source}])[2:], (1, 0), "0 px, not 3001")
+
     def test_a_mode_tool_s_schema_may_leave_out_required_and_properties_but_not_take_a_taken_name(self):
         _conversation, exchange, _trap = self._mode_ask()
         tools = self._mode_tools(exchange)

@@ -750,6 +750,8 @@ UNDER_1M_MAX_ANSWER_IMAGES = 100
 MAX_IMAGE_SIDE = 8000
 MANY_IMAGES = 20
 MANY_IMAGES_MAX_SIDE = 3000
+# The image formats the API takes, by their PIL names.
+API_IMAGE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
 BASE64_BLOCK_TYPES = ("document", "image")
 MAX_REPORT_TITLE_CHARS = 120
 MAX_REPORT_PAGE_CHARS = 100000
@@ -1205,9 +1207,10 @@ def pdf_page_count(data):
 
 
 def image_longest_side(data):
-    """The longer side in pixels of the image in the base64 text `data`; 0 for an image PIL cannot read."""
+    """The longer side in pixels of the image in the base64 text `data`; 0 for an image PIL cannot read or in a
+    format the API does not take."""
     try:
-        with Image.open(io.BytesIO(base64.b64decode(data))) as image:
+        with Image.open(io.BytesIO(base64.b64decode(data)), formats=API_IMAGE_FORMATS) as image:
             return max(image.size)
     except Image.DecompressionBombError:
         # PIL opens no image past 2 * MAX_IMAGE_PIXELS, which only one with a side past MAX_IMAGE_SIDE reaches.
