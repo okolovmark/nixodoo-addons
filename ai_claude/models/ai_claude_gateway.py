@@ -31,6 +31,11 @@ CLAUDE_PRICES = {
 # second rates; the two cache rates are scaled from the published base rates.
 CLAUDE_PRICE_STEPS = {"claude-haiku-5-5": (100000, (0.50, 2.50, 0.625, 0.05))}
 CLAUDE_PRICE_STEP_WARNING = 80000
+# The models known to run a 1M-token context window, whose requests take the API's higher limits:
+# platform.claude.com/docs/en/about-claude/models/overview. Any other is taken to run less.
+CLAUDE_1M_CONTEXT_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5")
+# USD per web search on top of its tokens; a web fetch costs only its tokens.
+WEB_SEARCH_PRICE = 0.01
 
 # Kinds that count towards the Claude breaker; a refusal, an empty or a cut
 # answer is a working API.
@@ -165,7 +170,7 @@ def claude_prompt_tokens(usage):
 
 
 def claude_cost(model, usage):
-    """USD of one call, or None for a model without a price."""
+    """USD of one call, its web searches included, or None for a model without a price."""
     prices = CLAUDE_PRICES.get(model)
     if not prices:
         return None
@@ -178,7 +183,7 @@ def claude_cost(model, usage):
         + usage.get("output_tokens", 0) * output_price
         + usage.get("cache_write_tokens", 0) * cache_write_price
         + usage.get("cache_read_tokens", 0) * cache_read_price
-    ) / 1_000_000
+    ) / 1_000_000 + usage.get("web_search_requests", 0) * WEB_SEARCH_PRICE
 
 
 def claude_trace_kinds(trace, skip_prefixes=()):
@@ -188,13 +193,18 @@ def claude_trace_kinds(trace, skip_prefixes=()):
 
 
 def response_usage(response):
-    """The tokens of one Messages API response, by USAGE_KEYS."""
-    return {
+    """The tokens of one Messages API response, by USAGE_KEYS, and its web searches when it ran any."""
+    usage = {
         "input_tokens": response.usage.input_tokens or 0,
         "output_tokens": response.usage.output_tokens or 0,
         "cache_read_tokens": response.usage.cache_read_input_tokens or 0,
         "cache_write_tokens": response.usage.cache_creation_input_tokens or 0,
     }
+    server_tool_use = getattr(response.usage, "server_tool_use", None)
+    web_searches = getattr(server_tool_use, "web_search_requests", None) or 0
+    if web_searches:
+        usage["web_search_requests"] = web_searches
+    return usage
 
 
 def block_type(block):
@@ -694,6 +704,10 @@ class AiClaudeGateway(models.AbstractModel):
         effort=None,
         timeout=None,
         output_format=None,
+        models=None,
+        max_tool_rounds=None,
+        tool_budget_seconds=None,
+        breaker_prefix=None,
     ):
         """The first answer of the assistant's Claude models, in their order. Never raises, writes nothing.
 
@@ -702,8 +716,13 @@ class AiClaudeGateway(models.AbstractModel):
         it, which share the workspace's limit. Any other model is the
         caller's: each assistant reaches it its own way. The outcome's
         prompt_chars counts the system prompt and the turns sent.
-        `max_tokens`, `effort` and `timeout` replace the assistant's own
-        parameters for this call; `output_format` goes to `_claude_call`.
+        `models`, `max_tokens`, `effort`, `timeout`, `max_tool_rounds` and
+        `tool_budget_seconds` replace the assistant's own parameters for this
+        call; `output_format` goes to `_claude_call`. `breaker_prefix` names
+        the breaker read in place of the assistant's, for a caller that counts
+        these models on a breaker of their own. Anthropic's server tools, which
+        the API runs itself, go before the function tools in `tools`: the cache
+        mark stays on the last function tool, and a pause_turn is sent back.
 
         With a tool executor each model runs the tool loop of `_claude_call`
         under the assistant's claude_max_tool_rounds and
@@ -714,9 +733,15 @@ class AiClaudeGateway(models.AbstractModel):
         of the one before did.
         """
         outcome = ClaudeOutcome()
-        if not self._claude_configured(prefix):
+        breaker_prefix = breaker_prefix or prefix
+        if models is None:
+            is_configured = self._claude_configured(prefix)
+            models = self._claude_models(prefix) if is_configured else []
+        else:
+            is_configured = bool(models and self._claude_key(prefix))
+        if not is_configured:
             return outcome
-        if self._claude_circuit_open(prefix):
+        if self._claude_circuit_open(breaker_prefix):
             return self._claude_circuit_open_outcome()
         try:
             client = self._claude_client(
@@ -738,14 +763,13 @@ class AiClaudeGateway(models.AbstractModel):
         if tool_executor:
             tool_loop = {
                 "tool_executor": tool_executor,
-                "max_tool_rounds": self._assistant_int_param(prefix, "claude_max_tool_rounds", CLAUDE_MAX_TOOL_ROUNDS),
-                "tool_budget_seconds": self._assistant_int_param(
-                    prefix, "claude_tool_budget_seconds", CLAUDE_TOOL_BUDGET_SECONDS
-                ),
+                "max_tool_rounds": max_tool_rounds
+                or self._assistant_int_param(prefix, "claude_max_tool_rounds", CLAUDE_MAX_TOOL_ROUNDS),
+                "tool_budget_seconds": tool_budget_seconds
+                or self._assistant_int_param(prefix, "claude_tool_budget_seconds", CLAUDE_TOOL_BUDGET_SECONDS),
             }
-        models = self._claude_models(prefix)
         for index, model in enumerate(models):
-            if index and self._claude_circuit_open_now(prefix):
+            if index and self._claude_circuit_open_now(breaker_prefix):
                 outcome.attempts.append(Attempt("Claude", "circuit_open", called=False))
                 break
             if index and on_fallback:

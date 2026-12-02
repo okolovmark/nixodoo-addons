@@ -76,7 +76,7 @@ class AiExchangeMixin(models.AbstractModel):
         return CLAUDE_INCIDENT_BODY
 
     @api.model
-    def _claude_incident_check(self, prefix, exchanges, assistant_name, recipients):
+    def _claude_incident_check(self, prefix, exchanges, assistant_name, recipients, is_configured=None):
         """Mail once when Claude has answered none of an assistant's recent questions, once when it answers again.
 
         `exchanges` are the window's finished questions; at least
@@ -84,11 +84,15 @@ class AiExchangeMixin(models.AbstractModel):
         question whose last Claude step ran out of tool rounds or time counts
         for neither: Claude answered its calls, the question needed more
         lookups than allowed. The asker is told so by the same rule.
+        `is_configured` replaces the check of `prefix`'s own models and key,
+        for a caller whose `prefix` names only a breaker of its own.
         """
         icp = self.env["ir.config_parameter"].sudo()
         param = f"{prefix}.claude_incident_open"
         was_open = icp.get_str(param) == "1"
-        if not self.env["ai.claude.gateway"]._claude_configured(prefix):
+        if is_configured is None:
+            is_configured = self.env["ai.claude.gateway"]._claude_configured(prefix)
+        if not is_configured:
             # Switched off on purpose: nothing to recover from, nobody to tell.
             if was_open:
                 icp.set_str(param, "0")
