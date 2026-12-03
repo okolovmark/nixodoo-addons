@@ -335,6 +335,21 @@ class TestAiAssistantModeTour(ModeTourCase):
         self.assertFalse(other_conversation.exists(), "deleted while its question was sent")
         self.assertEqual(self.other_draft.name, EDITED_DRAFT, "saved as the app left its conversation")
 
+    def test_a_question_sent_again_whose_thread_goes_while_its_file_is_read_is_said_not_sent_once(self):
+        # As app_ask is: without it, the RPC reads the question as the ids of the records.
+        @api.model
+        def refuse_ask(model, question, **kwargs):
+            raise UserError(ASK_REFUSAL)
+
+        with (
+            patch.object(type(self.env["ai.conversation"]), "app_ask", refuse_ask),
+            muting_refusals(ASK_REFUSAL),
+        ):
+            self._start_tour("ai_assistant_mode_gone_while_reading_tour")
+
+    def test_a_question_stopped_by_its_file_s_read_once_its_thread_went_is_said_not_sent_even_edited(self):
+        self._start_tour("ai_assistant_mode_gone_while_reading_fails_tour")
+
     def test_text_typed_in_a_list_of_the_draft_or_a_value_left_invalid_keeps_a_draft_set_meanwhile_waiting(self):
         self.env["res.partner"].create({"name": CHILD_CONTACT, "parent_id": self.draft.id})
         self.env["ir.ui.view"].create(

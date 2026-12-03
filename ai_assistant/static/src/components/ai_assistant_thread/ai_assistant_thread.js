@@ -291,14 +291,14 @@ export class AiAssistantThread extends Component {
             if (!isAsked && this.isGone) {
                 // Stopped before it was asked, by a draft that could not be saved or a file that could not be read,
                 // after the thread went: the question was not sent, and its text went with the composer.
-                this.notifyIfTaken({ question, visit, conversationName, isComposed: true });
+                this.notifyNotSent({ question, visit, conversationName, isComposed: true }, { isGone: true });
             } else if (!isAsked) {
                 this.failedAsk = failedAsk;
             }
         }
     }
 
-    /** Say that `ask`, a question not sent, was not sent if the composer of the thread that went still held it. */
+    /** Say that `ask`, a question that failed, was not sent if the composer of the thread that went still held it. */
     notifyIfTaken(ask) {
         if (ask && this.state.draft === ask.question) {
             this.notifyNotSent(ask, { isGone: true });

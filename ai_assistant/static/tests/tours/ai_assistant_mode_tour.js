@@ -179,6 +179,7 @@ let releaseOnchange = null;
 let releaseAsk = null;
 let releaseMessages = null;
 let releaseUnlink = null;
+let releaseFileRead = null;
 const draftWrites = [];
 let isAskedWhileSaving = false;
 
@@ -396,6 +397,21 @@ function attachFile(name) {
     transfer.items.add(new File(["part,quantity\n"], name, { type: "text/csv" }));
     input.files = transfer.files;
     input.dispatchEvent(new Event("change"));
+}
+
+/** Hold the next read of a file until the returned function is called, with true to have it fail instead; mark the
+ * body o_ai_assistant_tour_read_held once it waits, and o_ai_assistant_tour_read_done once it is read. */
+function holdFileRead() {
+    const read = FileReader.prototype.readAsDataURL;
+    let release = null;
+    const released = new Promise((resolve) => (release = resolve));
+    FileReader.prototype.readAsDataURL = function (blob) {
+        FileReader.prototype.readAsDataURL = read;
+        document.body.classList.add("o_ai_assistant_tour_read_held");
+        this.addEventListener("loadend", () => document.body.classList.add("o_ai_assistant_tour_read_done"));
+        released.then((isFailed) => (isFailed ? this.dispatchEvent(new ProgressEvent("error")) : read.call(this, blob)));
+    };
+    return release;
 }
 
 /** Type `text` in the composer, then mark the body once the button `send` takes it: Odoo 16's tour service ignores
@@ -3170,4 +3186,111 @@ tour.register("ai_assistant_mode_draft_phone_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
         run: () => checkNoBanner(),
     },
+]);
+
+// Every question fails with ASK_REFUSAL.
+tour.register("ai_assistant_mode_gone_while_reading_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Write a question",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        run: typeQuestion(SENT_QUESTION),
+    },
+    {
+        content: "Send it",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+    },
+    {
+        content: "It fails where it was asked: Odoo says so, the app no more; close it",
+        trigger: ".o-default-button",
+        extra_trigger: `.o_dialog_warning:contains("${ASK_REFUSAL}")`,
+        run: (actions) => {
+            if (document.querySelector(".o_notification")) {
+                throw new Error("A question that failed where it was asked is said not sent.");
+            }
+            actions.click();
+        },
+    },
+    {
+        content: "Attach a file to the question still in the composer",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_attach",
+        extra_trigger: "body:not(:has(.modal))",
+        run: () => attachFile("parts.csv"),
+    },
+    {
+        content: "Send it again, the file's read held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_file:contains("parts.csv")',
+        run: (actions) => {
+            releaseFileRead = holdFileRead();
+            actions.click();
+        },
+    },
+    {
+        content: "While the file is read, leave the app",
+        trigger: "body.o_ai_assistant_tour_read_held",
+        run: () => odoo.__WOWL_DEBUG__.root.env.services.action.doAction("base.action_partner_form"),
+    },
+    {
+        content: "Once the app is gone, with nothing said yet, the file is read",
+        trigger: "body:not(:has(.o_ai_assistant_app)) .o_action_manager .o_view_controller",
+        run: () => {
+            if (document.querySelector(".o_notification")) {
+                throw new Error("The question is said not sent before its fate is known: it would be said twice.");
+            }
+            releaseFileRead();
+        },
+    },
+    {
+        content: "The file is read",
+        trigger: "body.o_ai_assistant_tour_read_done",
+        run: () => {},
+    },
+    ...noticeSteps('The question for "Draft it." was not sent', SENT_QUESTION, { hasDialog: false, isSticky: true }),
+]);
+
+tour.register("ai_assistant_mode_gone_while_reading_fails_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Write a question",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        run: typeQuestion(SENT_QUESTION),
+    },
+    {
+        content: "Attach a file to it",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_attach",
+        run: () => attachFile("parts.csv"),
+    },
+    {
+        content: "Send it, the file's read held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_file:contains("parts.csv")',
+        run: (actions) => {
+            releaseFileRead = holdFileRead();
+            actions.click();
+        },
+    },
+    {
+        content: "While the file is read, write something else in the composer",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        extra_trigger: "body.o_ai_assistant_tour_read_held",
+        run: `text ${NEXT_QUESTION}`,
+    },
+    {
+        content: "Leave the app",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_question_input:propValue("${NEXT_QUESTION}")`,
+        run: () => odoo.__WOWL_DEBUG__.root.env.services.action.doAction("base.action_partner_form"),
+    },
+    {
+        content: "Once the app is gone, with nothing said yet, the file cannot be read",
+        trigger: "body:not(:has(.o_ai_assistant_app)) .o_action_manager .o_view_controller",
+        run: () => {
+            if (document.querySelector(".o_notification")) {
+                throw new Error("The question is said not sent before its fate is known.");
+            }
+            // Odoo 16 takes a rejection with no Error for control flow: no dialog, nothing logged.
+            releaseFileRead(true);
+        },
+    },
+    ...noticeSteps('The question for "Draft it." was not sent', SENT_QUESTION, { hasDialog: false, isSticky: true }),
 ]);
