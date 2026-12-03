@@ -94,6 +94,12 @@ const MODES = {
         can_retry: true,
     },
 };
+/** The button's context fails to evaluate. The end of the cause's line is the browser's own wording, which changes
+ * between Chrome versions ("which is undefined", "which is a undefined"). */
+const BROKEN_CONTEXT_ERROR = new RegExp(
+    "^EvalError: Can not evaluate python expression: \\(\\{'price_date': context_today\\(\\)\\.nope\\(\\)\\}\\)\n" +
+        "Error: Function\\.prototype\\.apply was called on undefined, which is "
+);
 const MODE = "test_drafting";
 const DRAFT_FIELD = ".o_ai_assistant_draft .o_field_widget[name=name] input";
 const BANNER = ".o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting";
@@ -1620,10 +1626,7 @@ describe("in a mode, on desktop", () => {
         expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
 
         await contains(".o_ai_assistant_draft .o_form_statusbar button[name=action_price]").click();
-        await expect.waitForErrors([
-            "EvalError: Can not evaluate python expression: ({'price_date': context_today().nope()})\n" +
-                "Error: Function.prototype.apply was called on undefined, which is undefined and not a function",
-        ]);
+        await expect.waitForErrors([BROKEN_CONTEXT_ERROR]);
         await contains(".o_error_dialog .o-default-button").click();
         await waitForNone(".o_dialog");
         patchWithCleanup(FormController.prototype, {
@@ -1751,10 +1754,7 @@ describe("in a mode, on desktop", () => {
         expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
 
         await contains(".o_ai_assistant_draft .o_form_statusbar button[name=action_price]").click();
-        await expect.waitForErrors([
-            "EvalError: Can not evaluate python expression: ({'price_date': context_today().nope()})\n" +
-                "Error: Function.prototype.apply was called on undefined, which is undefined and not a function",
-        ]);
+        await expect.waitForErrors([BROKEN_CONTEXT_ERROR]);
         await contains(".o_error_dialog .o-default-button").click();
         await waitForNone(".o_dialog");
         expect(".o_ai_assistant_draft_form").not.toHaveAttribute("inert");
