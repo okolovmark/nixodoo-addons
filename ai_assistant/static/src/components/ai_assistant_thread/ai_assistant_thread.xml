@@ -7,10 +7,37 @@
                 <div t-if="this.state.isLoadFailed" class="o_ai_assistant_load_failed text-center text-muted my-5">
                     These messages could not be loaded.
                 </div>
+                <div t-elif="!this.state.messages.length and this.introducedMode" class="o_ai_assistant_empty o_ai_assistant_intro mx-auto mw-100 mw-lg-75 my-4">
+                    <h4 class="o_ai_assistant_intro_label mb-2" t-out="this.introducedMode.label"/>
+                    <p class="o_ai_assistant_intro_text" t-out="this.introducedMode.intro"/>
+                    <ol t-if="this.introducedMode.steps.length" class="o_ai_assistant_steps ps-3">
+                        <li t-foreach="this.introducedMode.steps" t-as="step" t-key="step_index" class="mb-1" t-out="step"/>
+                    </ol>
+                    <t t-if="this.introducedMode.examples.length">
+                        <p class="o_ai_assistant_try text-muted mb-2">Try:</p>
+                        <div class="d-flex flex-column align-items-start gap-2">
+                            <button t-foreach="this.introducedMode.examples" t-as="example" t-key="example_index"
+                                    class="o_ai_assistant_example btn btn-light border text-start text-wrap text-break mw-100"
+                                    type="button"
+                                    t-on-click="() => this.useExample(example)"
+                                    t-out="example"/>
+                        </div>
+                    </t>
+                    <a t-if="this.introducedMode.link"
+                       class="o_ai_assistant_mode_link d-inline-block mt-3"
+                       t-att-href="this.introducedMode.link.url"
+                       target="_blank"
+                       rel="noopener">
+                        <t t-out="this.introducedMode.link.label"/><i class="oi ms-1" data-icon="open_in_new" aria-hidden="true"/>
+                    </a>
+                </div>
                 <div t-elif="!this.state.messages.length" class="o_ai_assistant_empty text-center text-muted my-5">
                     <i class="oi oi-3x mb-3" data-icon="forum" aria-hidden="true"/>
-                    <p class="mb-1">Ask about your data or how Odoo works here.</p>
-                    <p t-if="!this.modeKey" class="small mb-0">The AI Assistant reads with your access rights and changes nothing.</p>
+                    <p t-if="this.modeKey" class="o_ai_assistant_mode_name mb-0" t-out="this.props.mode.label"/>
+                    <t t-else="">
+                        <p class="mb-1">Ask about your data or how Odoo works here.</p>
+                        <p class="small mb-0">The AI Assistant reads with your access rights and changes nothing.</p>
+                    </t>
                 </div>
                 <t t-foreach="this.state.messages" t-as="message" t-key="message.id">
                     <div t-if="!message.reply_to" class="d-flex justify-content-end mb-2">

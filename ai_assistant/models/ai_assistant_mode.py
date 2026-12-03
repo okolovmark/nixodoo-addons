@@ -26,6 +26,10 @@ class AssistantMode:
     and an incident watch of its own. Without `fallback` only the first model
     is asked, and an unanswered question may be retried.
 
+    A new chat in the mode shows `intro`, one line on what the mode does, its
+    `steps` numbered and its `examples`, questions the employee may pick into
+    the composer. Without an intro it shows the mode's label alone.
+
     `_ai_mode_prepare` and `_ai_tool_call` run as the employee in a savepoint
     of the answer job that is always rolled back: the env they are handed
     writes nothing, its queries stop past the AI Assistant's tool_seconds,
@@ -53,3 +57,6 @@ class AssistantMode:
     settings_prefix: str | None = None
     defaults: dict = field(default_factory=dict)
     fallback: bool = True
+    intro: str = ""
+    steps: tuple = ()
+    examples: tuple = ()

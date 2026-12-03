@@ -175,6 +175,10 @@ class AiConversation(models.Model):
         return {
             "key": self._app_mode_key(assistant_mode),
             "label": assistant_mode.label,
+            "intro": assistant_mode.intro,
+            "steps": list(assistant_mode.steps),
+            "examples": list(assistant_mode.examples),
+            "link": self.env["ai.assistant.engine"]._assistant_mode_link(assistant_mode),
             "file_types": list(assistant_mode.file_types),
             "max_file_bytes": assistant_mode.max_file_bytes,
             "report_tools": assistant_mode.report_tools,

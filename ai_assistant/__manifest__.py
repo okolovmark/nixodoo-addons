@@ -50,7 +50,7 @@ it may export its data to xlsx.
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
     "category": "Productivity",
-    "version": "20.0.1.2.1",
+    "version": "20.0.1.3.0",
     "license": "AGPL-3",
     # hr: the deny list hides the fields of hr.employee that hr.employee.public lacks.
     "depends": ["ai_claude", "hr", "mail", "queue_job", "report_xlsx"],
