@@ -2,8 +2,19 @@
 <templates xml:space="preserve">
 
     <t t-name="ai_assistant.AiAssistantDraft" owl="1">
-        <div class="o_ai_assistant_draft_form d-flex flex-column flex-grow-1 min-w-0">
-            <View t-props="viewProps" t-key="viewKey"/>
+        <div t-ref="root" class="o_ai_assistant_draft_form d-flex flex-column flex-grow-1 min-w-0">
+            <div t-if="isDraftWaiting" class="o_ai_assistant_draft_waiting alert alert-info d-flex align-items-center gap-2 m-2 mb-0 py-2" role="status">
+                <span class="flex-grow-1">The assistant may have changed this draft.</span>
+                <button type="button" class="o_ai_assistant_draft_show btn btn-sm btn-primary" t-on-click="showWaitingDraft">Show</button>
+            </div>
+            <div t-if="loadFailure" class="o_ai_assistant_draft_error alert alert-warning m-3" role="alert">
+                <p class="fw-bold mb-0">This draft could not be opened.</p>
+                <p t-if="loadFailure.message" class="mt-1 mb-0" t-esc="loadFailure.message"/>
+            </div>
+            <AiAssistantDraftForm t-elif="form" t-key="form.key"
+                                  viewProps="form.props"
+                                  onLoaded="form.onLoaded"
+                                  onLoadFailed="form.onLoadFailed"/>
         </div>
     </t>
 

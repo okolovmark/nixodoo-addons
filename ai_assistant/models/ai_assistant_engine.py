@@ -279,7 +279,12 @@ class AiAssistantEngine(models.AbstractModel):
         """
         try:
             with tools._tool_scope():
-                return tools.env[assistant_mode.tools_model]._ai_mode_prepare(exchange.with_env(tools.env)) or ""
+                prepared = tools.env[assistant_mode.tools_model]._ai_mode_prepare(exchange.with_env(tools.env))
+            if prepared is None or prepared is False:
+                return ""
+            if not isinstance(prepared, str):
+                raise TypeError("_ai_mode_prepare returned a %s, not a text" % type(prepared).__name__)
+            return prepared
         except pg_errors.QueryCanceled:
             _logger.info(
                 "ai assistant: the %s mode's preparation of question %s timed out", assistant_mode.key, exchange.id

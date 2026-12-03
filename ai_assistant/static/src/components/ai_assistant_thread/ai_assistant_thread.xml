@@ -5,7 +5,10 @@
         <div class="o_ai_assistant_thread d-flex flex-column flex-grow-1 min-w-0">
             <!-- Positioned, so a visually hidden text scrolls with the messages, not the chat around them. -->
             <div t-ref="messages" class="o_ai_assistant_messages position-relative flex-grow-1 flex-basis-0 overflow-auto p-3">
-                <div t-if="!state.messages.length and introducedMode" class="o_ai_assistant_empty o_ai_assistant_intro mx-auto mw-100 mw-lg-75 my-4">
+                <div t-if="state.isLoadFailed" class="o_ai_assistant_load_failed text-center text-muted my-5">
+                    These messages could not be loaded.
+                </div>
+                <div t-elif="!state.messages.length and introducedMode" class="o_ai_assistant_empty o_ai_assistant_intro mx-auto mw-100 mw-lg-75 my-4">
                     <!-- An h1: nothing above the app's chat is a heading, on a desktop or a phone. -->
                     <h1 class="o_ai_assistant_intro_label h4 mb-2" t-esc="introducedMode.label"/>
                     <p class="o_ai_assistant_intro_text" t-esc="introducedMode.intro"/>
@@ -112,6 +115,7 @@
                                 type="button"
                                 title="Remove the file"
                                 aria-label="Remove the file"
+                                t-att-disabled="state.isSending"
                                 t-on-click="removeFile">
                             <i class="fa fa-times" aria-hidden="true"/>
                         </button>

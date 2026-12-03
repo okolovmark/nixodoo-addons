@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from lxml import html
 
 from odoo import SUPERUSER_ID, Command, api
+from odoo.exceptions import UserError
 from odoo.tests import HttpCase, new_test_user, tagged
 from odoo.tools import mute_logger
 
@@ -20,6 +21,7 @@ from odoo.addons.queue_job.tests.common import trap_jobs
 
 from .test_ai_assistant_app import AI_CONVERSATION_MODULE
 from .test_ai_assistant_engine import claude_turn, text
+from .test_ai_assistant_mode_tour import ASK_REFUSAL, muting_refusals
 from .test_ai_assistant_tools import ASSISTANT_KEY_ENV
 
 ANSWER_WAIT_SECONDS = 60
@@ -262,3 +264,82 @@ class TestAiAssistantAppHttp(HttpCase):
         self.assertEqual(
             (exchange.conversation_id.res_model, exchange.conversation_id.res_id), ("res.partner", partner.id)
         )
+
+    def _answered_conversation(self, question, **values):
+        """A conversation of the owner's, created with `values`, whose one question `question` is answered."""
+        conversation = (
+            self.env["ai.conversation"].sudo().create({"assistant": "app", "user_id": self.owner.id, **values})
+        )
+        self.env["ai.assistant.exchange"].sudo().create(
+            {
+                "kind": "app",
+                "user_id": self.owner.id,
+                "conversation_id": conversation.id,
+                "state": "answered",
+                "question": question,
+                "answer": "An answer.",
+            }
+        )
+        return conversation
+
+    def test_a_conversation_opened_again_while_the_next_one_loads_shows_its_own_messages(self):
+        first = self._answered_conversation("First question?")
+        self._answered_conversation("Second question?")
+        url = urlsplit(first._app_url())
+        self.start_tour(f"{url.path}#{url.fragment}", "ai_assistant_app_back_and_forth_tour", login=self.owner.login)
+
+    def test_a_panel_whose_messages_fail_to_load_stays_open_and_says_so(self):
+        partner = self.env["res.partner"].create({"name": "AI Assistant Tour Partner"})
+        self._answered_conversation("Where is this company?", res_model="res.partner", res_id=partner.id)
+        self.start_tour(
+            f"/web#model=res.partner&id={partner.id}&view_type=form",
+            "ai_assistant_panel_failed_load_tour",
+            login=self.owner.login,
+        )
+
+    def test_a_conversation_whose_messages_failed_to_load_says_so_and_loads_them_again_when_opened_again(self):
+        first = self._answered_conversation("First question?")
+        self._answered_conversation("Second question?")
+        url = urlsplit(first._app_url())
+        self.start_tour(f"{url.path}#{url.fragment}", "ai_assistant_app_failed_load_tour", login=self.owner.login)
+
+    def test_a_new_chat_of_the_panel_started_while_a_question_is_sent_stays_and_its_question_starts_another(self):
+        partner = self.env["res.partner"].create({"name": "AI Assistant Tour Partner"})
+        conversation = self._answered_conversation("Where is this company?", res_model="res.partner", res_id=partner.id)
+        with trap_jobs() as trap:
+            self.start_tour(
+                f"/web#model=res.partner&id={partner.id}&view_type=form",
+                "ai_assistant_panel_new_chat_tour",
+                login=self.owner.login,
+            )
+        trap.assert_jobs_count(2)
+        Exchange = self.env["ai.assistant.exchange"]
+        self.assertEqual(
+            Exchange.search([("question", "=", "Who owns it?")]).conversation_id,
+            conversation,
+            "asked in the conversation the panel continued",
+        )
+        self.assertNotEqual(
+            Exchange.search([("question", "=", "And since when?")]).conversation_id,
+            conversation,
+            "the new chat's question starts a conversation of its own",
+        )
+
+    def test_a_panel_question_failing_after_new_chat_or_with_the_panel_closed_is_said_so_with_the_question(self):
+        partner = self.env["res.partner"].create({"name": "AI Assistant Tour Partner"})
+        self._answered_conversation("Where is this company?", res_model="res.partner", res_id=partner.id)
+
+        # As app_ask is: without it, the RPC reads the question as the ids of the records.
+        @api.model
+        def refuse_ask(model, question, **kwargs):
+            raise UserError(ASK_REFUSAL)
+
+        with (
+            patch.object(type(self.env["ai.conversation"]), "app_ask", refuse_ask),
+            muting_refusals(ASK_REFUSAL),
+        ):
+            self.start_tour(
+                f"/web#model=res.partner&id={partner.id}&view_type=form",
+                "ai_assistant_panel_failed_ask_tour",
+                login=self.owner.login,
+            )

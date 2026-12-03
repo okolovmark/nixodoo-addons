@@ -2,7 +2,9 @@ import base64
 import io
 import math
 import os
+import re
 import time
+import unittest
 from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import patch
@@ -24,6 +26,7 @@ from odoo.addons.ai_assistant.models.ai_assistant_engine import (
     MODE_PROMPTS,
     PREPARE_DENIED,
     PREPARE_FAILED,
+    PREPARE_FAILED_UNEXPECTED,
     PREPARE_TIMED_OUT,
 )
 from odoo.addons.ai_assistant.models.ai_assistant_exchange import APP_DRAFT_NOTIFICATION, FINISH_TRIES
@@ -108,6 +111,31 @@ def png_block(width, height=1):
     png = io.BytesIO()
     Image.new("L", (width, height)).save(png, "PNG")
     source = {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png.getvalue()).decode()}
+    return {"type": "image", "source": source}
+
+
+def pil_image_block(image_format, media_type, width=10):
+    """The image block of a `width` x 1 px image PIL saves in `image_format`, said to be of `media_type`."""
+    image = io.BytesIO()
+    Image.new("L", (width, 1)).save(image, image_format)
+    return {
+        "type": "image",
+        "source": {"type": "base64", "media_type": media_type, "data": base64.b64encode(image.getvalue()).decode()},
+    }
+
+
+def webp_block(width, height=1, chunk="VP8X", length=None):
+    """The image block of a WEBP header whose `chunk` gives an image of `width` x `height` px, no image data after
+    it, cut to its first `length` bytes; a VP8 chunk's sizes carry the 2 scale bits above them, set."""
+    if chunk == "VP8 ":
+        header = b"\x00\x00\x00\x9d\x01\x2a" + ((width | 0xC000) | (height | 0xC000) << 16).to_bytes(4, "little")
+    elif chunk == "VP8L":
+        header = b"\x2f" + ((width - 1) | (height - 1) << 14).to_bytes(4, "little")
+    else:
+        header = bytes(4) + (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
+    vp8 = chunk.encode() + len(header).to_bytes(4, "little") + header
+    webp = (b"RIFF" + (4 + len(vp8)).to_bytes(4, "little") + b"WEBP" + vp8)[:length]
+    source = {"type": "base64", "media_type": "image/webp", "data": base64.b64encode(webp).decode()}
     return {"type": "image", "source": source}
 
 
@@ -212,6 +240,11 @@ class ModeCase(AppCase):
             self.env["ai.assistant.exchange"].sudo().search_count([]),
             self.env["ir.attachment"].sudo().search_count([("res_model", "=", "ai.assistant.exchange")]),
         )
+
+    def _raises_keeping_writes(self, exception, regex):
+        """assertRaisesRegex without the savepoint of Odoo's assertRaises, which rolls back whatever the refused
+        call wrote."""
+        return unittest.TestCase.assertRaisesRegex(self, exception, regex)
 
 
 @tagged("post_install", "-at_install")
@@ -334,7 +367,7 @@ class TestAiAssistantModes(ModeCase):
         self.assertFalse(self.hr_officer.has_group(MODE.group))
         before = self._counts()
         Conversation = self.env["ai.conversation"].with_user(self.hr_officer)
-        with self.assertRaises(AccessError):
+        with self._raises_keeping_writes(AccessError, re.escape(f"{self.hr_officer.name} may not use {MODE.label}.")):
             self._mode_ask(user=self.hr_officer)
         self.assertEqual(self._counts(), before)
         for method, kwargs in (("app_mode", {"mode": MODE.key}), ("app_conversations", {"mode": MODE.key})):
@@ -382,6 +415,18 @@ class TestAiAssistantModes(ModeCase):
         )
         self.assertIn(f"&mode={MODE.key}&", in_mode._app_url())
         self.assertEqual(in_mode.with_user(self.employee).app_open_action()["params"]["mode"], MODE.key)
+
+    def test_the_app_opened_on_a_conversation_of_a_mode_is_named_by_the_mode_s_label(self):
+        plain, _exchange, _trap = self._app_ask()
+        in_mode, _exchange, _trap = self._mode_ask()
+        in_gone_mode, _exchange, _trap = self._mode_ask()
+        in_gone_mode.sudo().assistant_mode = "gone_mode"
+        names = [
+            conversation.with_user(self.employee).app_open_action()["name"]
+            for conversation in (in_mode, plain, in_gone_mode)
+        ]
+        app_label = self.env["ai.assistant.engine"]._assistant_modes()["app"].label
+        self.assertEqual(names, [MODE.label, app_label, app_label])
 
     def test_a_mode_s_intro_steps_examples_and_link_reach_the_app(self):
         engine_cls = type(self.env["ai.assistant.engine"])
@@ -530,6 +575,38 @@ class TestAiAssistantModes(ModeCase):
             self.assertIn(expected, claude.create.call_args.kwargs["messages"][-1]["content"])
             self.assertEqual([record.levelname for record in logs.records], [level])
 
+    def test_a_preparation_that_gives_no_text_fails_as_an_unexpected_error(self):
+        tools_cls = type(self.env["ai.assistant.tools"])
+        for prepared in (["0 lines"], [], {}, 0):
+            with self.subTest(prepared=prepared):
+                with (
+                    patch.object(tools_cls, "_ai_mode_prepare", lambda tools, exchange: prepared, create=True),
+                    self._claude(claude_turn([text("Sorry.")], "end_turn")) as claude,
+                    self.assertLogs(ENGINE_LOGGER, "INFO") as logs,
+                ):
+                    outcome = self.env["ai.assistant.engine"]._answer(
+                        self.employee, "Draft it.", mode=MODE.key, history_turns=[]
+                    )
+                self.assertEqual(outcome.answer, "Sorry.", "the question is still answered")
+                self.assertIn(
+                    PREPARE_FAILED % PREPARE_FAILED_UNEXPECTED,
+                    claude.create.call_args.kwargs["messages"][-1]["content"],
+                )
+                self.assertEqual([record.levelname for record in logs.records], ["ERROR"])
+                self.assertIn(f"_ai_mode_prepare returned a {type(prepared).__name__}, not a text", logs.output[0])
+        for prepared in (None, False):
+            with self.subTest(prepared=prepared):
+                with (
+                    patch.object(tools_cls, "_ai_mode_prepare", lambda tools, exchange: prepared, create=True),
+                    self._claude(claude_turn([text("Drafted.")], "end_turn")) as claude,
+                ):
+                    self.env["ai.assistant.engine"]._answer(self.employee, "Draft it.", mode=MODE.key, history_turns=[])
+                self.assertNotIn(
+                    "Preparing this question failed",
+                    claude.create.call_args.kwargs["messages"][-1]["content"],
+                    "nothing to add",
+                )
+
     def test_a_preparation_past_the_tool_timeout_is_told_as_a_slow_query(self):
         self.env["ir.config_parameter"].sudo().set_param(f"{ASSISTANT_PREFIX}.tool_seconds", "0.2")
 
@@ -572,6 +649,26 @@ class TestAiAssistantModes(ModeCase):
         with self._claude(claude_turn([text("Drafted.")], "end_turn")):
             outcome = engine._answer(self.employee, "Draft it.", mode=MODE.key, history_turns=[])
         self.assertEqual(outcome.answer, "Drafted.", "the AI Assistant's open breaker is not the mode's")
+
+    def test_a_mode_s_later_model_is_asked_while_the_ai_assistant_s_breaker_is_open(self):
+        engine_cls = type(self.env["ai.assistant.engine"])
+        modes = engine_cls._assistant_modes
+        with_fallback = replace(MODE, fallback=True)
+        self.startPatcher(
+            patch.object(engine_cls, "_assistant_modes", lambda engine: {**modes(engine), MODE.key: with_fallback})
+        )
+        icp = self.env["ir.config_parameter"].sudo()
+        icp.set_param(f"{ASSISTANT_PREFIX}.claude_circuit_open_until", str(time.time() + 300))
+        with self._claude(api_timeout(), claude_turn([text("Drafted.")], "end_turn")) as claude:
+            outcome = self.env["ai.assistant.engine"]._answer(
+                self.employee, "Draft it.", mode=MODE.key, history_turns=[]
+            )
+        self.assertEqual(
+            [call.kwargs["model"] for call in claude.create.call_args_list],
+            ["claude-opus-5-5", "claude-haiku-5-5"],
+            "before its second model the chain reads the mode's breaker, not the AI Assistant's",
+        )
+        self.assertEqual(outcome.answer, "Drafted.")
 
     def test_a_mode_s_breaker_opens_as_the_ai_assistant_s_settings_say_unless_it_has_its_own(self):
         icp = self.env["ir.config_parameter"].sudo()
@@ -666,6 +763,21 @@ class TestAiAssistantModes(ModeCase):
         with self._without_mode():
             self.assertIn("you no longer have access to this assistant mode.", group_lost._answer_html())
 
+    def test_a_stale_question_whose_mode_is_gone_or_lost_closes_as_refused_naming_the_mode(self):
+        _conversation, mode_gone, _trap = self._mode_ask()
+        _conversation, group_lost, _trap = self._mode_ask()
+        with self._without_mode():
+            mode_gone._close_stuck("its answer job failed: boom")
+        self._lose_mode_group()
+        group_lost._close_stuck("its answer job failed: boom")
+        self.assertEqual(
+            [(exchange.state, exchange.is_refused, exchange.refusal_reason) for exchange in (mode_gone, group_lost)],
+            [("unavailable", True, "mode_removed"), ("unavailable", True, "mode_access")],
+            "refused as the answer job would refuse them, not left as unanswered",
+        )
+        self.assertEqual(group_lost.error, "its answer job failed: boom")
+        self.assertIn("you no longer have access to Test drafting.", group_lost._app_message()["answer_html"])
+
     def test_a_refusal_keeps_the_reason_decided_with_it_on_every_try(self):
         _conversation, exchange, trap = self._mode_ask()
         exchange_cls = type(exchange)
@@ -748,6 +860,16 @@ class TestAiAssistantModes(ModeCase):
         conversation.with_user(self.employee).unlink()
         self.assertFalse(exchange.exists())
         self.assertFalse(question_file.exists(), "deleting the conversation deletes its questions' files")
+
+    def test_the_deletion_of_a_file_finds_the_questions_that_hold_it_by_an_index(self):
+        self.env.cr.execute(
+            "SELECT indexdef FROM pg_indexes WHERE tablename = 'ai_assistant_exchange' AND indexdef LIKE %s",
+            ("%(attachment_id)%",),
+        )
+        self.assertEqual(
+            [indexdef.split(" USING ")[1] for (indexdef,) in self.env.cr.fetchall()],
+            ["btree (attachment_id) WHERE (attachment_id IS NOT NULL)"],
+        )
 
     def test_a_file_s_name_is_cleaned_before_it_is_kept_and_quoted(self):
         conversation, exchange, trap = self._mode_ask(
@@ -936,7 +1058,7 @@ class TestAiAssistantModes(ModeCase):
         two_reads = claude_turn(
             [tool_use("draft_read_file", {}, "toolu_1"), tool_use("draft_read_file", {}, "toolu_2")], "tool_use"
         )
-        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+        image = png_block(1)
         for limit, payload, refusal in (
             (
                 "MAX_ANSWER_PDF_PAGES",
@@ -993,7 +1115,7 @@ class TestAiAssistantModes(ModeCase):
             [result] = claude.create.call_args_list[3].kwargs["messages"][-1]["content"]
             return result["content"], result["is_error"]
 
-        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+        image = png_block(1)
         # Each payload is over half its limit: read again on top of the first model's, it would cross it.
         for limit, value, payload in (
             ("MAX_ANSWER_BLOCK_CHARS", 80, pdf_blocks(b"%PDF-1.7 " + b"x" * 27)),
@@ -1102,11 +1224,95 @@ class TestAiAssistantModes(ModeCase):
         self.assertTrue(is_error)
         self.assertIn("an image wider or taller than 8000 px, which the API refuses", content)
 
-    def test_an_image_in_a_format_the_api_does_not_take_counts_as_unreadable(self):
-        tiff = io.BytesIO()
-        Image.new("L", (3001, 1)).save(tiff, "TIFF")
-        source = {"type": "base64", "media_type": "image/tiff", "data": base64.b64encode(tiff.getvalue()).decode()}
-        self.assertEqual(base64_block_counts([{"type": "image", "source": source}])[2:], (1, 0), "0 px, not 3001")
+    def test_an_image_in_a_form_the_api_does_not_take_is_an_error_result(self):
+        _conversation, exchange, _trap = self._mode_ask()
+        tools = self._mode_tools(exchange)
+        # TIFF: one of the formats Odoo lets PIL read, and none the API takes.
+        tiff = pil_image_block("TIFF", "image/tiff", 3001)
+        png = png_block(10)["source"]
+        vp8l = base64.b64decode(webp_block(10, 1, "VP8L")["source"]["data"])
+        webp_fault = "its data cannot be read as image/webp"
+        for label, source, fault in (
+            ("TIFF", tiff["source"], "it is no JPEG, PNG, GIF or WebP image"),
+            ("not base64", {**png, "data": "not base64"}, "its data is not base64"),
+            ("a PNG said to be a JPEG", {**png, "media_type": "image/jpeg"}, "its data is image/png, its media_type"),
+            (
+                "a WebP said to be a PNG",
+                {**webp_block(10)["source"], "media_type": "image/png"},
+                "its data is image/webp, its media_type image/png",
+            ),
+            ("a cut signature", {**png, "data": "iVBORw0K"}, "it is no JPEG, PNG, GIF or WebP image"),
+            *(
+                (
+                    f"a {media_type} signature alone",
+                    {**png, "media_type": media_type, "data": base64.b64encode(signature).decode()},
+                    f"its data cannot be read as {media_type}",
+                )
+                for signature, media_type in (
+                    (b"\xff\xd8\xff", "image/jpeg"),
+                    (b"\x89PNG\r\n\x1a\n", "image/png"),
+                    (b"GIF89a", "image/gif"),
+                )
+            ),
+            *(
+                (f"a cut {chunk.strip()} header", webp_block(3001, 1, chunk, length)["source"], webp_fault)
+                for chunk, length in (("VP8 ", 29), ("VP8L", 24), ("VP8X", 26))
+            ),
+            ("a VP8 header of no size", webp_block(0, 0, "VP8 ")["source"], webp_fault),
+            (
+                "a VP8L header without its signature",
+                {**webp_block(10)["source"], "data": base64.b64encode(vp8l[:20] + b"\x00" + vp8l[21:]).decode()},
+                webp_fault,
+            ),
+        ):
+            with self.subTest(label):
+                self.tool_payload = [{"type": "image", "source": source}]
+                content, is_error = tools._execute(MODE_TOOL["name"], {})
+                self.assertTrue(is_error, "its block never reaches the API")
+                self.assertIn(f"The tool returned an image in a form the API does not take: {fault}", content)
+        for block in (
+            png_block(10),
+            pil_image_block("JPEG", "image/jpeg"),
+            pil_image_block("GIF", "image/gif"),
+            webp_block(10),
+        ):
+            self.tool_payload = [block]
+            self.assertFalse(tools._execute(MODE_TOOL["name"], {})[1], block["source"]["media_type"])
+        self.assertEqual(base64_block_counts([tiff])[2:], (1, 0), "a TIFF measures 0 px, not 3001")
+
+    def test_a_webp_image_is_measured_by_its_header(self):
+        _conversation, exchange, _trap = self._mode_ask()
+        tools = self._mode_tools(exchange)
+        past_20_images = tools.with_context(ai_assistant_answer_images=20)
+        for chunk in ("VP8 ", "VP8L", "VP8X"):
+            with self.subTest(chunk=chunk):
+                self.tool_payload = [webp_block(10, 9000, chunk)]
+                self.assertEqual(
+                    tools._execute(MODE_TOOL["name"], {}),
+                    (
+                        "The tool failed: The tool returned an image wider or taller than 8000 px, which the API"
+                        " refuses. Read a smaller image.",
+                        True,
+                    ),
+                )
+                self.tool_payload = [webp_block(8000, 2, chunk)]
+                self.assertFalse(tools._execute(MODE_TOOL["name"], {})[1], "8000 px is within, scale bits aside")
+                self.tool_payload = [webp_block(3001, 1, chunk)]
+                content, is_error = past_20_images._execute(MODE_TOOL["name"], {})
+                self.assertTrue(is_error)
+                self.assertIn(
+                    "past 20 images in one request the API takes none wider or taller than 3000 px, and 1 of these",
+                    content,
+                )
+                self.tool_payload = [webp_block(3000, 3000, chunk)]
+                self.assertFalse(past_20_images._execute(MODE_TOOL["name"], {})[1], "3000 px is within")
+        for chunk, length in (("VP8 ", 29), ("VP8L", 24), ("VP8X", 26)):
+            with self.subTest(chunk=chunk, length=length):
+                self.assertEqual(
+                    base64_block_counts([webp_block(3001, 1, chunk, length)])[2:],
+                    (1, 0),
+                    "a cut header: 0 px, as unreadable",
+                )
 
     def test_a_mode_tool_s_schema_may_leave_out_required_and_properties_but_not_take_a_taken_name(self):
         _conversation, exchange, _trap = self._mode_ask()

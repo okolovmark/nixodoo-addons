@@ -94,9 +94,9 @@ partition "queue job" {
         of their own; its server tools run at Anthropic,
         bounded by the mode's max_uses.
         Documents and images returned in one answer:
-        24 MiB of base64, and 600 PDF pages and 600
-        images when every model of the chain runs a
-        1M-token context, else 100 of each.
+        24 MiB of base64; 200 PDF pages and 600 images
+        when every model of the chain runs a 1M-token
+        context, else 50 pages and 100 images.
       end note
     else (no)
     endif
@@ -151,6 +151,7 @@ legend right
   A job that fails or is cancelled closes its question at once.
   The cron (every 5 minutes) closes questions still pending
   pending_stale_seconds after their job started or was enqueued.
-  An app asker who lost the AI Assistant since gets the refusal.
+  When the asker of an app question lost the AI Assistant or the
+  question's mode since, or the mode is gone, they get the refusal.
 endlegend
 @enduml

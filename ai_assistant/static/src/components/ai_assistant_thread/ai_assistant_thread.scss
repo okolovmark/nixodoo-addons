@@ -2,3 +2,12 @@
 .o_ai_assistant_thread .o_ai_assistant_answer_body > :last-child {
     margin-bottom: 0;
 }
+
+// A question said not sent shows whole in its notice, line breaks kept: it may be the only copy left. A long one
+// scrolls within the notice, which stays on screen with its close button.
+.o_ai_assistant_not_sent .o_notification_content {
+    --lines-clamp: none;
+    white-space: pre-line;
+    max-height: 40vh;
+    overflow-y: auto;
+}

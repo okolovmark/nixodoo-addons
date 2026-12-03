@@ -751,8 +751,15 @@ UNDER_1M_MAX_ANSWER_IMAGES = 100
 MAX_IMAGE_SIDE = 8000
 MANY_IMAGES = 20
 MANY_IMAGES_MAX_SIDE = 3000
-# The image formats the API takes, by their PIL names.
-API_IMAGE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
+# The image formats the API takes that PIL reads in Odoo, by their PIL names: Odoo registers no WEBP plugin.
+PIL_IMAGE_FORMATS = ("JPEG", "PNG", "GIF")
+# The media types of the image formats the API takes but WebP, by the bytes an image of each starts with.
+API_IMAGE_SIGNATURES = {
+    b"\xff\xd8\xff": "image/jpeg",
+    b"\x89PNG\r\n\x1a\n": "image/png",
+    b"GIF87a": "image/gif",
+    b"GIF89a": "image/gif",
+}
 BASE64_BLOCK_TYPES = ("document", "image")
 MAX_REPORT_TITLE_CHARS = 120
 MAX_REPORT_PAGE_CHARS = 100000
@@ -1208,16 +1215,64 @@ def pdf_page_count(data):
 
 
 def image_longest_side(data):
-    """The longer side in pixels of the image in the base64 text `data`; 0 for an image PIL cannot read or in a
-    format the API does not take."""
+    """The longer side in pixels of the image in the base64 text `data`, a WebP's read from its header; 0 for an
+    image that cannot be read or in a format the API does not take."""
     try:
-        with Image.open(io.BytesIO(base64.b64decode(data)), formats=API_IMAGE_FORMATS) as image:
+        raw = base64.b64decode(data)
+        if image_media_type(raw) == "image/webp":
+            return max(webp_size(raw) or (0,))
+        with Image.open(io.BytesIO(raw), formats=PIL_IMAGE_FORMATS) as image:
             return max(image.size)
     except Image.DecompressionBombError:
         # PIL opens no image past 2 * MAX_IMAGE_PIXELS, which only one with a side past MAX_IMAGE_SIDE reaches.
         return math.inf
     except Exception:  # noqa: BLE001 -- PIL raises errors of many kinds on a damaged file
         return 0
+
+
+def webp_size(raw):
+    """(width, height) in pixels of the WebP image bytes `raw`, from the header of their VP8, VP8L or VP8X chunk
+    (developers.google.com/speed/webp/docs/riff_container); None when it is not there."""
+    chunk, header = raw[12:16], raw[20:30]
+    if chunk == b"VP8 " and header[3:6] == b"\x9d\x01\x2a" and len(header) == 10:
+        # The 2 bits above each 14-bit size scale the image on display, not its pixels.
+        return int.from_bytes(header[6:8], "little") & 0x3FFF, int.from_bytes(header[8:10], "little") & 0x3FFF
+    if chunk == b"VP8L" and header[:1] == b"\x2f" and len(header) >= 5:
+        sizes = int.from_bytes(header[1:5], "little")
+        return 1 + (sizes & 0x3FFF), 1 + ((sizes >> 14) & 0x3FFF)
+    if chunk == b"VP8X" and len(header) == 10:
+        return 1 + int.from_bytes(header[4:7], "little"), 1 + int.from_bytes(header[7:10], "little")
+    return None
+
+
+def image_media_type(raw):
+    """The media type of the image bytes `raw` among those the API takes, told by the bytes they start with; None
+    for bytes of another format."""
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return next(
+        (media_type for signature, media_type in API_IMAGE_SIGNATURES.items() if raw.startswith(signature)), None
+    )
+
+
+def image_form_fault(source, longest_side):
+    """Why the API would not take the base64 image `source`, an image block's, whose image_longest_side is
+    `longest_side`: its data does not decode, holds an image of a format the API does not take, or of another
+    format than its media_type says, or one whose size cannot be read: a JPEG, PNG or GIF that PIL cannot open, a
+    WebP whose header gives none; None when it would. A WebP is judged by its header alone: Odoo's PIL has no WebP
+    decoder."""
+    try:
+        raw = base64.b64decode(source.get("data") or "")
+    except (binascii.Error, ValueError):
+        return "its data is not base64"
+    media_type = image_media_type(raw)
+    if not media_type:
+        return "it is no JPEG, PNG, GIF or WebP image"
+    if media_type != source.get("media_type"):
+        return "its data is %s, its media_type %s" % (media_type, source.get("media_type"))
+    if not longest_side:
+        return "its data cannot be read as %s" % media_type
+    return None
 
 
 def with_patterns_after(patterns, runs_after):
@@ -5317,16 +5372,21 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _check_content_blocks(self, blocks):
         """Fail, naming why, on blocks the API would refuse or the context not hold, which would end the whole
-        answer: base64 data that is no text, a document that is no PDF, an image with a side past MAX_IMAGE_SIDE,
-        or documents and images past MAX_ANSWER_BLOCK_CHARS of base64, past the answer_block_limits of the models
-        the answer may go to (ai_assistant_answer_models), or past MANY_IMAGES with one whose side is past
-        MANY_IMAGES_MAX_SIDE, with those the answer's earlier tool calls returned (ai_assistant_answer_block_chars,
-        ai_assistant_answer_pdf_pages, ai_assistant_answer_images, ai_assistant_answer_large_images)."""
+        answer: base64 data that is no text, a document that is no PDF, an image in a form the API does not take
+        (image_form_fault) or with a side past MAX_IMAGE_SIDE, or documents and images past MAX_ANSWER_BLOCK_CHARS
+        of base64, past the answer_block_limits of the models the answer may go to (ai_assistant_answer_models), or
+        past MANY_IMAGES with one whose side is past MANY_IMAGES_MAX_SIDE, with those the answer's earlier tool
+        calls returned (ai_assistant_answer_block_chars, ai_assistant_answer_pdf_pages, ai_assistant_answer_images,
+        ai_assistant_answer_large_images)."""
         for block in base64_blocks(blocks):
             data = block["source"].get("data") or ""
             if not isinstance(data, str):
                 raise AiToolError("The tool returned %s data that is not base64 text." % block["type"])
-            if block["type"] == "image" and image_longest_side(data) > MAX_IMAGE_SIDE:
+            longest_side = block["type"] == "image" and image_longest_side(data)
+            form_fault = block["type"] == "image" and image_form_fault(block["source"], longest_side)
+            if form_fault:
+                raise AiToolError("The tool returned an image in a form the API does not take: %s." % form_fault)
+            if longest_side > MAX_IMAGE_SIDE:
                 raise AiToolError(
                     "The tool returned an image wider or taller than %s px, which the API refuses. Read a smaller"
                     " image." % MAX_IMAGE_SIDE

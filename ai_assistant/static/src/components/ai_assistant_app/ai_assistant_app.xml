@@ -107,11 +107,18 @@
                                  'd-none d-md-flex': draft and state.isDraftShown,
                                  'd-flex': !draft or !state.isDraftShown
                              }">
-                            <AiAssistantThread conversationId="state.conversationId" mode="mode" onAsked.bind="onAsked" onOpenReport.bind="openReport"/>
+                            <AiAssistantThread conversationId="state.conversationId"
+                                               visit="state.visit"
+                                               isOnVisit.bind="isOnVisit"
+                                               conversationName="currentConversation ? currentConversation.name : ''"
+                                               mode="mode"
+                                               onAsked.bind="onAsked"
+                                               onOpenReport.bind="openReport"
+                                               beforeSend.bind="saveDraft"/>
                         </div>
                         <div t-if="draft" class="o_ai_assistant_draft flex-column flex-grow-1 flex-basis-0 min-w-0 overflow-auto border-start"
                              t-att-class="state.isDraftShown ? 'd-flex' : 'd-none d-md-flex'">
-                            <AiAssistantDraft draft="draft" version="state.draftVersion" savers="draftSavers"/>
+                            <AiAssistantDraft conversationId="state.conversationId" draft="draft" version="state.draftVersion" savers="draftSavers"/>
                         </div>
                     </div>
                 </section>
