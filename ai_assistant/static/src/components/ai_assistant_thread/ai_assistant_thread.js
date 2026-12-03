@@ -108,6 +108,11 @@ export class AiAssistantThread extends Component {
         return this.props.mode?.key || false;
     }
 
+    /** The mode when a new chat introduces it; false for the app itself and for a mode without an intro. */
+    get introducedMode() {
+        return this.props.mode?.intro ? this.props.mode : false;
+    }
+
     get fileTypes() {
         return this.props.mode?.file_types || [];
     }
@@ -218,6 +223,12 @@ export class AiAssistantThread extends Component {
         } finally {
             this.state.isSending = false;
         }
+    }
+
+    /** Put an example question in the composer to edit or send; picking one sends nothing. */
+    useExample(example) {
+        this.state.draft = example;
+        this.composerRef.el.focus();
     }
 
     onKeydownComposer(ev) {

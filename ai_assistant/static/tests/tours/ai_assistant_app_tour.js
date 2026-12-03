@@ -231,6 +231,21 @@ tour.register("ai_assistant_inbox_tour", { test: true }, [
     },
 ]);
 
+function checkTheAppsOwnEmptyChat() {
+    const empty = document.querySelector(".o_ai_assistant_app .o_ai_assistant_empty");
+    for (const line of [
+        "Ask about your data or how Odoo works here.",
+        "The AI Assistant reads with your access rights and changes nothing.",
+    ]) {
+        if (!empty.textContent.includes(line)) {
+            throw new Error(`The app's empty chat lacks "${line}"`);
+        }
+    }
+    if (document.querySelector(".o_ai_assistant_app :is(.o_ai_assistant_intro, .o_ai_assistant_example)")) {
+        throw new Error("The app's empty chat shows a mode's intro or examples.");
+    }
+}
+
 tour.register("ai_assistant_app_gone_tour", { test: true }, [
     {
         content: "A link to a deleted conversation opens the app on its list, a new chat, and no error",
@@ -240,6 +255,7 @@ tour.register("ai_assistant_app_gone_tour", { test: true }, [
             if (document.querySelector(".o_dialog, .o_ai_assistant_conversation.active")) {
                 throw new Error("A dialog opened, or a conversation shows as open.");
             }
+            checkTheAppsOwnEmptyChat();
         },
     },
 ]);

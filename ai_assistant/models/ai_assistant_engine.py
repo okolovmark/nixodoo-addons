@@ -180,6 +180,16 @@ class AiAssistantEngine(models.AbstractModel):
         }
 
     @api.model
+    def _assistant_mode_link(self, assistant_mode):
+        """The {"label", "url"} of a page about `assistant_mode` that its intro links to, or False.
+
+        A module overrides it to link a mode to such a page. It is resolved
+        each time the app asks for the mode, as the current user, so the link
+        is never frozen into the AssistantMode.
+        """
+        return False
+
+    @api.model
     def _check_mode_access(self, assistant_mode, user):
         """Fail unless `user` may ask in `assistant_mode`: they have the AI Assistant and the mode's group."""
         if not user.has_group(ASSISTANT_GROUP):
