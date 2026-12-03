@@ -110,6 +110,8 @@
                                  'd-flex': !this.draft or !this.state.isDraftShown
                              }">
                             <AiAssistantThread conversationId="this.state.conversationId"
+                                               visit="this.state.visit"
+                                               conversationName="this.currentConversation?.name || ''"
                                                mode="this.mode"
                                                onAsked.bind="this.onAsked"
                                                onOpenReport.bind="this.openReport"

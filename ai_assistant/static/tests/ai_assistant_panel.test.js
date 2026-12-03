@@ -1,6 +1,6 @@
 import { defineMailModels, openFormView, start, startServer } from "@mail/../tests/mail_test_helpers";
 import { describe, expect, test } from "@odoo/hoot";
-import { press, queryOne, waitFor } from "@odoo/hoot-dom";
+import { press, queryOne, waitFor, waitUntil } from "@odoo/hoot-dom";
 import { animationFrame } from "@odoo/hoot-mock";
 import { contains, defineActions, onRpc, patchWithCleanup } from "@web/../tests/web_test_helpers";
 import { session } from "@web/session";
@@ -138,6 +138,45 @@ describe("on desktop", () => {
 
         await contains(`${PANEL} .o_ai_assistant_panel_new_chat`).click();
         expect(`${PANEL} .o_ai_assistant_empty`).toHaveCount(1);
+    });
+
+    test("a new chat started while a question is sent stays, and the question asked there starts its own conversation", async () => {
+        patchWithCleanup(session, { can_ask_ai: true });
+        servePanel({ conversation: makeConversation() });
+        const heldAsk = Promise.withResolvers();
+        onRpc("ai.conversation", "app_ask", async ({ args, kwargs }) => {
+            expect.step(["app_ask", args[0], kwargs.conversation_id]);
+            if (kwargs.conversation_id) {
+                await heldAsk.promise;
+            }
+            const conversation = kwargs.conversation_id
+                ? makeConversation()
+                : makeConversation({ id: 7, name: args[0] });
+            return {
+                conversation,
+                message: makeMessage({ id: 70, question: args[0], answer_html: "", state: "pending" }),
+            };
+        });
+        const partnerId = await openPartnerForm();
+        await contains(".o_ai_assistant_systray").click();
+        await waitFor(`${PANEL} .o_ai_assistant_answer_body:contains(In Brussels.)`);
+        expect.verifySteps([["app_panel", { res_model: "res.partner", res_id: partnerId }], ["app_messages", 5]]);
+
+        await contains(`${PANEL} .o_ai_assistant_question_input`).edit("Who owns it?");
+        await contains(`${PANEL} .o_ai_assistant_question_input`).press("Enter");
+        await expect.waitForSteps([["app_ask", "Who owns it?", 5]]);
+        await contains(`${PANEL} .o_ai_assistant_panel_new_chat`).click();
+        await waitFor(`${PANEL} .o_ai_assistant_empty`);
+
+        heldAsk.resolve();
+        await waitUntil(() => !queryOne(`${PANEL} .o_ai_assistant_question_input`).value);
+        await animationFrame();
+        expect(`${PANEL} .o_ai_assistant_empty`).toHaveCount(1);
+        expect(`${PANEL} .o_ai_assistant_question`).toHaveCount(0);
+
+        await contains(`${PANEL} .o_ai_assistant_question_input`).edit("And since when?");
+        await contains(`${PANEL} .o_ai_assistant_question_input`).press("Enter");
+        await expect.waitForSteps([["app_ask", "And since when?", false], ["app_messages", 7]]);
     });
 
     test("Escape, the backdrop, the close button and the systray close the panel", async () => {

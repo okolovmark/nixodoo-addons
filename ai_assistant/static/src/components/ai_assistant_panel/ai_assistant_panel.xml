@@ -25,6 +25,8 @@
                 </div>
             </div>
             <AiAssistantThread conversationId="this.state.conversationId"
+                               visit="this.state.visit"
+                               conversationName="this.state.conversationName"
                                screen="this.props.screen"
                                onAsked.bind="this.onAsked"
                                onOpenReport.bind="this.openReport"/>

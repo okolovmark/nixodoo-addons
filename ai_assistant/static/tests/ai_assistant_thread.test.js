@@ -91,7 +91,7 @@ function sendAnswer(conversationId, message) {
 
 function mountThread(props = {}) {
     return mountWithCleanup(AiAssistantThread, {
-        props: { conversationId: 5, onAsked: () => {}, onOpenReport: () => {}, ...props },
+        props: { conversationId: 5, visit: 1, onAsked: () => {}, onOpenReport: () => {}, ...props },
     });
 }
 

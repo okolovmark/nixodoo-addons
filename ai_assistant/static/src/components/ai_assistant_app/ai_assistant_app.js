@@ -62,6 +62,7 @@ export class AiAssistantApp extends Component {
         this.state = proxy({
             conversations: [],
             conversationId,
+            visit: 0,
             reports: [],
             reportId,
             reportName: "",
@@ -185,17 +186,26 @@ export class AiAssistantApp extends Component {
     }
 
     async newChat() {
-        if (!(await this.saveDraft())) {
-            return;
+        if (await this.saveDraft()) {
+            this.showChat(false);
         }
-        Object.assign(this.state, { conversationId: false, page: "chat", isListShown: false, isDraftShown: false });
     }
 
     async openConversation(conversationId) {
-        if (!(await this.saveDraft())) {
-            return;
+        if (await this.saveDraft()) {
+            this.showChat(conversationId);
         }
-        Object.assign(this.state, { conversationId, page: "chat", isListShown: false, isDraftShown: false });
+    }
+
+    /** Show the conversation `conversationId`, false for a new chat, as a new visit. */
+    showChat(conversationId) {
+        Object.assign(this.state, {
+            conversationId,
+            visit: this.state.visit + 1,
+            page: "chat",
+            isListShown: false,
+            isDraftShown: false,
+        });
     }
 
     async openReports() {
@@ -248,11 +258,11 @@ export class AiAssistantApp extends Component {
         }
     }
 
-    /** Open the `conversation` a question went to while the employee is still on the one it was asked from,
-     * `askedFromId`, false for a new chat. One who opened another meanwhile stays there: its draft may hold changes
-     * that only the app's save before it opens a conversation keeps. */
-    onAsked(conversation, askedFromId) {
-        if (this.state.conversationId === askedFromId) {
+    /** Open the `conversation` a question went to while the employee is still on the visit it was asked on,
+     * `askedVisit`: two new chats share no id. One who opened another conversation or a new chat meanwhile stays
+     * there: its draft may hold changes that only the app's save before it opens a conversation keeps. */
+    onAsked(conversation, askedVisit) {
+        if (this.state.visit === askedVisit) {
             this.state.conversationId = conversation.id;
         }
         this.loadConversations();
@@ -270,7 +280,7 @@ export class AiAssistantApp extends Component {
             confirm: async () => {
                 await this.orm.unlink("ai.conversation", [conversation.id]);
                 if (conversation.id === this.state.conversationId) {
-                    this.state.conversationId = false;
+                    Object.assign(this.state, { conversationId: false, visit: this.state.visit + 1 });
                 }
                 await this.loadConversations();
             },

@@ -696,6 +696,140 @@ describe("in a mode, on desktop", () => {
         expect.verifySteps([["web_save", [2], { name: "Draft Beta Edited" }], ["app_messages", 7]]);
     });
 
+    test("the first question of a new chat, sent before the employee opens another conversation and then a new chat, leaves that new chat empty, and the question asked there starts its own conversation", async () => {
+        const server = serveApp({
+            conversations: [
+                makeModeConversation({
+                    id: 9,
+                    name: "Draft the invoice",
+                    draft: { model: "test.draft", id: 2, name: "Draft Beta" },
+                }),
+            ],
+        });
+        const heldAsk = Promise.withResolvers();
+        const newIds = [7, 10];
+        onRpc("ai.conversation", "app_ask", async ({ args, kwargs }) => {
+            expect.step(["app_ask", args[0], kwargs.conversation_id]);
+            if (args[0] === "Price it.") {
+                await heldAsk.promise;
+            }
+            const conversation = makeModeConversation({ id: newIds.shift(), name: args[0], draft: false });
+            server.conversations.unshift(conversation);
+            return {
+                conversation,
+                message: makeMessage({
+                    id: conversation.id * 10,
+                    question: args[0],
+                    answer_html: false,
+                    state: "pending",
+                }),
+            };
+        });
+        await openApp({ mode: MODE });
+        expect.verifySteps([["app_conversations", false]]);
+
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps([["app_ask", "Price it.", false]]);
+        await openSidebarConversation(0);
+        await waitFor(`${DRAFT_FIELD}:value(Draft Beta)`);
+        await contains(".o_ai_assistant_new_chat").click();
+        await waitFor(".o_ai_assistant_title:contains(New chat)");
+        expect.verifySteps([["app_messages", 9]]);
+
+        heldAsk.resolve();
+        await expect.waitForSteps([["app_conversations", false]]);
+        await animationFrame();
+        expect(".o_ai_assistant_title").toHaveText("New chat");
+        expect(".o_ai_assistant_conversation.active").toHaveCount(0);
+        expect(".o_ai_assistant_question").toHaveCount(0);
+        expect(sidebarConversations()).toEqual(["Price it.", "Draft the invoice"]);
+
+        await contains(".o_ai_assistant_question_input").edit("Ship it.");
+        await contains(".o_ai_assistant_send").click();
+        await waitFor(".o_ai_assistant_conversation.active:contains(Ship it.)");
+        expect.verifySteps([["app_ask", "Ship it.", false], ["app_conversations", 10], ["app_messages", 10]]);
+        expect(queryAllTexts(".o_ai_assistant_question")).toEqual(["Question of 10"]);
+    });
+
+    test("a question or a retry failing once the employee has moved on is said not sent, naming the conversation it was for, and stays in the composer", async () => {
+        expect.errors(4);
+        serveApp({
+            conversations: [
+                makeModeConversation({ draft: false }),
+                makeModeConversation({ id: 9, name: "Draft the invoice", draft: false }),
+            ],
+        });
+        const unanswered = { id: 80, answer_html: "<p>No model answered.</p>", state: "unavailable", can_retry: true };
+        onRpc("ai.conversation", "app_messages", ({ args, parent }) =>
+            args[0][0] === 8 ? [makeMessage(unanswered)] : parent()
+        );
+        let held = null;
+        const refuse = async (method) => {
+            expect.step(method);
+            const call = held;
+            held = null;
+            await call?.promise;
+            throw makeServerError({ message: "The AI Assistant is away." });
+        };
+        onRpc("ai.conversation", "app_ask", () => refuse("app_ask"));
+        onRpc("ai.conversation", "app_retry", () => refuse("app_retry"));
+        const hold = () => {
+            held = Promise.withResolvers();
+            return held.resolve;
+        };
+        /** Wait for Odoo's dialog of the failure, check the app's notification is `text` (none without), close both. */
+        const checkFailure = async (text) => {
+            await expect.waitForErrors(["The AI Assistant is away."]);
+            await waitFor(".o_error_dialog:contains(The AI Assistant is away.)");
+            expect(queryAllTexts(".o_notification_content")).toEqual(text ? [text] : []);
+            await contains(".modal-footer .btn-primary").click();
+            for (const close of queryAll(".o_notification_close")) {
+                await click(close);
+            }
+            await animationFrame();
+        };
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(".o_ai_assistant_retry:enabled");
+        expect.verifySteps([["app_conversations", 8]]);
+
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["app_ask"]);
+        await checkFailure(false);
+
+        let release = hold();
+        await contains(".o_ai_assistant_retry").click();
+        await expect.waitForSteps(["app_retry"]);
+        await openSidebarConversation(1);
+        await waitFor(".o_ai_assistant_question:contains(Question of 9)");
+        expect.verifySteps([["app_messages", 9]]);
+        release();
+        await checkFailure('The question for "Draft the order" was not sent.');
+        expect(".o_ai_assistant_title").toHaveText("Draft the invoice");
+        expect(".o_ai_assistant_question_input").toHaveValue("Price it.");
+
+        release = hold();
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["app_ask"]);
+        await contains(".o_ai_assistant_new_chat").click();
+        await waitFor(".o_ai_assistant_title:contains(New chat)");
+        release();
+        await checkFailure('The question for "Draft the invoice" was not sent.');
+        expect(".o_ai_assistant_title").toHaveText("New chat");
+        expect(".o_ai_assistant_question_input").toHaveValue("Price it.");
+
+        release = hold();
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["app_ask"]);
+        await openSidebarConversation(0);
+        await waitFor(".o_ai_assistant_retry");
+        release();
+        await checkFailure("The question for a new chat was not sent.");
+        expect(".o_ai_assistant_title").toHaveText("Draft the order");
+        expect(".o_ai_assistant_question_input").toHaveValue("Price it.");
+    });
+
     test("while the next draft loads, the pane keeps the form on screen, and a form on screen already stays without loading again", async () => {
         serveApp({
             conversations: [
@@ -1670,7 +1804,7 @@ describe("in a mode, on desktop", () => {
         expect.verifySteps([]);
     });
 
-    test("a cancel button of the draft's form saves nothing and, as Discard, loads the draft waiting under the banner", async () => {
+    test("a cancel button of the draft's clean form, as Discard, loads the draft waiting under the banner", async () => {
         TestDraft._views = {
             form: /* xml */ `
                 <form>
