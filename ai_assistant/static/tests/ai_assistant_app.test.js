@@ -339,7 +339,7 @@ describe("on desktop", () => {
         expect(".o_ai_assistant_empty").toHaveCount(1);
     });
 
-    test("a conversation whose messages failed to load loads them again when opened again", async () => {
+    test("a conversation whose messages failed to load says so, and loads them again when opened again", async () => {
         expect.errors(1);
         serveApp();
         let isConnectionLost = false;
@@ -358,6 +358,9 @@ describe("on desktop", () => {
             `Connection to "/web/dataset/call_kw/ai.conversation/app_messages" couldn't be established or was interrupted`,
         ]);
         expect.verifySteps(["connection lost"]);
+        await waitFor(".o_ai_assistant_load_failed");
+        expect(".o_ai_assistant_load_failed").toHaveText("These messages could not be loaded.");
+        expect(".o_ai_assistant_question").toHaveCount(0);
         // Odoo is offline until its check of the connection, 2 seconds on, succeeds.
         await advanceTime(3000);
         await animationFrame();
@@ -365,6 +368,7 @@ describe("on desktop", () => {
         await openSidebarConversation(0);
         await waitFor(".o_ai_assistant_question:contains(Question of 5)");
         expect.verifySteps([["app_messages", 5]]);
+        expect(".o_ai_assistant_load_failed").toHaveCount(0);
     });
 
     test("a conversation opened while another still loads keeps its messages when the other answers last", async () => {
@@ -1005,6 +1009,74 @@ describe("in a mode, on desktop", () => {
         await waitFor(".o_ai_assistant_title:contains(New chat)");
         await expect.waitForSteps([["app_conversations", false]]);
         expect(".o_ai_assistant_question_input").toHaveValue("Price it.");
+    });
+
+    test("a question failing while another conversation is deleted on the way to a third is said not sent, kept on screen once the composer was edited", async () => {
+        expect.errors(2);
+        const server = serveApp({
+            conversations: [
+                makeModeConversation(),
+                makeModeConversation({ id: 9, name: "Draft the invoice", draft: false }),
+                makeModeConversation({ id: 10, name: "Draft the quote", draft: false }),
+            ],
+        });
+        onRpc("ai.conversation", "unlink", ({ args }) => {
+            expect.step(["unlink", args[0]]);
+            server.conversations = server.conversations.filter(({ id }) => !args[0].includes(id));
+            return true;
+        });
+        const holdSave = serveDraftSaves();
+        let heldAsk = null;
+        onRpc("ai.conversation", "app_ask", async () => {
+            expect.step("app_ask");
+            await heldAsk.promise;
+            throw makeServerError({ message: "The AI Assistant is away." });
+        });
+        const notices = () =>
+            queryAllTexts(".o_notification_content").filter((notice) => notice.startsWith("The question for"));
+        /** Wait for Odoo's dialog of the failure, check the app's warning reads `text`, close the dialog. */
+        const checkFailure = async (text) => {
+            await expect.waitForErrors(["The AI Assistant is away."]);
+            await waitFor(".o_error_dialog:contains(The AI Assistant is away.)");
+            expect(notices()).toEqual([text]);
+            await contains(".o_error_dialog .modal-footer .btn-primary").click();
+        };
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        // On the way to the second conversation, the draft saving, the third is deleted.
+        heldAsk = Promise.withResolvers();
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["app_ask"]);
+        await contains(DRAFT_FIELD).edit("Draft Edited", { confirm: "blur" });
+        const releaseSave = holdSave();
+        await openSidebarConversation(1);
+        await expect.waitForSteps([["web_save", { name: "Draft Edited" }]]);
+        await contains(".o_ai_assistant_conversation:eq(2) .o_ai_assistant_delete").click();
+        await contains(".modal-footer .btn-primary").click();
+        await expect.waitForSteps([["unlink", [10]], ["app_conversations", 8]]);
+        heldAsk.resolve();
+        await checkFailure('The question for "Draft the order" was not sent. Price it.');
+        for (const close of queryAll(".o_notification_close")) {
+            await click(close);
+        }
+        releaseSave();
+        await waitFor(".o_ai_assistant_question:contains(Question of 9)");
+        expect.verifySteps([["app_messages", 9]]);
+
+        // Edited in the composer while it is sent: its warning stays, the only copy of its text.
+        heldAsk = Promise.withResolvers();
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["app_ask"]);
+        await contains(".o_ai_assistant_new_chat").click();
+        await waitFor(".o_ai_assistant_title:contains(New chat)");
+        await contains(".o_ai_assistant_question_input").edit("Price it again.");
+        heldAsk.resolve();
+        await checkFailure('The question for "Draft the invoice" was not sent. Price it.');
+        await advanceTime(10000);
+        expect(notices()).toEqual(['The question for "Draft the invoice" was not sent. Price it.']);
     });
 
     test("while the next draft loads, the pane keeps the form on screen, and a form on screen already stays without loading again", async () => {
@@ -2490,6 +2562,65 @@ describe("on a phone", () => {
         expect(".o_ai_assistant_sidebar").toBeVisible();
         expect(".o_ai_assistant_main").not.toBeVisible();
         expect.verifySteps([["app_conversations", false], "app_reports", ["app_messages", 5]]);
+    });
+
+    test("a question failing once Back showed the list is said not sent", async () => {
+        expect.errors(1);
+        serveApp();
+        const heldAsk = Promise.withResolvers();
+        onRpc("ai.conversation", "app_ask", async () => {
+            expect.step("app_ask");
+            await heldAsk.promise;
+            throw makeServerError({ message: "The AI Assistant is away." });
+        });
+        await openApp({ conversation_id: 5 });
+        await waitFor(".o_ai_assistant_question:contains(Question of 5)");
+        expect.verifySteps([["app_conversations", 5], "app_reports", ["app_messages", 5]]);
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["app_ask"]);
+        await contains(".o_ai_assistant_back").click();
+        expect(".o_ai_assistant_sidebar").toBeVisible();
+        heldAsk.resolve();
+        await expect.waitForErrors(["The AI Assistant is away."]);
+        await waitFor(".o_error_dialog:contains(The AI Assistant is away.)");
+        expect(queryAllTexts(".o_notification_content").filter((notice) => notice.startsWith("The question for"))).toEqual(
+            [`The question for "${CONVERSATIONS[0].name}" was not sent. Price it.`]
+        );
+    });
+
+    test("in a mode, a question failing while Back saves the draft is said not sent", async () => {
+        expect.errors(1);
+        serveApp({ conversations: [makeModeConversation()] });
+        const holdSave = serveDraftSaves();
+        const heldAsk = Promise.withResolvers();
+        onRpc("ai.conversation", "app_ask", async () => {
+            expect.step("app_ask");
+            await heldAsk.promise;
+            throw makeServerError({ message: "The AI Assistant is away." });
+        });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(".o_ai_assistant_question:contains(Question of 8)");
+        await waitFor(DRAFT_FIELD);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["app_ask"]);
+        await contains(".o_ai_assistant_show_draft").click();
+        await contains(DRAFT_FIELD).edit("Draft Edited", { confirm: "blur" });
+        await contains(".o_ai_assistant_draft_toggle .btn:first").click();
+        const releaseSave = holdSave();
+        await contains(".o_ai_assistant_back").click();
+        await expect.waitForSteps([["web_save", { name: "Draft Edited" }]]);
+        heldAsk.resolve();
+        await expect.waitForErrors(["The AI Assistant is away."]);
+        await waitFor(".o_error_dialog:contains(The AI Assistant is away.)");
+        expect(queryAllTexts(".o_notification_content").filter((notice) => notice.startsWith("The question for"))).toEqual(
+            ['The question for "Draft the order" was not sent. Price it.']
+        );
+        await contains(".o_error_dialog .modal-footer .btn-primary").click();
+        releaseSave();
+        await waitFor(".o_ai_assistant_sidebar", { visible: true });
     });
 
     test("in a mode, the thread and its draft take the screen in turn, and both fit it", async () => {

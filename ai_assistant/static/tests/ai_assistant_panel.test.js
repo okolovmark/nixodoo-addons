@@ -244,15 +244,23 @@ describe("on desktop", () => {
         await checkFailure('The question for "Where is this company?" was not sent. Who owns it?');
         expect(`${PANEL} .o_ai_assistant_question_input`).toHaveValue("Who owns it?");
 
-        // Closed while it is sent: the composer went with the panel.
+        // Closed with that question in the composer: the composer goes with the panel.
+        await contains(`${PANEL} .btn-close`).click();
+        await animationFrame();
+        expect(PANEL).toHaveCount(0);
+        await checkNotice('The question for "Where is this company?" was not sent. Who owns it?', { isSticky: true });
+
+        // Closed while it is sent.
+        await openPanel();
         release = hold();
+        await contains(`${PANEL} .o_ai_assistant_question_input`).edit("Who owns it?");
         await contains(`${PANEL} .o_ai_assistant_question_input`).press("Enter");
         await expect.waitForSteps([["app_ask", "Who owns it?"]]);
         await contains(`${PANEL} .btn-close`).click();
         await animationFrame();
         expect(PANEL).toHaveCount(0);
         release();
-        await checkFailure("The question for a new chat was not sent. Who owns it?", { isSticky: true });
+        await checkFailure('The question for "Where is this company?" was not sent. Who owns it?', { isSticky: true });
 
         // Failed where it was asked, then closed with the question still in the composer.
         await openPanel();
@@ -263,6 +271,22 @@ describe("on desktop", () => {
         await contains(`${PANEL} .btn-close`).click();
         await animationFrame();
         await checkNotice('The question for "Where is this company?" was not sent. Who owns it?', { isSticky: true });
+    });
+
+    test("a conversation whose messages fail to load leaves the panel open, saying so", async () => {
+        expect.errors(1);
+        patchWithCleanup(session, { can_ask_ai: true });
+        servePanel({ conversation: makeConversation() });
+        onRpc("/web/dataset/call_kw/ai.conversation/app_messages", () => new Response("", { status: 502 }));
+        const partnerId = await openPartnerForm();
+        await contains(".o_ai_assistant_systray").click();
+        await expect.waitForErrors([
+            `Connection to "/web/dataset/call_kw/ai.conversation/app_messages" couldn't be established or was interrupted`,
+        ]);
+        await waitFor(`${PANEL} .o_ai_assistant_load_failed`);
+        expect(`${PANEL} .o_ai_assistant_load_failed`).toHaveText("These messages could not be loaded.");
+        expect(`${PANEL} .o_ai_assistant_question_input`).toHaveCount(1);
+        expect.verifySteps([["app_panel", { res_model: "res.partner", res_id: partnerId }]]);
     });
 
     test("Escape, the backdrop, the close button and the systray close the panel", async () => {

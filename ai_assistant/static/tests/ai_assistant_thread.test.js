@@ -2,10 +2,12 @@ import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { describe, expect, setInputFiles, test } from "@odoo/hoot";
 import { click, queryAllTexts, waitFor } from "@odoo/hoot-dom";
 import { animationFrame } from "@odoo/hoot-mock";
+import { Component, proxy, xml } from "@odoo/owl";
 import { BusPlugin } from "@bus/services/bus_plugin";
 import {
     contains,
     getService,
+    makeServerError,
     MockServer,
     mockService,
     mountWithCleanup,
@@ -13,6 +15,7 @@ import {
     patchWithCleanup,
     serverState,
 } from "@web/../tests/web_test_helpers";
+import { useService } from "@web/core/utils/hooks";
 
 import {
     APP_ANSWER_NOTIFICATION,
@@ -97,6 +100,143 @@ function mountThread(props = {}) {
 
 describe("on desktop", () => {
     describe.current.tags("desktop");
+
+    test("a question failing where it was asked, its text edited in the composer meanwhile, is said not sent and kept on screen", async () => {
+        expect.errors(1);
+        serveMessages([]);
+        const heldAsk = Promise.withResolvers();
+        onRpc("ai.conversation", "app_ask", async () => {
+            await heldAsk.promise;
+            throw makeServerError({ message: "The AI Assistant is away." });
+        });
+        mockService("notification", {
+            add: (question, { title, sticky }) => expect.step(["notice", title.toString(), question, sticky]),
+        });
+        await mountThread({ conversationName: "Draft the order" });
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await contains(".o_ai_assistant_question_input").edit("Price it again.");
+        heldAsk.resolve();
+        await expect.waitForErrors(["The AI Assistant is away."]);
+        expect.verifySteps([["notice", 'The question for "Draft the order" was not sent', "Price it.", true]]);
+    });
+
+    test("a question that failed, sent again but stopped or broken by its draft's save, is still said not sent as its thread goes", async () => {
+        expect.errors(2);
+        serveMessages([]);
+        onRpc("ai.conversation", "app_ask", () => {
+            throw makeServerError({ message: "The AI Assistant is away." });
+        });
+        mockService("notification", {
+            add: (question, { title, sticky }) => expect.step(["notice", title.toString(), question, sticky]),
+        });
+        let isSaved = true;
+        class Host extends Component {
+            static template = xml`
+                <AiAssistantThread t-if="this.state.isShown" conversationId="5" visit="1"
+                                   conversationName="'Draft the order'" onAsked="() => {}" onOpenReport="() => {}"
+                                   beforeSend="this.beforeSend"/>`;
+            static components = { AiAssistantThread };
+            state = proxy({ isShown: true });
+            beforeSend = () => {
+                if (isSaved === null) {
+                    throw new Error("The save broke.");
+                }
+                return isSaved;
+            };
+        }
+        const host = await mountWithCleanup(Host);
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForErrors(["The AI Assistant is away."]);
+
+        isSaved = false;
+        await contains(".o_ai_assistant_send").click();
+        await animationFrame();
+        expect(".o_ai_assistant_question_input").toHaveValue("Price it.");
+        isSaved = null;
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForErrors(["The save broke."]);
+        expect(".o_ai_assistant_question_input").toHaveValue("Price it.");
+        expect.verifySteps([]);
+        host.state.isShown = false;
+        await animationFrame();
+        expect.verifySteps([["notice", 'The question for "Draft the order" was not sent', "Price it.", true]]);
+    });
+
+    test("a question stopped by its draft's save after its thread went is said not sent", async () => {
+        serveMessages([]);
+        mockService("notification", {
+            add: (question, { title, sticky }) => expect.step(["notice", title.toString(), question, sticky]),
+        });
+        const heldSave = Promise.withResolvers();
+        class Host extends Component {
+            static template = xml`
+                <AiAssistantThread t-if="this.state.isShown" conversationId="5" visit="1"
+                                   conversationName="'Draft the order'" onAsked="() => {}" onOpenReport="() => {}"
+                                   beforeSend="this.beforeSend"/>`;
+            static components = { AiAssistantThread };
+            state = proxy({ isShown: true });
+            beforeSend = () => heldSave.promise;
+        }
+        const host = await mountWithCleanup(Host);
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        host.state.isShown = false;
+        await animationFrame();
+        expect(".o_ai_assistant_thread").toHaveCount(0);
+        expect.verifySteps([]);
+        heldSave.resolve(false);
+        await animationFrame();
+        expect.verifySteps([["notice", 'The question for "Draft the order" was not sent', "Price it.", true]]);
+    });
+
+    test("a question sent again from the composer, its thread going while the draft saves, is said not sent once", async () => {
+        expect.errors(1);
+        serveMessages([]);
+        onRpc("ai.conversation", "app_ask", () => {
+            throw makeServerError({ message: "The AI Assistant is away." });
+        });
+        mockService("notification", {
+            add: (question, { title, sticky }) => expect.step(["notice", title.toString(), question, sticky]),
+        });
+        // As in production: the mail test helpers leave a call of a destroyed component pending.
+        patchWithCleanup(useService, {
+            handleCallWhenDestroyed: () => Promise.reject(new Error("Component is destroyed")),
+        });
+        let heldSave = null;
+        class Host extends Component {
+            static template = xml`
+                <AiAssistantThread t-if="this.state.isShown" conversationId="5" visit="1"
+                                   conversationName="'Draft the order'" onAsked="() => {}" onOpenReport="() => {}"
+                                   beforeSend="this.beforeSend"/>`;
+            static components = { AiAssistantThread };
+            state = proxy({ isShown: true });
+            beforeSend = () => {
+                if (!heldSave) {
+                    return true;
+                }
+                expect.step("before send");
+                return heldSave.promise;
+            };
+        }
+        const host = await mountWithCleanup(Host);
+        await contains(".o_ai_assistant_question_input").edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForErrors(["The AI Assistant is away."]);
+        expect.verifySteps([]);
+
+        heldSave = Promise.withResolvers();
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["before send"]);
+        host.state.isShown = false;
+        await animationFrame();
+        expect(".o_ai_assistant_thread").toHaveCount(0);
+        heldSave.resolve(true);
+        await animationFrame();
+        // Odoo refuses the call of a thread that went: no error beside the notice.
+        expect.verifySteps([["notice", 'The question for "Draft the order" was not sent', "Price it.", true]]);
+    });
 
     test("a conversation shows its questions, their lines and their answers, oldest first", async () => {
         serveMessages([
