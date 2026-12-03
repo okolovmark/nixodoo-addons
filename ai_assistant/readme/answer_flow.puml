@@ -151,6 +151,7 @@ legend right
   A job that fails or is cancelled closes its question at once.
   The cron (every 5 minutes) closes questions still pending
   pending_stale_seconds after their job started or was enqueued.
-  An app asker who lost the AI Assistant since gets the refusal.
+  When the asker of an app question lost the AI Assistant or the
+  question's mode since, or the mode is gone, they get the refusal.
 endlegend
 @enduml

@@ -52,6 +52,7 @@ export class AiAssistantApp extends Component {
     setup() {
         this.orm = useService("orm");
         this.dialog = useService("dialog");
+        this.ui = useService("ui");
         this.reportActions = useAiReportActions();
         const params = this.props.action.params || {};
         const reportId = this.props.reportId || params.report_id || false;
@@ -62,6 +63,7 @@ export class AiAssistantApp extends Component {
         this.state = proxy({
             conversations: [],
             conversationId,
+            visit: 0,
             reports: [],
             reportId,
             reportName: "",
@@ -71,7 +73,12 @@ export class AiAssistantApp extends Component {
             draftVersion: 0,
             ...pick(this.props.state || {}, ...LOCAL_STATE_KEYS),
         });
-        useSetupAction({ getLocalState: () => pick(this.state, ...LOCAL_STATE_KEYS) });
+        // How many ways off the chat on screen are under way, its draft being saved or its conversation deleted.
+        this.leaveCount = 0;
+        useSetupAction({
+            beforeLeave: (options) => this.saveDraft(options),
+            getLocalState: () => pick(this.state, ...LOCAL_STATE_KEYS),
+        });
         onWillStart(async () => {
             const [mode] = await Promise.all([
                 this.orm.call("ai.conversation", "app_mode", [], { mode: this.modeKey }),
@@ -151,10 +158,16 @@ export class AiAssistantApp extends Component {
         }
     }
 
-    /** Save the open draft's changes; false when they could not be saved: the caller stays on the draft. */
-    async saveDraft() {
-        const results = await Promise.all(this.draftSavers.callbacks.map((save) => save()));
-        return !results.includes(false);
+    /** Save the open draft's changes before the app leaves it or a question is sent; false when they could not be
+     * saved: the caller stays on the draft, which is shown, on a phone in place of the thread or the list, with the
+     * field to correct. A leave's `options` reach the draft as the action service passes them. */
+    async saveDraft(options) {
+        const results = await Promise.all(this.draftSavers.callbacks.map((save) => save(options)));
+        const isSaved = !results.includes(false);
+        if (!isSaved) {
+            Object.assign(this.state, { isListShown: false, isDraftShown: true });
+        }
+        return isSaved;
     }
 
     get title() {
@@ -175,18 +188,43 @@ export class AiAssistantApp extends Component {
         return formatDateTime(deserializeDateTime(value));
     }
 
-    async newChat() {
-        if (!(await this.saveDraft())) {
-            return;
-        }
-        Object.assign(this.state, { conversationId: false, page: "chat", isListShown: false, isDraftShown: false });
+    newChat() {
+        return this.openConversation(false);
     }
 
-    async openConversation(conversationId) {
-        if (!(await this.saveDraft())) {
-            return;
+    openConversation(conversationId) {
+        return this.leaveChat(() => this.showChat(conversationId));
+    }
+
+    /** Save the draft, then `leave` the chat on screen for another one, or for the list on a phone. The employee is on
+     * their way meanwhile: a question failing then is said so, as its text stays in the composer the next chat
+     * shares. */
+    async leaveChat(leave) {
+        this.leaveCount++;
+        try {
+            if (await this.saveDraft()) {
+                leave();
+            }
+        } finally {
+            this.leaveCount--;
         }
-        Object.assign(this.state, { conversationId, page: "chat", isListShown: false, isDraftShown: false });
+    }
+
+    /** Whether the employee is still on the visit `visit` of the chat and not on their way elsewhere: on a phone the
+     * list of conversations, which replaces the chat, counts as elsewhere. */
+    isOnVisit(visit) {
+        return this.state.visit === visit && !this.leaveCount && !(this.ui.isSmall && this.state.isListShown);
+    }
+
+    /** Show the conversation `conversationId`, false for a new chat, as a new visit. */
+    showChat(conversationId) {
+        Object.assign(this.state, {
+            conversationId,
+            visit: this.state.visit + 1,
+            page: "chat",
+            isListShown: false,
+            isDraftShown: false,
+        });
     }
 
     async openReports() {
@@ -234,13 +272,18 @@ export class AiAssistantApp extends Component {
     async goBack() {
         if (this.state.page === "report") {
             await this.openReports();
-        } else if (await this.saveDraft()) {
-            this.state.isListShown = true;
+        } else {
+            await this.leaveChat(() => (this.state.isListShown = true));
         }
     }
 
-    onAsked(conversation) {
-        this.state.conversationId = conversation.id;
+    /** Open the `conversation` a question went to while the employee is still on the visit it was asked on,
+     * `askedVisit`: two new chats share no id. One who opened another conversation or a new chat meanwhile stays
+     * there: its draft may hold changes that only the app's save before it opens a conversation keeps. */
+    onAsked(conversation, askedVisit) {
+        if (this.state.visit === askedVisit) {
+            this.state.conversationId = conversation.id;
+        }
         this.loadConversations();
     }
 
@@ -254,9 +297,19 @@ export class AiAssistantApp extends Component {
             body: _t("Delete this conversation? Its questions and answers are deleted for good."),
             confirmLabel: _t("Delete"),
             confirm: async () => {
-                await this.orm.unlink("ai.conversation", [conversation.id]);
-                if (conversation.id === this.state.conversationId) {
-                    this.state.conversationId = false;
+                const isOpen = conversation.id === this.state.conversationId;
+                if (isOpen) {
+                    this.leaveCount++;
+                }
+                try {
+                    await this.orm.unlink("ai.conversation", [conversation.id]);
+                    if (isOpen) {
+                        Object.assign(this.state, { conversationId: false, visit: this.state.visit + 1 });
+                    }
+                } finally {
+                    if (isOpen) {
+                        this.leaveCount--;
+                    }
                 }
                 await this.loadConversations();
             },

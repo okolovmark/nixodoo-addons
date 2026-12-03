@@ -1,8 +1,8 @@
 import { defineMailModels, openFormView, start, startServer } from "@mail/../tests/mail_test_helpers";
 import { describe, expect, test } from "@odoo/hoot";
-import { press, queryOne, waitFor } from "@odoo/hoot-dom";
-import { animationFrame } from "@odoo/hoot-mock";
-import { contains, defineActions, onRpc, patchWithCleanup } from "@web/../tests/web_test_helpers";
+import { click, press, queryAll, queryAllTexts, queryOne, waitFor, waitUntil } from "@odoo/hoot-dom";
+import { advanceTime, animationFrame } from "@odoo/hoot-mock";
+import { contains, defineActions, makeServerError, onRpc, patchWithCleanup } from "@web/../tests/web_test_helpers";
 import { session } from "@web/session";
 
 import { APP_ACTION } from "@ai_assistant/components/ai_assistant_panel/ai_assistant_panel";
@@ -138,6 +138,155 @@ describe("on desktop", () => {
 
         await contains(`${PANEL} .o_ai_assistant_panel_new_chat`).click();
         expect(`${PANEL} .o_ai_assistant_empty`).toHaveCount(1);
+    });
+
+    test("a new chat started while a question is sent stays, and the question asked there starts its own conversation", async () => {
+        patchWithCleanup(session, { can_ask_ai: true });
+        servePanel({ conversation: makeConversation() });
+        const heldAsk = Promise.withResolvers();
+        onRpc("ai.conversation", "app_ask", async ({ args, kwargs }) => {
+            expect.step(["app_ask", args[0], kwargs.conversation_id]);
+            if (kwargs.conversation_id) {
+                await heldAsk.promise;
+            }
+            const conversation = kwargs.conversation_id
+                ? makeConversation()
+                : makeConversation({ id: 7, name: args[0] });
+            return {
+                conversation,
+                message: makeMessage({ id: 70, question: args[0], answer_html: "", state: "pending" }),
+            };
+        });
+        const partnerId = await openPartnerForm();
+        await contains(".o_ai_assistant_systray").click();
+        await waitFor(`${PANEL} .o_ai_assistant_answer_body:contains(In Brussels.)`);
+        expect.verifySteps([["app_panel", { res_model: "res.partner", res_id: partnerId }], ["app_messages", 5]]);
+
+        await contains(`${PANEL} .o_ai_assistant_question_input`).edit("Who owns it?");
+        await contains(`${PANEL} .o_ai_assistant_question_input`).press("Enter");
+        await expect.waitForSteps([["app_ask", "Who owns it?", 5]]);
+        await contains(`${PANEL} .o_ai_assistant_panel_new_chat`).click();
+        await waitFor(`${PANEL} .o_ai_assistant_empty`);
+
+        heldAsk.resolve();
+        await waitUntil(() => !queryOne(`${PANEL} .o_ai_assistant_question_input`).value);
+        await animationFrame();
+        expect(`${PANEL} .o_ai_assistant_empty`).toHaveCount(1);
+        expect(`${PANEL} .o_ai_assistant_question`).toHaveCount(0);
+
+        await contains(`${PANEL} .o_ai_assistant_question_input`).edit("And since when?");
+        await contains(`${PANEL} .o_ai_assistant_question_input`).press("Enter");
+        await expect.waitForSteps([["app_ask", "And since when?", false], ["app_messages", 7]]);
+    });
+
+    test("a question failing after New chat or with the panel closed is said not sent with its text, naming the conversation it was for", async () => {
+        expect.errors(3);
+        patchWithCleanup(session, { can_ask_ai: true });
+        servePanel({ conversation: makeConversation() });
+        let held = null;
+        onRpc("ai.conversation", "app_ask", async ({ args }) => {
+            expect.step(["app_ask", args[0]]);
+            const call = held;
+            held = null;
+            await call?.promise;
+            throw makeServerError({ message: "The AI Assistant is away." });
+        });
+        const hold = () => {
+            held = Promise.withResolvers();
+            return held.resolve;
+        };
+        /** Check the panel's warning reads `text`, its title and the question it was for (none without), still there
+         * past a notification's own time when `isSticky`; close it. */
+        const checkNotice = async (text, { isSticky = false } = {}) => {
+            const notices = () =>
+                queryAllTexts(".o_notification_content").filter((notice) => notice.startsWith("The question for"));
+            expect(notices()).toEqual(text ? [text] : []);
+            if (text) {
+                const content = getComputedStyle(queryOne(".o_ai_assistant_not_sent .o_notification_content"));
+                expect([content.whiteSpace, content.webkitLineClamp, content.overflowY]).toEqual([
+                    "pre-line",
+                    "none",
+                    "auto",
+                ]);
+                expect(content.maxHeight).not.toBe("none");
+            }
+            if (isSticky) {
+                await advanceTime(10000);
+                expect(notices()).toEqual([text]);
+            }
+            for (const close of queryAll(".o_notification_close")) {
+                await click(close);
+            }
+            await animationFrame();
+        };
+        /** Wait for Odoo's dialog of the failure, close it, and check the panel's warning reads `text`. */
+        const checkFailure = async (text, options) => {
+            await expect.waitForErrors(["The AI Assistant is away."]);
+            await waitFor(".o_error_dialog:contains(The AI Assistant is away.)");
+            await contains(".modal-footer .btn-primary").click();
+            await checkNotice(text, options);
+        };
+        const openPanel = async () => {
+            await contains(".o_ai_assistant_systray").click();
+            await waitFor(`${PANEL} .o_ai_assistant_answer_body:contains(In Brussels.)`);
+            expect.verifySteps([["app_panel", { res_model: "res.partner", res_id: partnerId }], ["app_messages", 5]]);
+        };
+        const partnerId = await openPartnerForm();
+        await openPanel();
+
+        let release = hold();
+        await contains(`${PANEL} .o_ai_assistant_question_input`).edit("Who owns it?");
+        await contains(`${PANEL} .o_ai_assistant_question_input`).press("Enter");
+        await expect.waitForSteps([["app_ask", "Who owns it?"]]);
+        await contains(`${PANEL} .o_ai_assistant_panel_new_chat`).click();
+        await waitFor(`${PANEL} .o_ai_assistant_empty`);
+        release();
+        await checkFailure('The question for "Where is this company?" was not sent. Who owns it?');
+        expect(`${PANEL} .o_ai_assistant_question_input`).toHaveValue("Who owns it?");
+
+        // Closed with that question in the composer: the composer goes with the panel.
+        await contains(`${PANEL} .btn-close`).click();
+        await animationFrame();
+        expect(PANEL).toHaveCount(0);
+        await checkNotice('The question for "Where is this company?" was not sent. Who owns it?', { isSticky: true });
+
+        // Closed while it is sent.
+        await openPanel();
+        release = hold();
+        await contains(`${PANEL} .o_ai_assistant_question_input`).edit("Who owns it?");
+        await contains(`${PANEL} .o_ai_assistant_question_input`).press("Enter");
+        await expect.waitForSteps([["app_ask", "Who owns it?"]]);
+        await contains(`${PANEL} .btn-close`).click();
+        await animationFrame();
+        expect(PANEL).toHaveCount(0);
+        release();
+        await checkFailure('The question for "Where is this company?" was not sent. Who owns it?', { isSticky: true });
+
+        // Failed where it was asked, then closed with the question still in the composer.
+        await openPanel();
+        await contains(`${PANEL} .o_ai_assistant_question_input`).edit("Who owns it?");
+        await contains(`${PANEL} .o_ai_assistant_question_input`).press("Enter");
+        await expect.waitForSteps([["app_ask", "Who owns it?"]]);
+        await checkFailure(false);
+        await contains(`${PANEL} .btn-close`).click();
+        await animationFrame();
+        await checkNotice('The question for "Where is this company?" was not sent. Who owns it?', { isSticky: true });
+    });
+
+    test("a conversation whose messages fail to load leaves the panel open, saying so", async () => {
+        expect.errors(1);
+        patchWithCleanup(session, { can_ask_ai: true });
+        servePanel({ conversation: makeConversation() });
+        onRpc("/web/dataset/call_kw/ai.conversation/app_messages", () => new Response("", { status: 502 }));
+        const partnerId = await openPartnerForm();
+        await contains(".o_ai_assistant_systray").click();
+        await expect.waitForErrors([
+            `Connection to "/web/dataset/call_kw/ai.conversation/app_messages" couldn't be established or was interrupted`,
+        ]);
+        await waitFor(`${PANEL} .o_ai_assistant_load_failed`);
+        expect(`${PANEL} .o_ai_assistant_load_failed`).toHaveText("These messages could not be loaded.");
+        expect(`${PANEL} .o_ai_assistant_question_input`).toHaveCount(1);
+        expect.verifySteps([["app_panel", { res_model: "res.partner", res_id: partnerId }]]);
     });
 
     test("Escape, the backdrop, the close button and the systray close the panel", async () => {

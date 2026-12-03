@@ -151,8 +151,13 @@ tours.add("ai_assistant_mode_draft_tour", {
             run: () => setDraft(OTHER_DRAFT),
         },
         {
-            content: "The form keeps its changes, its name marked invalid",
-            trigger: `${APP} .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] .o_input`,
+            content: "The form keeps its changes, under the banner of the draft the tool set",
+            trigger: `${APP} .o_ai_assistant_draft_waiting:contains("The assistant may have changed this draft.")`,
+            run() {
+                if (document.querySelector(DRAFT_NAME).value !== "") {
+                    throw new Error("The draft the tool set replaced the changes of the form.");
+                }
+            },
         },
         {
             content: "Start a new chat, which cannot save the draft",
@@ -193,8 +198,8 @@ tours.add("ai_assistant_mode_draft_tour", {
             run: () => setDraft(EDITED_DRAFT),
         },
         {
-            content: "The form keeps its changes, its name marked invalid",
-            trigger: `${APP} .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] .o_input`,
+            content: "The form keeps its changes, under the banner",
+            trigger: `${APP} .o_ai_assistant_draft_waiting`,
         },
         {
             content: "Discard the changes",

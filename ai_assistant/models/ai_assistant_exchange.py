@@ -182,7 +182,7 @@ class AiAssistantExchange(models.Model):
         store=True,
         help="The mode of the AI Assistant app the question was asked in, by the label it had then.",
     )
-    attachment_id = fields.Many2one("ir.attachment", string="File", readonly=True)
+    attachment_id = fields.Many2one("ir.attachment", string="File", readonly=True, index="btree_not_null")
     retry_of_id = fields.Many2one(
         "ai.assistant.exchange",
         string="Retry of",
@@ -996,17 +996,22 @@ class AiAssistantExchange(models.Model):
 
         Ask AI posts the note that the AI Assistant is not available on the
         record, if it still exists; the app shows the same text in the
-        conversation and enables its composer again. An app asker who lost
-        the AI Assistant gets the refusal instead, and their app reloads
-        nothing: they may no longer read the conversation. A new answer's
-        refusal is told to nobody, as in `_close_unanswered`.
+        conversation and enables its composer again. An app question its
+        answer job would refuse, `_app_refusal` says why, closes as refused,
+        with the reason the job would keep, and its asker gets the refusal
+        instead; one who lost the AI Assistant may no longer read the
+        conversation, and their app reloads nothing. A new answer's refusal
+        is told to nobody, as in `_close_unanswered`.
         """
         self.ensure_one()
         if not self._is_pending():
             return
         exchange = self.sudo()
-        is_refused = exchange.kind == "app" and not exchange.user_id.has_group(ASSISTANT_GROUP)
-        exchange.write({"state": "unavailable", "error": error, "is_refused": is_refused})
+        refusal, refusal_reason = exchange._app_refusal() if exchange.kind == "app" else (False, False)
+        is_refused = bool(refusal)
+        exchange.write(
+            {"state": "unavailable", "error": error, "is_refused": is_refused, "refusal_reason": refusal_reason}
+        )
         if is_refused and exchange.reply_to_id:
             return
         if exchange.kind == "app":

@@ -163,7 +163,7 @@ class AiConversation(models.Model):
         return {
             "type": "ir.actions.client",
             "tag": APP_ACTION_TAG,
-            "name": self.env._("AI Assistant"),
+            "name": self._app_action_name(),
             "params": self._app_params(),
         }
 
@@ -361,6 +361,13 @@ class AiConversation(models.Model):
         if self.sudo().assistant_mode:
             params["mode"] = self.sudo().assistant_mode
         return params
+
+    def _app_action_name(self):
+        """The app's name in the breadcrumb: the label of the conversation's mode, the app's own without one or for
+        a mode no module adds any more."""
+        self.ensure_one()
+        modes = self.env["ai.assistant.engine"]._assistant_modes()
+        return (modes.get(self.sudo().assistant_mode) or modes["app"]).label
 
     def _opens_in_app(self, uid):
         self.ensure_one()

@@ -4,7 +4,10 @@
     <t t-name="ai_assistant.AiAssistantThread">
         <div class="o_ai_assistant_thread d-flex flex-column flex-grow-1 min-w-0">
             <div t-ref="this.messagesRef" class="o_ai_assistant_messages flex-grow-1 flex-basis-0 overflow-auto p-3">
-                <div t-if="!this.state.messages.length" class="o_ai_assistant_empty text-center text-muted my-5">
+                <div t-if="this.state.isLoadFailed" class="o_ai_assistant_load_failed text-center text-muted my-5">
+                    These messages could not be loaded.
+                </div>
+                <div t-elif="!this.state.messages.length" class="o_ai_assistant_empty text-center text-muted my-5">
                     <i class="oi oi-3x mb-3" data-icon="forum" aria-hidden="true"/>
                     <p class="mb-1">Ask about your data or how Odoo works here.</p>
                     <p t-if="!this.modeKey" class="small mb-0">The AI Assistant reads with your access rights and changes nothing.</p>
@@ -81,6 +84,7 @@
                                 type="button"
                                 title="Remove the file"
                                 aria-label="Remove the file"
+                                t-att-disabled="this.state.isSending"
                                 t-on-click="this.removeFile">
                             <i class="oi" data-icon="close" aria-hidden="true"/>
                         </button>

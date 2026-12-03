@@ -26,24 +26,33 @@ export class AiAssistantPanel extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
-        this.state = proxy({ conversationId: false, screenName: false });
+        this.state = proxy({ conversationId: false, conversationName: "", visit: 0, screenName: false });
         useActiveElement(this.panelRef);
         useHotkey("escape", () => this.props.close(), { bypassEditableProtection: true });
         onWillStart(async () => {
             const panel = await this.orm.call("ai.conversation", "app_panel", [], {
                 screen: this.props.screen,
             });
-            this.state.conversationId = panel.conversation ? panel.conversation.id : false;
+            if (panel.conversation) {
+                Object.assign(this.state, {
+                    conversationId: panel.conversation.id,
+                    conversationName: panel.conversation.name,
+                });
+            }
             this.state.screenName = panel.screen_name;
         });
     }
 
     newChat() {
-        this.state.conversationId = false;
+        Object.assign(this.state, { conversationId: false, conversationName: "", visit: this.state.visit + 1 });
     }
 
-    onAsked(conversation) {
-        this.state.conversationId = conversation.id;
+    /** Continue the `conversation` a question went to while the panel is still on the visit it was asked on,
+     * `askedVisit`; after New chat it stays on the new chat. */
+    onAsked(conversation, askedVisit) {
+        if (this.state.visit === askedVisit) {
+            Object.assign(this.state, { conversationId: conversation.id, conversationName: conversation.name });
+        }
     }
 
     openApp() {
