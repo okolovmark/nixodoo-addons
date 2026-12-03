@@ -1,6 +1,7 @@
 from . import test_ai_assistant_tools
 from . import test_ai_deny_list_task_brief
 from . import test_ai_deny_list_appraisal
+from . import test_ai_deny_list_tier_review
 from . import test_ai_assistant_engine
 from . import test_ask_ai
 from . import test_ask_ai_tour

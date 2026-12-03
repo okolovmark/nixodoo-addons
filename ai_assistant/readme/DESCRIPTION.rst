@@ -414,9 +414,11 @@ is seen by everyone who can see the record, not only by the asker.
   of an ``hr_*`` module.
 * **Employee requests**, the models ``ai.assistant.tools._request_models``
   names (none here): readable, but none of their attachments, those posted
-  in their chatter included, and none of their mails, which print the
-  reason. Notes, tracked changes and comments without a file stay readable;
-  their reason fields go on the deny list with them.
+  in their chatter included, none of their mails, which print the reason,
+  and none of their tier reviews (``base_tier_validation``), which every
+  employee may read and whose comments often give the reason. Notes,
+  tracked changes and comments without a file stay readable; their reason
+  fields go on the deny list with them.
 * **Private addresses**: contacts of type *Private*, employees' home
   addresses that are not a user's own contact, and every contact under
   either. They are left out of every read; a link to one reads *a private
@@ -540,13 +542,14 @@ is seen by everyone who can see the record, not only by the asker.
   such a text is refused while a row the call reads holds one.
 * **Rows of a denied record** or a private address: its messages, their
   SMS, its mails, tracking values, notifications, reactions, followers,
-  activities, attachments, calendar events and ratings, and the ratings of
-  a record under it (a task's under its project). Also left out: the
-  tracked changes of a denied field, of any field of a denied model on
-  whichever record Odoo logs them (a bank account's number on its holder's
-  chatter), or of a field the employee may not read, and attachments that
-  hold a denied binary field or whose ``res_model`` names no model; a link
-  to a refused attachment reads *an attachment on the AI deny list*.
+  activities, attachments, calendar events, ratings and tier reviews, and
+  the ratings of a record under it (a task's under its project). Also left
+  out: the tracked changes of a denied field, of any field of a denied
+  model on whichever record Odoo logs them (a bank account's number on its
+  holder's chatter), or of a field the employee may not read, and
+  attachments that hold a denied binary field or whose ``res_model`` names
+  no model; a link to a refused attachment reads *an attachment on the AI
+  deny list*.
 * **Message text**: a message loses its text, which then matches no
   filter, when it carries a refused attachment, when its body links to a
   record of a denied model (the note Odoo leaves on a contact when one of
