@@ -1,3 +1,4 @@
+import logging
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date
@@ -43,6 +44,22 @@ ASK_REFUSAL = "The AI Assistant is away."
 DRAFT_BUTTON = "action_ai_assistant_tour_button"
 NEXT_BUTTON = "action_ai_assistant_tour_next"
 PLAIN_MODE = replace(MODE, key="test_plain", label="Test plain", intro="", steps=(), examples=())
+
+
+@contextmanager
+def muting_refusals(*messages):
+    """Drop the warnings odoo.http logs for the refusals a test raises on purpose, `messages`: CI fails on any
+    warning in the log. Every other line stays."""
+
+    def is_other(record):
+        return not (record.levelno == logging.WARNING and record.getMessage() in messages)
+
+    logger = logging.getLogger("odoo.http")
+    logger.addFilter(is_other)
+    try:
+        yield
+    finally:
+        logger.removeFilter(is_other)
 
 
 class ModeTourCase(HttpCase):
@@ -103,7 +120,7 @@ class ModeTourCase(HttpCase):
                 raise UserError("This name is taken.")
             return write(records, vals)
 
-        with patch.object(partner_cls, "write", refuse_taken_name):
+        with patch.object(partner_cls, "write", refuse_taken_name), muting_refusals("This name is taken."):
             yield
 
     @contextmanager
@@ -119,7 +136,7 @@ class ModeTourCase(HttpCase):
                 raise error_cls("This draft cannot be read.")
             return read(records, *args, **kwargs)
 
-        with patch.object(partner_cls, "read", refuse_partner):
+        with patch.object(partner_cls, "read", refuse_partner), muting_refusals("This draft cannot be read."):
             yield refused_reads
 
     def _add_conversation(self, draft, question):
@@ -307,6 +324,7 @@ class TestAiAssistantModeTour(ModeTourCase):
         with (
             patch.object(conversation_cls, "app_ask", refuse_ask),
             patch.object(conversation_cls, "app_retry", refuse_retry),
+            muting_refusals(ASK_REFUSAL),
         ):
             self._start_tour("ai_assistant_mode_failed_ask_tour")
 
@@ -347,7 +365,7 @@ class TestAiAssistantModeTour(ModeTourCase):
                 raise UserError("This email is refused.")
             return onchange(records, values, field_name, field_onchange)
 
-        with patch.object(partner_cls, "onchange", refuse_email):
+        with patch.object(partner_cls, "onchange", refuse_email), muting_refusals("This email is refused."):
             self._start_tour("ai_assistant_mode_onchange_fails_tour")
 
     def test_a_date_typed_in_the_draft_not_yet_applied_keeps_a_draft_set_meanwhile_waiting_and_show_saves_one(self):

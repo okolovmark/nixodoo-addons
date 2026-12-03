@@ -382,6 +382,24 @@ function attachFile(name) {
     input.dispatchEvent(new Event("change"));
 }
 
+/** Type `text` in the composer, then mark the body once Send takes it: Odoo 16's tour service ignores `disabled=""`
+ * going away (old and new value both read ""), so a step waiting for Send to be enabled waits for the mark instead. */
+function typeQuestion(text) {
+    return (actions) => {
+        document.body.classList.remove("o_ai_assistant_tour_send_ready");
+        actions.text(text);
+        const mark = () => {
+            const button = document.querySelector(".o_ai_assistant_app .o_ai_assistant_send");
+            if (button && !button.disabled) {
+                document.body.classList.add("o_ai_assistant_tour_send_ready");
+            } else {
+                setTimeout(mark, 50);
+            }
+        };
+        mark();
+    };
+}
+
 const openedInTheMode = [
     {
         content: "The app opens in the mode, under its label",
@@ -615,16 +633,16 @@ tour.register("ai_assistant_mode_send_tour", { test: true }, [
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "Send it, which cannot save the draft",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
     },
     {
         content: "The question stays in the composer, unsent, the draft's name marked invalid",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] input",
-        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        extra_trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: () => {
             const input = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input");
             if (input.value !== SENT_QUESTION || document.querySelector(".o_ai_assistant_app .o_ai_assistant_pending")) {
@@ -639,7 +657,7 @@ tour.register("ai_assistant_mode_send_tour", { test: true }, [
     },
     {
         content: "Send the question, which saves the draft first",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
     },
     {
         content: "The question is sent",
@@ -665,11 +683,11 @@ tour.register("ai_assistant_mode_send_while_saving_tour", { test: true }, [
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "Send it, which saves the draft first, the save held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             holdDraftSave();
             actions.click();
@@ -679,7 +697,7 @@ tour.register("ai_assistant_mode_send_while_saving_tour", { test: true }, [
         content: "While it is sent, its file cannot be removed; write the next question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
         extra_trigger: "body.o_ai_assistant_tour_save_held .o_ai_assistant_app .o_ai_assistant_file_remove[disabled]",
-        run: `text ${NEXT_QUESTION}`,
+        run: typeQuestion(NEXT_QUESTION),
     },
     {
         content: "The draft is saved",
@@ -830,7 +848,7 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "A tool sets the draft again",
@@ -848,7 +866,7 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
     },
     {
         content: "Send the question while the draft saves",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         extra_trigger: "body.o_ai_assistant_tour_save_held",
     },
     {
@@ -863,7 +881,7 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
     {
         content: "The draft keeps its changes and the banner and takes input, the question unsent, the draft saved once",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${TAKEN_DRAFT}")`,
-        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        extra_trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: () => {
             const composer = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input").value;
             const faults = [];
@@ -908,11 +926,11 @@ tour.register("ai_assistant_mode_reload_while_sending_tour", { test: true }, [
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "Send it, which saves the draft first, the save held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             holdDraftSave();
             actions.click();
@@ -978,11 +996,11 @@ tour.register("ai_assistant_mode_kept_draft_tour", { test: true }, [
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "Send it, which saves the draft first, the save held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             holdDraftSave();
             actions.click();
@@ -1367,11 +1385,11 @@ tour.register("ai_assistant_mode_switch_while_asking_tour", { test: true }, [
     {
         content: "Write a question there",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "Send it, which saves the draft first, the question's request held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             releaseAsk = holdMethodCall("app_ask", "ask");
             actions.click();
@@ -1410,11 +1428,11 @@ tour.register("ai_assistant_mode_switch_while_asking_tour", { test: true }, [
         content: "Write its first question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
         extra_trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
-        run: `text ${NEXT_QUESTION}`,
+        run: typeQuestion(NEXT_QUESTION),
     },
     {
         content: "Send it, the request held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             releaseAsk = holdMethodCall("app_ask", "first_ask");
             actions.click();
@@ -1494,11 +1512,11 @@ tour.register("ai_assistant_mode_new_chat_while_asking_tour", { test: true }, [
         content: "Write its first question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
         extra_trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "Send it, the request held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             releaseAsk = holdMethodCall("app_ask", "ask");
             actions.click();
@@ -1536,11 +1554,11 @@ tour.register("ai_assistant_mode_new_chat_while_asking_tour", { test: true }, [
     {
         content: "Write a question there",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${NEXT_QUESTION}`,
+        run: typeQuestion(NEXT_QUESTION),
     },
     {
         content: "Send it",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
     },
     {
         content: "It starts a conversation of its own, which the app opens with that question alone",
@@ -1584,11 +1602,11 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "Send it",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
     },
     {
         content: "Odoo shows the failure; the app says no more, the employee still where they asked; close it",
@@ -1624,7 +1642,7 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
     ...saidNotSent('The question for "Draft it." was not sent.', "Draft that."),
     {
         content: "Send the question left in the composer, the request held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             releaseAsk = holdMethodCall("app_ask", "ask");
             actions.click();
@@ -1643,7 +1661,7 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
     ...saidNotSent('The question for "Draft that." was not sent.', "New chat"),
     {
         content: "Send it from the new chat, the request held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             releaseAsk = holdMethodCall("app_ask", "first_ask");
             actions.click();
@@ -2574,11 +2592,11 @@ tour.register("ai_assistant_mode_draft_phone_tour", { test: true }, [
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
+        run: typeQuestion(SENT_QUESTION),
     },
     {
         content: "Send it, which cannot save the draft",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
     },
     {
         content: "The draft takes the screen, its name to correct",
