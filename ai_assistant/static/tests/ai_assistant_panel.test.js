@@ -112,6 +112,23 @@ describe("on desktop", () => {
         expect.verifySteps([["app_ask", "Where is this company?", false, screen], ["app_messages", 7]]);
     });
 
+    test("the panel is a modal dialog labelled by its title, an h2", async () => {
+        patchWithCleanup(session, { can_ask_ai: true });
+        servePanel();
+        const partnerId = await openPartnerForm();
+        await contains(".o_ai_assistant_systray").click();
+        await waitFor(PANEL);
+        expect.verifySteps([["app_panel", { res_model: "res.partner", res_id: partnerId }]]);
+        expect(PANEL).toHaveAttribute("role", "dialog");
+        expect(PANEL).toHaveAttribute("aria-modal", "true");
+        const labelId = queryOne(PANEL).getAttribute("aria-labelledby");
+        expect(`#${labelId}`).toHaveCount(1);
+        const title = queryOne(`#${labelId}`);
+        expect(title.tagName).toBe("H2");
+        expect(title).toHaveText("AI Assistant");
+        expect(queryOne(PANEL).contains(title)).toBe(true);
+    });
+
     test("the panel opens on the record the form's pager shows now", async () => {
         patchWithCleanup(session, { can_ask_ai: true });
         servePanel();

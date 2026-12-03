@@ -3,19 +3,23 @@
 
     <t t-name="ai_assistant.AiAssistantThread">
         <div class="o_ai_assistant_thread d-flex flex-column flex-grow-1 min-w-0">
-            <div t-ref="this.messagesRef" class="o_ai_assistant_messages flex-grow-1 flex-basis-0 overflow-auto p-3">
+            <!-- Positioned, so a visually hidden text scrolls with the messages, not the chat around them. -->
+            <div t-ref="this.messagesRef" class="o_ai_assistant_messages position-relative flex-grow-1 flex-basis-0 overflow-auto p-3">
                 <div t-if="this.state.isLoadFailed" class="o_ai_assistant_load_failed text-center text-muted my-5">
                     These messages could not be loaded.
                 </div>
                 <div t-elif="!this.state.messages.length and this.introducedMode" class="o_ai_assistant_empty o_ai_assistant_intro mx-auto mw-100 mw-lg-75 my-4">
-                    <h4 class="o_ai_assistant_intro_label mb-2" t-out="this.introducedMode.label"/>
+                    <!-- An h1: nothing above the app's chat is a heading, on a desktop or a phone. -->
+                    <h1 class="o_ai_assistant_intro_label h4 mb-2" t-out="this.introducedMode.label"/>
                     <p class="o_ai_assistant_intro_text" t-out="this.introducedMode.intro"/>
                     <ol t-if="this.introducedMode.steps.length" class="o_ai_assistant_steps ps-3">
                         <li t-foreach="this.introducedMode.steps" t-as="step" t-key="step_index" class="mb-1" t-out="step"/>
                     </ol>
                     <t t-if="this.introducedMode.examples.length">
-                        <p class="o_ai_assistant_try text-muted mb-2">Try:</p>
-                        <div class="d-flex flex-column align-items-start gap-2">
+                        <p t-att-id="this.tryLabelId" class="o_ai_assistant_try text-muted mb-2">Try:</p>
+                        <div class="o_ai_assistant_examples d-flex flex-column align-items-start gap-2"
+                             role="group"
+                             t-att-aria-labelledby="this.tryLabelId">
                             <button t-foreach="this.introducedMode.examples" t-as="example" t-key="example_index"
                                     class="o_ai_assistant_example btn btn-light border text-start text-wrap text-break mw-100"
                                     type="button"
@@ -28,7 +32,7 @@
                        t-att-href="this.introducedMode.link.url"
                        target="_blank"
                        rel="noopener">
-                        <t t-out="this.introducedMode.link.label"/><i class="oi ms-1" data-icon="open_in_new" aria-hidden="true"/>
+                        <t t-out="this.introducedMode.link.label"/><i class="oi ms-1" data-icon="open_in_new" aria-hidden="true"/><span class="visually-hidden"> (opens in a new tab)</span>
                     </a>
                 </div>
                 <div t-elif="!this.state.messages.length" class="o_ai_assistant_empty text-center text-muted my-5">

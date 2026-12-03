@@ -19,6 +19,7 @@ const EXAMPLES = [
     "The screw is M3, not M4",
 ];
 const LINK = { label: "How test drafting works", url: "/odoo/res.partner" };
+const NEW_TAB_HINT = "(opens in a new tab)";
 const GENERAL_LINE = "Ask about your data or how Odoo works here.";
 
 let draftNotificationId = 0;
@@ -269,16 +270,51 @@ function checkTexts(selector, expected) {
     }
 }
 
+/** Check that the example buttons of `intro` are a group labelled by its own "Try:". */
+function checkExamplesGroup(intro) {
+    const group = intro.querySelector(".o_ai_assistant_examples");
+    const labelId = group?.getAttribute("aria-labelledby");
+    const label = labelId && document.getElementById(labelId);
+    if (
+        group?.getAttribute("role") !== "group" ||
+        !label ||
+        !intro.contains(label) ||
+        label.textContent.trim() !== "Try:" ||
+        document.querySelectorAll(`[id="${labelId}"]`).length !== 1
+    ) {
+        throw new Error(`The examples are not a group labelled by their intro's own "Try:" (${labelId}).`);
+    }
+    if (group.querySelectorAll(".o_ai_assistant_example").length !== EXAMPLES.length) {
+        throw new Error("The examples' group does not hold every example.");
+    }
+}
+
 function checkIntro() {
+    const firstHeading = document.querySelector("h1, h2, h3, h4, h5, h6");
+    if (firstHeading?.tagName !== "H1" || !firstHeading.matches(`${APP} .o_ai_assistant_intro_label`)) {
+        throw new Error(`The page's first heading is ${firstHeading?.outerHTML}, not the intro's h1.`);
+    }
     checkTexts(".o_ai_assistant_intro_text", [INTRO]);
     checkTexts("ol li", STEPS);
     checkTexts(".o_ai_assistant_try", ["Try:"]);
     checkTexts(".o_ai_assistant_example", EXAMPLES);
-    checkTexts(".o_ai_assistant_mode_link", [LINK.label]);
+    checkTexts(".o_ai_assistant_mode_link", [`${LINK.label} ${NEW_TAB_HINT}`]);
     const link = document.querySelector(`${APP} .o_ai_assistant_mode_link`);
     if (link.getAttribute("href") !== LINK.url || link.target !== "_blank" || link.rel !== "noopener") {
         throw new Error("The link does not open the mode's page in a new tab.");
     }
+    const hint = link.querySelector(".visually-hidden");
+    if (
+        hint?.textContent.trim() !== NEW_TAB_HINT ||
+        link.querySelector("[data-icon=open_in_new]").getAttribute("aria-hidden") !== "true"
+    ) {
+        throw new Error("The link tells only by its icon that it opens a new tab.");
+    }
+    const hintRect = hint.getBoundingClientRect();
+    if (hintRect.width > 1 || hintRect.height > 1) {
+        throw new Error(`The link's hint for screen readers shows, ${hintRect.width}x${hintRect.height} px.`);
+    }
+    checkExamplesGroup(document.querySelector(`${APP} .o_ai_assistant_intro`));
     const thread = document.querySelector(`${APP} .o_ai_assistant_thread`);
     if (thread.textContent.includes(GENERAL_LINE) || thread.querySelector(".o_ai_assistant_empty [data-icon=forum]")) {
         throw new Error("A mode with an intro shows the app's own empty chat.");
@@ -288,9 +324,11 @@ function checkIntro() {
     const messages = thread.querySelector(".o_ai_assistant_messages");
     const right = messages.getBoundingClientRect().left + messages.clientWidth;
     const intro = messages.querySelector(".o_ai_assistant_intro");
+    // A visually hidden text is clipped to a pixel, so it is wider than its box by design.
     const wideElements = [intro, ...intro.querySelectorAll("*")].filter(
         (element) =>
-            element.getBoundingClientRect().right > right + 0.5 || element.scrollWidth > element.clientWidth + 1
+            !element.closest(".visually-hidden") &&
+            (element.getBoundingClientRect().right > right + 0.5 || element.scrollWidth > element.clientWidth + 1)
     );
     if (wideElements.length) {
         const classes = wideElements.map((element) => element.className).join(", ");

@@ -1,6 +1,6 @@
 import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { describe, expect, setInputFiles, test } from "@odoo/hoot";
-import { click, queryAllTexts, queryOne, waitFor } from "@odoo/hoot-dom";
+import { click, queryAll, queryAllTexts, queryOne, waitFor } from "@odoo/hoot-dom";
 import { animationFrame } from "@odoo/hoot-mock";
 import { Component, proxy, xml } from "@odoo/owl";
 import { BusPlugin } from "@bus/services/bus_plugin";
@@ -526,13 +526,42 @@ describe("in a mode, on desktop", () => {
         expect(queryAllTexts("ol.o_ai_assistant_steps li")).toEqual(INTRO_MODE.steps);
         expect(".o_ai_assistant_try").toHaveText("Try:");
         expect(queryAllTexts("button.o_ai_assistant_example")).toEqual(INTRO_MODE.examples);
-        expect(".o_ai_assistant_mode_link").toHaveText("How test drafting works");
+        expect(".o_ai_assistant_mode_link").toHaveText(/^How test drafting works\s+\(opens in a new tab\)$/);
         expect(".o_ai_assistant_mode_link").toHaveAttribute("href", "/odoo/res.partner");
         expect(".o_ai_assistant_mode_link").toHaveAttribute("target", "_blank");
         expect(".o_ai_assistant_mode_link").toHaveAttribute("rel", "noopener");
         expect(".o_ai_assistant_mode_link [data-icon=open_in_new]").toHaveCount(1);
         expect(".o_ai_assistant_empty [data-icon=forum], .o_ai_assistant_mode_name").toHaveCount(0);
         expect(".o_ai_assistant_thread").not.toHaveText(/how Odoo works/);
+    });
+
+    test("an intro reads right to screen readers: an h1, examples labelled by their own Try, a hint on the link", async () => {
+        class Host extends Component {
+            static template = xml`
+                <AiAssistantThread conversationId="false" visit="1" mode="this.mode" onAsked="() => {}" onOpenReport="() => {}"/>
+                <AiAssistantThread conversationId="false" visit="1" mode="this.mode" onAsked="() => {}" onOpenReport="() => {}"/>`;
+            static components = { AiAssistantThread };
+            mode = INTRO_MODE;
+        }
+        await mountWithCleanup(Host);
+        const labelIds = queryAll(".o_ai_assistant_intro").map((intro) => {
+            const group = queryOne(".o_ai_assistant_examples", { root: intro });
+            const labelId = group.getAttribute("aria-labelledby");
+            expect(group).toHaveAttribute("role", "group");
+            expect(queryAll(".o_ai_assistant_example", { root: group })).toHaveLength(INTRO_MODE.examples.length);
+            expect(`#${labelId}`).toHaveCount(1);
+            expect(intro.querySelector(`#${labelId}`)).toHaveText("Try:");
+            return labelId;
+        });
+        expect(labelIds).toHaveLength(2);
+        expect(labelIds[0]).not.toBe(labelIds[1]);
+
+        const label = queryOne(".o_ai_assistant_intro_label:first");
+        expect(label.tagName).toBe("H1");
+        expect(label).toHaveClass("h4");
+        expect(".o_ai_assistant_mode_link:first .visually-hidden").toHaveText("(opens in a new tab)");
+        expect(".o_ai_assistant_mode_link:first [data-icon=open_in_new]").toHaveAttribute("aria-hidden", "true");
+        expect(".o_ai_assistant_messages:first").toHaveClass("position-relative");
     });
 
     test("an intro without steps, examples or a link shows the intro alone", async () => {

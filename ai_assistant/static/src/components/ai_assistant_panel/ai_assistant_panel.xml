@@ -3,10 +3,13 @@
 
     <t t-name="ai_assistant.AiAssistantPanel">
         <div class="offcanvas-backdrop fade show" t-on-click="this.props.close"/>
-        <div t-ref="this.panelRef" class="o_ai_assistant_panel offcanvas offcanvas-end show visible" role="dialog" aria-label="AI Assistant">
+        <!-- One panel at most is open (a single main component), so its title's id is unique. It keeps the focus
+             and has a backdrop: modal to a screen reader too. -->
+        <div t-ref="this.panelRef" class="o_ai_assistant_panel offcanvas offcanvas-end show visible" role="dialog" aria-modal="true" aria-labelledby="o_ai_assistant_panel_title">
             <div class="offcanvas-header align-items-start gap-2 border-bottom">
                 <div class="min-w-0">
-                    <h5 class="offcanvas-title">AI Assistant</h5>
+                    <!-- An h2: a dialog's title sits one level under the h1 of the screen it opens over. -->
+                    <h2 id="o_ai_assistant_panel_title" class="offcanvas-title h5">AI Assistant</h2>
                     <div t-if="this.state.screenName" class="o_ai_assistant_screen small text-muted text-truncate">
                         <i class="oi me-1" data-icon="recenter" aria-hidden="true"/>
                         <t t-out="this.state.screenName"/>

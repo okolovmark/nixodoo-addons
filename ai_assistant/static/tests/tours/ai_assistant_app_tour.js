@@ -305,6 +305,31 @@ tours.add("ai_assistant_app_older_tour", {
     ],
 });
 
+/** Check that the panel is a modal dialog labelled by its title, an h2 right after the form's h1 among the shown
+ * headings. */
+function checkPanelTitle() {
+    const panel = document.querySelector(PANEL);
+    const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(
+        (heading) => heading.getClientRects().length
+    );
+    const title = headings.find((heading) => panel.contains(heading));
+    const labelId = panel.getAttribute("aria-labelledby");
+    if (
+        panel.getAttribute("role") !== "dialog" ||
+        panel.getAttribute("aria-modal") !== "true" ||
+        !title ||
+        document.getElementById(labelId) !== title ||
+        document.querySelectorAll(`[id="${labelId}"]`).length !== 1 ||
+        title.textContent.trim() !== "AI Assistant"
+    ) {
+        throw new Error(`The panel is not a modal dialog labelled by its title (${labelId}).`);
+    }
+    const screenHeading = headings[headings.indexOf(title) - 1];
+    if (screenHeading?.tagName !== "H1" || !screenHeading.closest(".o_form_view") || title.tagName !== "H2") {
+        throw new Error(`The panel's title is an ${title.tagName} after the screen's ${screenHeading?.outerHTML}.`);
+    }
+}
+
 tours.add("ai_assistant_panel_tour", {
     steps: () => [
         {
@@ -319,6 +344,11 @@ tours.add("ai_assistant_panel_tour", {
         {
             content: "The panel names the record on screen",
             trigger: `${PANEL} .o_ai_assistant_screen:contains("AI Assistant Tour Partner")`,
+        },
+        {
+            content: "The panel is a dialog labelled by its title, one heading level under the form's",
+            trigger: `${PANEL} .offcanvas-title`,
+            run: checkPanelTitle,
         },
         {
             content: "Write the question",
