@@ -26,6 +26,8 @@ export class AiAssistantThread extends Component {
         this.messagesRef = useRef("messages");
         this.composerRef = useRef("composer");
         this.fileInputRef = useRef("fileInput");
+        // An id per instance, unique in the document, as core's CheckBox makes its own.
+        this.tryLabelId = `o_ai_assistant_try_${AiAssistantThread.nextId++}`;
         // The chosen File stays out of the reactive state: FileReader reads no proxy.
         this.file = null;
         // The answers the bus carried, by message id: one may arrive before the app_ask or app_messages
@@ -263,6 +265,7 @@ export class AiAssistantThread extends Component {
     }
 }
 AiAssistantThread.template = "ai_assistant.AiAssistantThread";
+AiAssistantThread.nextId = 1;
 AiAssistantThread.props = {
     conversationId: { type: [Number, Boolean] },
     // What the quick panel was opened on; the full page has none.
