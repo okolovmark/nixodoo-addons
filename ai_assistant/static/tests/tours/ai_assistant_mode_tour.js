@@ -59,6 +59,16 @@ const openedInTheMode = [
         run: () => {},
     },
     {
+        content: "The conversation shows its messages, not the mode's intro",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("Draft it.")',
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_answer_body:contains("Drafted.")',
+        run: () => {
+            if (document.querySelector(".o_ai_assistant_app :is(.o_ai_assistant_intro, .o_ai_assistant_example)")) {
+                throw new Error("A conversation with messages shows the mode's intro or examples.");
+            }
+        },
+    },
+    {
         content: "The composer takes a file, and the mode has no My reports",
         trigger: ".o_ai_assistant_app .o_ai_assistant_attach",
         run: () => {
@@ -280,9 +290,14 @@ const pickAnExample = [
         content: "Pick an example",
         trigger: `.o_ai_assistant_app .o_ai_assistant_example:contains("${EXAMPLES[1]}")`,
         run: (actions) => {
+            const input = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input");
+            // A desktop focuses the composer as the chat opens: blurred, only the pick can focus it again.
+            document.activeElement.blur();
+            if (document.activeElement === input) {
+                throw new Error("The composer kept the focus before an example was picked.");
+            }
             actions.click();
             // The tour notices no change of a textarea's value: a class on the body wakes it once one is there.
-            const input = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input");
             const markFilled = () =>
                 input.value
                     ? document.body.classList.add("o_ai_assistant_tour_example_picked")

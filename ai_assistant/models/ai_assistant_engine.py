@@ -185,7 +185,9 @@ class AiAssistantEngine(models.AbstractModel):
 
         A module overrides it to link a mode to such a page. It is resolved
         each time the app asks for the mode, as the current user, so the link
-        is never frozen into the AssistantMode.
+        is never frozen into the AssistantMode. The url goes into the page as
+        given: a relative Odoo link or an https URL built by code, never one
+        taken from data a user can edit.
         """
         return False
 
