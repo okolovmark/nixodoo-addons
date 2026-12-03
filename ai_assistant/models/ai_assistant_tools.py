@@ -151,8 +151,9 @@ COPIED_FIELDS = {
     "res.partner.routing_identifier": "routing_endpoint",
 }
 # Rows that belong to another record, by the paths naming that record's model:
-# a denied record's chatter, mails, followers, activities, attachments and
-# ratings stay out too, and so do the ratings of a record under a denied one.
+# a denied record's chatter, mails, followers, activities, attachments,
+# ratings and tier reviews stay out too, and so do the ratings of a record
+# under a denied one.
 DENY_ROW_PATHS = {
     "mail.message": ("model",),
     "mail.mail": ("model",),
@@ -167,6 +168,7 @@ DENY_ROW_PATHS = {
     "ir.attachment": ("res_model",),
     "calendar.event": ("res_model",),
     "rating.rating": ("res_model", "parent_res_model"),
+    "tier.review": ("model",),
 }
 # A message's link previews and the rows that tie them to it: kept only for the messages shown (`_shown_link_rows`).
 LINK_PREVIEW_MODELS = ("mail.link.preview", "mail.message.link.preview")
@@ -1471,8 +1473,8 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _request_models(self):
         """The models of employee requests whose reason is private: their attachments, those in their chatter
-        and their mails, which print the reason, stay out; notes, tracked changes and comments without a file
-        stay in."""
+        and their mails, which print the reason, and their tier reviews, whose comments often give it, stay out;
+        notes, tracked changes and comments without a file stay in."""
         return ()
 
     @api.model
@@ -1798,8 +1800,8 @@ class AiAssistantTools(models.AbstractModel):
         """The rows of a model the AI deny list leaves, as a domain: nothing that belongs to a denied record, no
         mail of a request and nothing on it, no tracking of a denied field, of a denied model's or of one the
         employee may not read, no attachment that holds a denied field, is a request's, names a model that does not
-        exist or hangs on a message left out or on a request's, no link preview nor message's link to one but of a
-        message shown (`_shown_link_rows`)."""
+        exist or hangs on a message left out or on a request's, no tier review of a request, no link preview nor
+        message's link to one but of a message shown (`_shown_link_rows`)."""
         domain = Domain.TRUE
         for path in DENY_ROW_PATHS.get(model_name, ()):
             *link, model_field = path.split(".")
@@ -1821,6 +1823,9 @@ class AiAssistantTools(models.AbstractModel):
             domain &= Domain("field_id", "not in", self._hidden_tracking_field_ids()) & Domain(
                 "field_id", "not any!", Domain("model", "in", sorted(self._denied_model_names()))
             )
+        if model_name == "tier.review":
+            # Every employee may read every tier review: a request's stay out (`_request_models`).
+            domain &= Domain("model", "not in", self._request_models())
         if model_name == "ir.attachment":
             domain &= (
                 self._denied_field_attachment_domain()
