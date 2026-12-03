@@ -42,6 +42,8 @@ The port keeps what the modules do: the Claude chain with its tool loop, breaker
 
 **Chart.js 4 in the report frame.** The frame inlines Odoo 20's Chart.js 4, allowed by its hash; the renderer draws a horizontal bar chart with `indexAxis: "y"`.
 
+**Modes.** The modes another module adds (ADR 0020) come over from 16.0 as they are, but where Odoo 20 differs. A question's stored mode label arrives in the same version as the mode, 20.0.1.2.0, so no question of a mode predates it: the 16.0 upgrade step that labels such questions again once every module has loaded is left out. A WebP image a mode's tool returns is sized from its header with `odoo.tools.image.get_webp_size`, as Odoo 20 sizes one, since Odoo's PIL loads no WebP plugin. The draft pane hands the leave options of Odoo 20's action service, `forceLeave` among them, to its form, which then leaves without saving, and the app keeps its conversation, page and draft toggle over a breadcrumb return through the local state of `useSetupAction`. `_ai_set_draft` shows the draft in the owner's open app through `_bus_send` on their partner. The mode rides in the query of the app's link, `/odoo/action-ai_assistant.app?conversation_id=<id>&mode=<key>&menu_id=<menu>`, beside the conversation, and reaches the client action as its params.
+
 **Consequences.**
 
 - A database that holds these records under another module is not taken over: on this branch the modules install fresh, and a holder on 20.0 would take a hook of its own.
@@ -54,5 +56,6 @@ The port keeps what the modules do: the Claude chain with its tool loop, breaker
 - A JSON or properties field is read, not compared: no filter on its content, sort key or group; an analytic distribution is filtered by its accounts.
 - The deny list holds no contact as such: a database upgraded from 16.0 whose former private contacts survive the upgrade reads them as any contact.
 - The client's tests run wherever the module is installed or updated with tests, CI included.
+- A page reload of the app loses the conversation it shows, and the mode of an app opened from a link or a notification: Odoo 20 pushes the app's URL without them. Opened from a mode's menu, the app reloads in that mode.
 
 Reversal cost: none of these is a choice between equals. Each follows how Odoo 20 stores, checks or renders the data, and undoing one sets the modules apart from the core they read through.

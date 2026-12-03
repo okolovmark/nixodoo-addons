@@ -1,14 +1,16 @@
 import { defineMailModels } from "@mail/../tests/mail_test_helpers";
-import { describe, expect, test } from "@odoo/hoot";
-import { queryAllTexts, waitFor } from "@odoo/hoot-dom";
+import { describe, expect, setInputFiles, test } from "@odoo/hoot";
+import { click, queryAllTexts, waitFor } from "@odoo/hoot-dom";
 import { animationFrame } from "@odoo/hoot-mock";
 import { BusPlugin } from "@bus/services/bus_plugin";
 import {
     contains,
     getService,
     MockServer,
+    mockService,
     mountWithCleanup,
     onRpc,
+    patchWithCleanup,
     serverState,
 } from "@web/../tests/web_test_helpers";
 
@@ -20,6 +22,32 @@ import {
 defineMailModels();
 
 const COMPOSER = ".o_ai_assistant_question_input";
+const MODE = {
+    key: "test_drafting",
+    label: "Test drafting",
+    file_types: [".csv", ".pdf"],
+    max_file_bytes: 100,
+    report_tools: false,
+    can_retry: true,
+};
+const PARTS_CSV = "part,quantity\n";
+
+async function attachFile(name, content) {
+    await click(".o_ai_assistant_file_input");
+    await setInputFiles([new File([content], name)]);
+}
+
+/** Answers app_ask, stepping the question with its mode and file, as a pending message of conversation 5. */
+function serveAsk() {
+    onRpc("ai.conversation", "app_ask", ({ args, kwargs }) => {
+        expect.step({ question: args[0], mode: kwargs.mode, attachment: kwargs.attachment });
+        const attachment = kwargs.attachment ? { id: 1, name: kwargs.attachment.name } : false;
+        return {
+            conversation: makeConversation(),
+            message: makeMessage({ id: 2, question: args[0], answer_html: "", state: "pending", attachment }),
+        };
+    });
+}
 
 function makeMessage(values = {}) {
     return {
@@ -210,6 +238,126 @@ describe("on desktop", () => {
         expect(".o_ai_assistant_report_card").toHaveText(/Partners by country/);
         await contains(".o_ai_assistant_report_card_open").click();
         expect.verifySteps([3]);
+    });
+});
+
+describe("in a mode, on desktop", () => {
+    describe.current.tags("desktop");
+
+    test("the app itself takes no file and names the AI Assistant in the composer", async () => {
+        await mountThread({ conversationId: false });
+        expect(".o_ai_assistant_attach, .o_ai_assistant_file_input").toHaveCount(0);
+        expect(COMPOSER).toHaveAttribute("placeholder", "Ask the AI Assistant");
+        expect(".o_ai_assistant_empty").toHaveText(/changes nothing/);
+    });
+
+    test("a mode without file types takes no file either", async () => {
+        await mountThread({ conversationId: false, mode: { ...MODE, file_types: [] } });
+        expect(".o_ai_assistant_attach").toHaveCount(0);
+        expect(COMPOSER).toHaveAttribute("placeholder", "Ask Test drafting");
+    });
+
+    test("a question is sent with its mode and the file the mode reads, which it shows", async () => {
+        serveMessages([makeMessage()]);
+        serveAsk();
+        await mountThread({ mode: MODE });
+        expect(".o_ai_assistant_file_input").toHaveAttribute("accept", ".csv,.pdf");
+        await attachFile("parts.csv", PARTS_CSV);
+        await waitFor(".o_ai_assistant_file:contains(parts.csv)");
+
+        await contains(COMPOSER).edit("Draft the parts.");
+        await contains(COMPOSER).press("Enter");
+        await expect.waitForSteps([
+            {
+                question: "Draft the parts.",
+                mode: MODE.key,
+                attachment: { name: "parts.csv", data: btoa(PARTS_CSV) },
+            },
+        ]);
+        await waitFor(".o_ai_assistant_pending");
+        expect(".o_ai_assistant_file").toHaveCount(0);
+        expect(".o_ai_assistant_question:last .o_ai_assistant_question_file").toHaveText("parts.csv");
+    });
+
+    test("a question without a file is sent with its mode alone", async () => {
+        serveMessages([makeMessage()]);
+        serveAsk();
+        await mountThread({ mode: MODE });
+        await contains(COMPOSER).edit("Draft the parts.");
+        await contains(COMPOSER).press("Enter");
+        await expect.waitForSteps([{ question: "Draft the parts.", mode: MODE.key, attachment: undefined }]);
+    });
+
+    test("a file of a type or a size the mode refuses is refused before the question is sent", async () => {
+        mockService("notification", {
+            add(message, options) {
+                expect.step([String(message), options.type]);
+            },
+        });
+        await mountThread({ conversationId: false, mode: MODE });
+        await attachFile("notes.txt", "Some notes.");
+        await attachFile("parts.csv", "x".repeat(101));
+        expect.verifySteps([
+            [
+                "The file notes.txt has a type that Test drafting does not read. Attach a file of type .csv, .pdf.",
+                "danger",
+            ],
+            [
+                "The file parts.csv is 101 Bytes, larger than the 100 Bytes that Test drafting takes. Attach a smaller file.",
+                "danger",
+            ],
+        ]);
+        expect(".o_ai_assistant_file").toHaveCount(0);
+
+        await attachFile("PARTS.CSV", PARTS_CSV);
+        await waitFor(".o_ai_assistant_file:contains(PARTS.CSV)");
+        expect.verifySteps([]);
+    });
+
+    test("a file removed while it is read stops the send, and the question stays in the composer", async () => {
+        serveAsk();
+        const readAsDataURL = FileReader.prototype.readAsDataURL;
+        let finishRead;
+        patchWithCleanup(FileReader.prototype, {
+            readAsDataURL(file) {
+                finishRead = () => readAsDataURL.call(this, file);
+            },
+        });
+        await mountThread({ conversationId: false, mode: MODE });
+        await attachFile("parts.csv", PARTS_CSV);
+        await contains(COMPOSER).edit("Draft the parts.");
+        await contains(".o_ai_assistant_send").click();
+        expect(".o_ai_assistant_send").not.toBeEnabled();
+
+        await contains(".o_ai_assistant_file_remove").click();
+        finishRead();
+        await waitFor(".o_ai_assistant_send:enabled");
+        expect.verifySteps([]);
+        expect(COMPOSER).toHaveValue("Draft the parts.");
+        expect(".o_ai_assistant_file").toHaveCount(0);
+    });
+
+    test("Retry shows on an answer that may be retried only, and asks its question again", async () => {
+        serveMessages([
+            makeMessage({ state: "unavailable", answer_html: "<p>No answer.</p>", can_retry: false }),
+            makeMessage({ id: 2, state: "unavailable", answer_html: "<p>No answer.</p>", can_retry: true }),
+        ]);
+        onRpc("ai.conversation", "app_retry", ({ args }) => {
+            expect.step(["app_retry", ...args]);
+            return {
+                conversation: makeConversation(),
+                message: makeMessage({ id: 3, answer_html: "", state: "pending" }),
+            };
+        });
+        await mountThread({ mode: MODE, onAsked: (conversation) => expect.step(["onAsked", conversation.id]) });
+        expect(".o_ai_assistant_retry").toHaveCount(1);
+        expect(".o_ai_assistant_answer:eq(1) .o_ai_assistant_retry").toHaveCount(1);
+
+        await contains(".o_ai_assistant_retry").click();
+        expect.verifySteps([["app_retry", [5], 2], ["onAsked", 5]]);
+        await waitFor(".o_ai_assistant_pending");
+        expect(".o_ai_assistant_retry").toHaveCount(0);
+        expect(".o_ai_assistant_question").toHaveCount(3);
     });
 });
 

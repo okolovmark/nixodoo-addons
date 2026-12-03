@@ -1,0 +1,9 @@
+// The draft's form sits in a pane, as in a dialog, where Odoo leaves the chatter
+// out too: beside the sheet on a wide screen it would not fit the pane. The pane
+// holds one record: no pager.
+.o_ai_assistant_draft_form {
+    .o-mail-Form-chatter,
+    .o_cp_pager {
+        display: none;
+    }
+}

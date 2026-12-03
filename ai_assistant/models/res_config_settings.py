@@ -100,13 +100,14 @@ class ResConfigSettings(models.TransientModel):
         string="AI Assistant breaker threshold",
         config_parameter="ai_assistant.circuit_threshold",
         default=CIRCUIT_THRESHOLD,
-        help="Consecutive failures after which Claude is skipped for the cooldown.",
+        help="Consecutive failures after which Claude is skipped for the cooldown. A mode without a threshold of its"
+        " own uses this one.",
     )
     ai_assistant_circuit_cooldown_seconds = fields.Integer(
         string="AI Assistant breaker cooldown (s)",
         config_parameter="ai_assistant.circuit_cooldown_seconds",
         default=CIRCUIT_COOLDOWN_SECONDS,
-        help="Seconds an open breaker skips Claude.",
+        help="Seconds an open breaker skips Claude. A mode without a cooldown of its own uses this one.",
     )
     ai_assistant_pending_stale_seconds = fields.Integer(
         string="Pending question timeout (s)",

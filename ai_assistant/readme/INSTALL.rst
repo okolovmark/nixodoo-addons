@@ -4,6 +4,10 @@ Install, from the OCA, ``queue_job`` (``OCA/queue``) and ``report_xlsx``
 with the module. ``test-requirements.txt`` at the root of the repository
 lists them as pip requirements, with the versions the tests run with.
 
+The module keeps stored fields on ``ai.conversation``, a ``mail.thread``
+model of ``ai_claude``: run ``-u ai_assistant`` with the Odoo service
+stopped.
+
 Answers run as jobs of ``queue_job``: run its job runner as its README says,
 and give the job channel a capacity (see Configuration).
 

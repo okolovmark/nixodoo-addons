@@ -9,7 +9,7 @@
                 </t>
                 <aside class="o_ai_assistant_sidebar col-12 col-md-4 col-xl-3 flex-column h-100 border-end d-md-flex"
                        t-att-class="this.state.isListShown ? 'd-flex' : 'd-none'">
-                    <div class="list-group list-group-flush border-bottom">
+                    <div t-if="this.hasReports" class="list-group list-group-flush border-bottom">
                         <button class="o_ai_assistant_reports list-group-item list-group-item-action d-flex align-items-center"
                                 type="button"
                                 t-att-class="{ active: this.state.page === 'reports' }"
@@ -53,6 +53,14 @@
                             <i class="oi" data-icon="arrow_back" aria-hidden="true"/>
                         </button>
                         <span class="o_ai_assistant_title fw-bold text-truncate" t-out="this.title"/>
+                        <div t-if="this.draft" class="o_ai_assistant_draft_toggle btn-group btn-group-sm ms-auto d-md-none" role="group" aria-label="Show the chat or the draft">
+                            <button class="btn" type="button"
+                                    t-att-class="this.state.isDraftShown ? 'btn-secondary' : 'btn-primary'"
+                                    t-on-click="() => this.state.isDraftShown = false">Chat</button>
+                            <button class="o_ai_assistant_show_draft btn" type="button"
+                                    t-att-class="this.state.isDraftShown ? 'btn-primary' : 'btn-secondary'"
+                                    t-on-click="() => this.state.isDraftShown = true">Draft</button>
+                        </div>
                     </div>
                     <t t-if="this.state.page === 'reports'">
                         <div t-if="this.state.reports.length" class="o_ai_assistant_report_list list-group list-group-flush flex-grow-1 flex-basis-0 overflow-auto">
@@ -93,10 +101,24 @@
                                   onLoaded.bind="this.onReportLoaded"
                                   onChanged.bind="this.loadReports"
                                   onDeleted.bind="this.onReportDeleted"/>
-                    <AiAssistantThread t-else=""
-                                       conversationId="this.state.conversationId"
-                                       onAsked.bind="this.onAsked"
-                                       onOpenReport.bind="this.openReport"/>
+                    <div t-else="" class="o_ai_assistant_chat d-flex flex-grow-1 flex-basis-0 overflow-hidden">
+                        <div class="flex-column min-w-0"
+                             t-att-class="{
+                                 'col-12 col-md-5 col-xxl-4': this.draft,
+                                 'flex-grow-1 flex-basis-0': !this.draft,
+                                 'd-none d-md-flex': this.draft and this.state.isDraftShown,
+                                 'd-flex': !this.draft or !this.state.isDraftShown
+                             }">
+                            <AiAssistantThread conversationId="this.state.conversationId"
+                                               mode="this.mode"
+                                               onAsked.bind="this.onAsked"
+                                               onOpenReport.bind="this.openReport"/>
+                        </div>
+                        <div t-if="this.draft" class="o_ai_assistant_draft flex-column flex-grow-1 flex-basis-0 min-w-0 overflow-auto border-start"
+                             t-att-class="this.state.isDraftShown ? 'd-flex' : 'd-none d-md-flex'">
+                            <AiAssistantDraft draft="this.draft" version="this.state.draftVersion" savers="this.draftSavers"/>
+                        </div>
+                    </div>
                 </section>
             </Layout>
         </div>

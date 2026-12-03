@@ -14,15 +14,21 @@ import {
 } from "@odoo/owl";
 import { BusPlugin } from "@bus/services/bus_plugin";
 import { deserializeDateTime, formatDate } from "@web/core/l10n/dates";
+import { _t } from "@web/core/l10n/translation";
 import { user } from "@web/core/user";
+import { humanSize } from "@web/core/utils/binary";
 import { useService } from "@web/core/utils/hooks";
+import { getDataURLFromFile } from "@web/core/utils/urls";
 
 export const APP_ANSWER_NOTIFICATION = "ai_assistant/app_answer";
+export const APP_DRAFT_NOTIFICATION = "ai_assistant/app_draft";
 
 /**
  * One AI Assistant conversation: its questions and answers and the composer.
  * Without a conversation it is a new chat, which the first question creates.
  * Answers arrive from a queue job; the bus carries each one once it is written.
+ * In a mode that takes files the composer attaches one to the question, and
+ * an answer its only model did not give may be retried.
  */
 export class AiAssistantThread extends Component {
     static template = "ai_assistant.AiAssistantThread";
@@ -31,16 +37,22 @@ export class AiAssistantThread extends Component {
         conversationId: t.or([t.number(), t.literal(false)]),
         // What the quick panel was opened on; the full page has none.
         screen: t.object().optional(),
+        // The app's mode, as app_mode returns it; the quick panel is the app itself.
+        mode: t.object().optional(),
         onAsked: t.function(),
         onOpenReport: t.function(),
     });
     messagesRef = signal.ref();
     composerRef = signal.ref();
+    fileInputRef = signal.ref();
 
     setup() {
         this.orm = useService("orm");
         this.ui = useService("ui");
-        this.state = proxy({ messages: [], draft: "", isSending: false });
+        this.notification = useService("notification");
+        this.state = proxy({ messages: [], draft: "", fileName: "", isSending: false });
+        // The chosen File stays out of the proxy: FileReader reads no proxy.
+        this.file = null;
         // The answers the bus carried, by message id: one may arrive before the app_ask or app_messages
         // response that still holds its question as pending.
         this.answers = new Map();
@@ -132,6 +144,69 @@ export class AiAssistantThread extends Component {
         return Boolean(this.state.draft.trim()) && !this.isWaiting;
     }
 
+    get modeKey() {
+        return this.props.mode?.key || false;
+    }
+
+    get fileTypes() {
+        return this.props.mode?.file_types || [];
+    }
+
+    get placeholder() {
+        return this.modeKey ? _t("Ask %(mode)s", { mode: this.props.mode.label }) : _t("Ask the AI Assistant");
+    }
+
+    onFileChange(ev) {
+        const [file] = ev.target.files;
+        ev.target.value = "";
+        if (!file) {
+            return;
+        }
+        const refusal = this.fileRefusal(file);
+        if (refusal) {
+            this.notification.add(refusal, { type: "danger" });
+            return;
+        }
+        this.file = file;
+        this.state.fileName = file.name;
+    }
+
+    /** Why the mode refuses `file`, as the server would; false for a file it takes. The picker's accept
+     * filter is a hint only: a drop or "All files" passes it. */
+    fileRefusal(file) {
+        const { label, max_file_bytes } = this.props.mode;
+        const extension = file.name.includes(".") ? `.${file.name.split(".").pop().toLowerCase()}` : "";
+        if (!this.fileTypes.includes(extension)) {
+            return _t(
+                "The file %(name)s has a type that %(mode)s does not read. Attach a file of type %(types)s.",
+                { name: file.name, mode: label, types: this.fileTypes.join(", ") }
+            );
+        }
+        if (file.size > max_file_bytes) {
+            return _t(
+                "The file %(name)s is %(size)s, larger than the %(max)s that %(mode)s takes. Attach a smaller file.",
+                { name: file.name, size: humanSize(file.size), max: humanSize(max_file_bytes), mode: label }
+            );
+        }
+        return false;
+    }
+
+    removeFile() {
+        this.file = null;
+        this.state.fileName = "";
+    }
+
+    /** The chosen file as app_ask takes it: null without one, false when it was removed or replaced while it
+     * was read, which stops the send. */
+    async fileAttachment() {
+        const file = this.file;
+        if (!file) {
+            return null;
+        }
+        const dataUrl = await getDataURLFromFile(file);
+        return this.file === file && { name: file.name, data: dataUrl.split(",")[1] };
+    }
+
     answerHtml(message) {
         return markup(message.answer_html);
     }
@@ -150,12 +225,24 @@ export class AiAssistantThread extends Component {
         }
         this.state.isSending = true;
         try {
-            const result = await this.orm.call("ai.conversation", "app_ask", [this.state.draft], {
+            const kwargs = {
                 conversation_id: this.props.conversationId || false,
                 screen: this.props.screen,
                 allowed_company_ids: user.context.allowed_company_ids,
-            });
+            };
+            if (this.modeKey) {
+                kwargs.mode = this.modeKey;
+            }
+            const attachment = await this.fileAttachment();
+            if (attachment === false) {
+                return;
+            }
+            if (attachment) {
+                kwargs.attachment = attachment;
+            }
+            const result = await this.orm.call("ai.conversation", "app_ask", [this.state.draft], kwargs);
             this.state.draft = "";
+            this.removeFile();
             if (result.conversation.id === this.props.conversationId) {
                 this.showMessage(result.message);
             } else {
@@ -171,6 +258,24 @@ export class AiAssistantThread extends Component {
         if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
             ev.preventDefault();
             this.send();
+        }
+    }
+
+    async retry(message) {
+        if (this.isWaiting) {
+            return;
+        }
+        this.state.isSending = true;
+        try {
+            const result = await this.orm.call("ai.conversation", "app_retry", [
+                [this.props.conversationId],
+                message.id,
+            ]);
+            message.can_retry = false;
+            this.showMessage(result.message);
+            this.props.onAsked(result.conversation);
+        } finally {
+            this.state.isSending = false;
         }
     }
 

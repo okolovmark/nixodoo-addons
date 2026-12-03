@@ -1,3 +1,6 @@
+import base64
+import binascii
+import io
 import json
 import logging
 import math
@@ -12,6 +15,7 @@ from html.entities import html5
 import markupsafe
 from lxml import etree
 from lxml import html as lxml_html
+from PIL import Image
 from psycopg2 import errors as pg_errors
 
 from odoo import Command, api, fields, models
@@ -19,8 +23,11 @@ from odoo.exceptions import AccessError, MissingError
 from odoo.fields import Domain
 from odoo.tools import SQL, frozendict, html2plaintext
 from odoo.tools.constants import IN_MAX
+from odoo.tools.image import get_webp_size
+from odoo.tools.pdf import PdfReader
 from odoo.tools.sql import escape_like_value
 
+from odoo.addons.ai_claude.models.ai_claude_gateway import CLAUDE_1M_CONTEXT_MODELS
 from odoo.addons.base.models.ir_attachment import condition_values
 from odoo.addons.mail.models.mail_message import MAX_COMODELS_FOR_DOMAIN, MAX_SEARCH_LIMIT
 
@@ -51,6 +58,8 @@ from ..utils.report_spec import (
 )
 
 _logger = logging.getLogger(__name__)
+# The (mode, tool) names a clash was logged for: the definitions are read on every tool call.
+_logged_tool_clashes = set()
 
 ASSISTANT_PREFIX = "ai_assistant"
 
@@ -784,6 +793,25 @@ ASSISTANT_CLAUDE_MAX_TOKENS = 16000
 REPORT_MAX_TOKENS = 200000
 # Stands in report_save's description for the reply's token cap, claude_max_tokens, filled per question.
 REPLY_TOKENS_PLACEHOLDER = "{claude_max_tokens}"
+# Well under the 128 MB the Messages API takes in one request: an answer's documents and images go as base64 in
+# each later request, held in the job's memory and uploaded again every tool round.
+MAX_ANSWER_BLOCK_CHARS = 24 * 1024 * 1024
+# PDF pages by the context window, not the API's 600 (100 under 1M tokens): at about 2-4k tokens a page, 50 pages
+# can already fill a 200k-token window.
+MAX_ANSWER_PDF_PAGES = 200
+UNDER_1M_MAX_ANSWER_PDF_PAGES = 50
+# The Messages API's limit per request on images: 600 with a 1M-token context window, 100 under it
+# (platform.claude.com/docs/en/build-with-claude/vision).
+MAX_ANSWER_IMAGES = 600
+UNDER_1M_MAX_ANSWER_IMAGES = 100
+# The API refuses an image wider or taller than 8000 px, and one past 3000 px in a request of more than 20 images,
+# those of its earlier turns and tool results included.
+MAX_IMAGE_SIDE = 8000
+MANY_IMAGES = 20
+MANY_IMAGES_MAX_SIDE = 3000
+# The image formats the API takes that PIL reads in Odoo, by their PIL names: Odoo registers no WEBP plugin.
+PIL_IMAGE_FORMATS = ("JPEG", "PNG", "GIF")
+BASE64_BLOCK_TYPES = ("document", "image")
 MAX_REPORT_TITLE_CHARS = 120
 MAX_REPORT_PAGE_CHARS = 100000
 REPORT_TABLE_NAME_PROPERTY = {
@@ -1193,6 +1221,65 @@ def filled_placeholders(text, values):
     for placeholder, value in values.items():
         text = text.replace(placeholder, value)
     return text
+
+
+def base64_blocks(content):
+    """The document and image blocks of a tool's `content` whose source is base64 data; none in a text."""
+    if not isinstance(content, list):
+        return []
+    return [
+        block
+        for block in content
+        if isinstance(block, dict)
+        and block.get("type") in BASE64_BLOCK_TYPES
+        and isinstance(block.get("source"), dict)
+        and block["source"].get("type") == "base64"
+    ]
+
+
+def base64_block_counts(content):
+    """(base64 characters, PDF pages, images, images with a side past MANY_IMAGES_MAX_SIDE) of the document and
+    image blocks of a tool's `content`, as the request carries them."""
+    blocks = base64_blocks(content)
+    image_sides = [image_longest_side(block["source"].get("data")) for block in blocks if block["type"] == "image"]
+    return (
+        sum(len(block["source"].get("data") or "") for block in blocks),
+        sum(pdf_page_count(block["source"].get("data")) for block in blocks if block["type"] == "document"),
+        len(image_sides),
+        sum(side > MANY_IMAGES_MAX_SIDE for side in image_sides),
+    )
+
+
+def answer_block_limits(models):
+    """(PDF pages, images) one answer may send to any of `models`: those for a context window under 1M tokens
+    unless each is in CLAUDE_1M_CONTEXT_MODELS."""
+    if models and all(model in CLAUDE_1M_CONTEXT_MODELS for model in models):
+        return MAX_ANSWER_PDF_PAGES, MAX_ANSWER_IMAGES
+    return UNDER_1M_MAX_ANSWER_PDF_PAGES, UNDER_1M_MAX_ANSWER_IMAGES
+
+
+def pdf_page_count(data):
+    """The pages of the PDF in the base64 text `data`; a PDF the reader cannot parse counts as one."""
+    try:
+        return len(PdfReader(io.BytesIO(base64.b64decode(data)), strict=False).pages)
+    except Exception:  # noqa: BLE001 -- PyPDF2 raises errors of many kinds on a damaged file
+        return 1
+
+
+def image_longest_side(data):
+    """The longer side in pixels of the image in the base64 text `data`, a WEBP's read from its header as Odoo
+    reads it; 0 for an image that cannot be read or in a format the API does not take."""
+    try:
+        raw = base64.b64decode(data)
+        if raw[:4] == b"RIFF" and raw[8:15] == b"WEBPVP8":
+            return max(get_webp_size(raw) or (0,))
+        with Image.open(io.BytesIO(raw), formats=PIL_IMAGE_FORMATS) as image:
+            return max(image.size)
+    except Image.DecompressionBombError:
+        # PIL opens no image past 2 * MAX_IMAGE_PIXELS, which only one with a side past MAX_IMAGE_SIDE reaches.
+        return math.inf
+    except Exception:  # noqa: BLE001 -- PIL and the WEBP header reader raise errors of many kinds on a damaged file
+        return 0
 
 
 def with_patterns_after(patterns, runs_after):
@@ -5210,9 +5297,9 @@ class AiAssistantTools(models.AbstractModel):
         ]
 
     @api.model
-    def _question_context(self, context_model=None, res_id=None):
-        """The context block of a question: the employee, now in their timezone, their companies, the record; the
-        URL tokens in their names redacted."""
+    def _question_context(self, context_model=None, res_id=None, extra_lines=()):
+        """The context block of a question: the employee, now in their timezone, their companies, the record, then
+        `extra_lines`; the URL tokens in their names redacted."""
         self._check_runs_as_employee()
         user = self.env.user
         timezone = user.tz or "UTC"
@@ -5224,6 +5311,7 @@ class AiAssistantTools(models.AbstractModel):
         ]
         if context_model:
             lines.append(self._context_record_line(context_model, res_id))
+        lines.extend(extra_lines)
         return "<context>\n%s\n</context>" % self._without_url_tokens("\n".join(lines))
 
     @api.model
@@ -5255,25 +5343,69 @@ class AiAssistantTools(models.AbstractModel):
             yield
 
     @api.model
+    def _assistant_mode(self):
+        """The AssistantMode of the question the tools answer; None outside a mode, which gets the read tools alone."""
+        return self.env["ai.assistant.engine"]._assistant_modes().get(self.env.context.get("ai_assistant_mode"))
+
+    @api.model
+    def _builtin_tool_definitions(self):
+        """The definitions, as written, of this module's tools the question's mode offers: the read tools, and the
+        report tools in the AI Assistant app."""
+        mode = self._assistant_mode()
+        definitions = TOOL_DEFINITIONS if mode is None or mode.read_tools else []
+        if mode and mode.report_tools:
+            definitions = definitions + REPORT_TOOL_DEFINITIONS
+        return definitions
+
+    @api.model
+    def _mode_tool_definitions(self):
+        """The definitions of the tools of the question's mode's own tools model, but one named like a tool of
+        this module or a server tool of the mode, which is left out and logged once per process."""
+        mode = self._assistant_mode()
+        if not (mode and mode.tools_model):
+            return []
+        taken_names = TOOL_NAMES + REPORT_TOOL_NAMES + tuple(tool.get("name") for tool in mode.server_tools)
+        definitions = []
+        for definition in self.env[mode.tools_model]._ai_tool_definitions():
+            clash = (mode.key, definition["name"])
+            if definition["name"] not in taken_names:
+                definitions.append(definition)
+            elif clash not in _logged_tool_clashes:
+                _logged_tool_clashes.add(clash)
+                _logger.error(
+                    "ai assistant: the %s mode's tool %s is named like a tool of the AI Assistant or a server tool"
+                    " of the mode and is left out",
+                    *clash,
+                )
+        return definitions
+
+    @api.model
     def _tool_names(self):
-        """The tools of the question's mode: the report tools only in the AI Assistant app."""
-        if self.env.context.get("ai_assistant_mode") == "app":
-            return TOOL_NAMES + REPORT_TOOL_NAMES
-        return TOOL_NAMES
+        """The tools of the question's mode that `_execute` runs: the API runs the mode's server tools."""
+        return tuple(
+            definition["name"] for definition in self._builtin_tool_definitions() + self._mode_tool_definitions()
+        )
 
     @api.model
     def _tool_definitions(self):
-        """The definitions of the tools of the question's mode, their descriptions in the words of `_tool_texts`,
-        report_save's naming the reply's token cap."""
+        """The definitions of the tools of the question's mode: its server tools first, so the cache mark falls
+        on a function tool, then this module's, their descriptions in the words of `_tool_texts`, report_save's
+        naming the reply's token cap, then the mode's own."""
+        mode = self._assistant_mode()
         texts = {"{%s}" % key: text for key, text in self._tool_texts().items()}
-        definitions = TOOL_DEFINITIONS
-        if self.env.context.get("ai_assistant_mode") == "app":
-            max_tokens = self._assistant_int_param("claude_max_tokens", ASSISTANT_CLAUDE_MAX_TOKENS)
+        if mode and mode.report_tools:
+            if mode.settings_prefix:
+                max_tokens = self.env["ai.assistant.engine"]._mode_settings(mode)["claude_max_tokens"]
+            else:
+                max_tokens = self._assistant_int_param("claude_max_tokens", ASSISTANT_CLAUDE_MAX_TOKENS)
             texts[REPLY_TOKENS_PLACEHOLDER] = str(max_tokens)
-            definitions = TOOL_DEFINITIONS + REPORT_TOOL_DEFINITIONS
         return [
-            {**definition, "description": filled_placeholders(definition["description"], texts)}
-            for definition in definitions
+            *(mode.server_tools if mode else ()),
+            *(
+                {**definition, "description": filled_placeholders(definition["description"], texts)}
+                for definition in self._builtin_tool_definitions()
+            ),
+            *self._mode_tool_definitions(),
         ]
 
     @api.model
@@ -5291,23 +5423,98 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _check_arguments(self, name, arguments):
-        """The arguments' keys and top-level types are those of the tool's schema, so a tool the API does not
-        hold to its schema (report_save is not strict) is refused in words naming the key, not on a TypeError."""
-        properties = next(
-            definition["input_schema"]["properties"]
-            for definition in TOOL_DEFINITIONS + REPORT_TOOL_DEFINITIONS
-            if definition["name"] == name
-        )
-        if not isinstance(arguments, dict) or set(arguments) != set(properties):
+        """The arguments' keys and top-level types are those of the tool's schema, every required key given, so a
+        tool the API does not hold to its schema (report_save is not strict) is refused in words naming the key,
+        not on a TypeError."""
+        definitions = TOOL_DEFINITIONS + REPORT_TOOL_DEFINITIONS
+        if name not in TOOL_NAMES + REPORT_TOOL_NAMES:
+            definitions = self._mode_tool_definitions()
+        input_schema = next(definition["input_schema"] for definition in definitions if definition["name"] == name)
+        properties = input_schema.get("properties", {})
+        required = input_schema.get("required", [])
+        if not isinstance(arguments, dict) or not set(required) <= set(arguments) <= set(properties):
             found = ", ".join(sorted(arguments)) if isinstance(arguments, dict) else type(arguments).__name__
-            raise AiToolError("%s takes the arguments %s, not %s." % (name, ", ".join(properties), found or "none"))
+            raise AiToolError(
+                "%s takes the arguments %s, not %s." % (name, ", ".join(properties) or "none", found or "none")
+            )
         for key, schema in properties.items():
+            if key not in arguments:
+                continue
             expected = ARGUMENT_TYPES.get(schema.get("type"))
             value = arguments[key]
             if expected and (
                 not isinstance(value, expected) or (isinstance(value, bool) and schema["type"] != "boolean")
             ):
                 raise AiToolError("The argument %s of %s takes a JSON %s." % (key, name, schema["type"]))
+
+    @api.model
+    def _mode_tool_call(self, name, arguments):
+        """(payload, row_count) of a tool of the question's mode's tools model, run as the employee in a tool
+        scope, which `_execute` opens.
+
+        What the tool writes through its env is rolled back with the scope,
+        so the job's transaction never holds a row it locked through the
+        Claude calls to come: the tool writes its draft in a cursor of its
+        own, as AssistantMode says. The payload is text, a dict sent as JSON,
+        or a list of content blocks.
+        """
+        return self.env[self._assistant_mode().tools_model]._ai_tool_call(name, arguments)
+
+    @api.model
+    def _check_content_blocks(self, blocks):
+        """Fail, naming why, on blocks the API would refuse or the context not hold, which would end the whole
+        answer: base64 data that is no text, a document that is no PDF, an image with a side past MAX_IMAGE_SIDE,
+        or documents and images past MAX_ANSWER_BLOCK_CHARS of base64, past the answer_block_limits of the models
+        the answer may go to (ai_assistant_answer_models), or past MANY_IMAGES with one whose side is past
+        MANY_IMAGES_MAX_SIDE, with those the answer's earlier tool calls returned (ai_assistant_answer_block_chars,
+        ai_assistant_answer_pdf_pages, ai_assistant_answer_images, ai_assistant_answer_large_images)."""
+        for block in base64_blocks(blocks):
+            data = block["source"].get("data") or ""
+            if not isinstance(data, str):
+                raise AiToolError("The tool returned %s data that is not base64 text." % block["type"])
+            if block["type"] == "image" and image_longest_side(data) > MAX_IMAGE_SIDE:
+                raise AiToolError(
+                    "The tool returned an image wider or taller than %s px, which the API refuses. Read a smaller"
+                    " image." % MAX_IMAGE_SIDE
+                )
+            if block["type"] != "document":
+                continue
+            try:
+                header = base64.b64decode(data[:8])
+            except (binascii.Error, ValueError):
+                header = b""
+            if not header.startswith(b"%PDF"):
+                raise AiToolError("The tool returned a document that is not a PDF.")
+        block_chars, pdf_pages, images, large_images = base64_block_counts(blocks)
+        context = self.env.context
+        earlier_chars = context.get("ai_assistant_answer_block_chars") or 0
+        if earlier_chars + block_chars > MAX_ANSWER_BLOCK_CHARS:
+            raise AiToolError(
+                "The tool returned %.1f MB of documents and images in base64 and this answer's earlier tools %.1f MB:"
+                " together past the %.1f MB one answer may send to the API. Read fewer or smaller files."
+                % tuple(chars / (1024 * 1024) for chars in (block_chars, earlier_chars, MAX_ANSWER_BLOCK_CHARS))
+            )
+        max_pages, max_images = answer_block_limits(context.get("ai_assistant_answer_models"))
+        earlier_pages = context.get("ai_assistant_answer_pdf_pages") or 0
+        if earlier_pages + pdf_pages > max_pages:
+            raise AiToolError(
+                "The tool returned PDFs of %s pages and this answer's earlier tools %s: together past the %s pages"
+                " one answer may send to the API. Read fewer or shorter PDFs." % (pdf_pages, earlier_pages, max_pages)
+            )
+        earlier_images = context.get("ai_assistant_answer_images") or 0
+        if earlier_images + images > max_images:
+            raise AiToolError(
+                "The tool returned %s images and this answer's earlier tools %s: together past the %s images one"
+                " answer may send to the API. Read fewer images." % (images, earlier_images, max_images)
+            )
+        earlier_large_images = context.get("ai_assistant_answer_large_images") or 0
+        if earlier_images + images > MANY_IMAGES and earlier_large_images + large_images:
+            raise AiToolError(
+                "The tool returned %s images and this answer's earlier tools %s: past %s images in one request the API"
+                " takes none wider or taller than %s px, and %s of these and %s of the earlier ones are. Read fewer"
+                " or smaller images."
+                % (images, earlier_images, MANY_IMAGES, MANY_IMAGES_MAX_SIDE, large_images, earlier_large_images)
+            )
 
     @api.model
     def _execute(self, name, arguments):
@@ -5326,14 +5533,22 @@ class AiAssistantTools(models.AbstractModel):
                     with self._tool_scope():
                         payload, documents = self._tool_module_docs(**arguments)
                     row_count = len(documents)
+                elif name not in TOOL_NAMES + REPORT_TOOL_NAMES:
+                    with self._tool_scope():
+                        payload, row_count = self._mode_tool_call(name, arguments)
+                    if isinstance(payload, list):
+                        self._check_content_blocks(payload)
                 else:
                     with self._tool_scope():
                         payload, row_count = getattr(self, f"_tool_{name}")(**arguments)
             if name in ROW_TOOLS:
                 payload = self._within_result_cap(payload, ROW_TOOLS[name])
                 row_count = len(payload[ROW_TOOLS[name]])
+            # A list is content blocks, a PDF document for one, which the API reads as they are.
             content = (
-                payload if isinstance(payload, str) else json.dumps(payload, default=json_value, ensure_ascii=False)
+                payload
+                if isinstance(payload, (str, list))
+                else json.dumps(payload, default=json_value, ensure_ascii=False)
             )
         except AiAccessError as exc:
             outcome, content = "denied", f"Not available: {exc}"
@@ -5347,6 +5562,8 @@ class AiAssistantTools(models.AbstractModel):
         except Exception as exc:  # noqa: BLE001 -- Odoo's own text may name records it read as superuser
             _logger.warning("ai assistant: the tool %s failed unexpectedly", name, exc_info=True)
             outcome, content = "error", "The tool failed on an unexpected %s: check its arguments." % type(exc).__name__
+        if outcome != "ok":
+            row_count = 0
         self.env["ai.assistant.tool.call"]._log(
             {
                 "user_id": self.env.uid,

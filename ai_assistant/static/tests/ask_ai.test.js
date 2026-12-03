@@ -191,6 +191,14 @@ describe("a notification of an AI Assistant conversation", () => {
     describe.current.tags("desktop");
 
     function serveApp() {
+        onRpc("ai.conversation", "app_mode", () => ({
+            key: false,
+            label: "AI Assistant",
+            file_types: [],
+            max_file_bytes: 0,
+            report_tools: true,
+            can_retry: false,
+        }));
         onRpc("ai.conversation", "app_conversations", () => [
             { id: 5, name: "Where is our office?", date_last: "2026-11-20 10:00:00", res_model: false, res_id: false },
         ]);

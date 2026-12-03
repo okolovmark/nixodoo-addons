@@ -1,8 +1,9 @@
 @startuml answer_flow
 ' Odoo 20 - how the AI Assistant answers one question:
 ' Ask AI: ai.assistant.exchange.ask_ai -> _ask_ai_enqueue -> queue job _ask_ai_answer;
-' app: ai.conversation.app_ask -> _app_enqueue -> queue job _app_answer;
+' app: ai.conversation.app_ask (or app_retry) -> _app_enqueue -> queue job _app_answer;
 ' new answer: ai.assistant.exchange.action_send_new_answer -> either job, as the asker;
+' a mode: the AssistantMode of ai.assistant.engine._assistant_modes picks prompt, tools, models;
 ' all -> ai.assistant.engine._answer -> ai.claude.gateway._claude_chain
 ' (tool loop, ai_claude) -> ai.assistant.tools._execute per tool call
 ' -> _ask_ai_finish / _app_finish through _in_own_cursor;
@@ -31,7 +32,12 @@ if (Ask AI?) then (yes)
   by the employee, subtype Ask AI (notifies nobody);
 else (app)
   :question added to the employee's conversation,
-  which keeps the screen it was asked from;
+  which keeps the screen it was asked from and its mode;
+  note right
+    In a mode: the mode's group checked, and its file
+    (type, size, name) before anything is created,
+    then kept as an attachment of the question.
+  end note
 endif
 :ai.assistant.exchange row, pending, with the
 companies selected when it was asked;
@@ -48,10 +54,10 @@ end note
 (one per question; a new answer's runs as the asker);
 
 partition "queue job" {
-  if (checks again: group;\nfor Ask AI the record) then (refused)
-    :closed as Unavailable and refused,
-    in a short transaction of its own,
-    without asking Claude;
+  if (checks again: group; in a mode its group;\nfor Ask AI the record) then (refused)
+    :closed as Unavailable and refused, with the
+    reason decided at the check, in a short
+    transaction of its own, without asking Claude;
     if (new answer?) then (yes)
       :nothing posted, nobody told;
     elseif (Ask AI?) then (yes)
@@ -64,11 +70,15 @@ partition "queue job" {
     stop
   else (allowed)
   endif
-  :system prompt + history (last 10 answered questions
-  before the question, each with its latest answer)
-  + context block (employee, now, companies,
-  record or screen) + question;
-  :_claude_chain: claude_models in order;
+  :system prompt (+ the mode's prompt) + history (last 10
+  answered questions before the question, each with its
+  latest answer and its file's name) + context block
+  (employee, now, companies, record or screen; in a mode
+  the file and what
+  _ai_mode_prepare gives, run in a rolled-back savepoint)
+  + question;
+  :_claude_chain: claude_models in order
+  (a mode's own models; without fallback the first only);
   repeat
     :Claude call (system prompt, tools and latest
     tool results marked for prompt caching);
@@ -80,6 +90,13 @@ partition "queue job" {
         Access (ir.access), companies, field groups,
         then the AI deny list.
         Errors are results the model reads.
+        A mode's tools write its draft only, in a cursor
+        of their own; its server tools run at Anthropic,
+        bounded by the mode's max_uses.
+        Documents and images returned in one answer:
+        24 MiB of base64; 200 PDF pages and 600 images
+        when every model of the chain runs a 1M-token
+        context, else 50 pages and 100 images.
       end note
     else (no)
     endif

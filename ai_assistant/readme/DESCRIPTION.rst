@@ -7,8 +7,13 @@ internal user has it, in two places:
 * the **AI Assistant** app: conversations on a full page or in a quick panel
   from the systray, and AI reports.
 
-It only reads: it creates, changes and deletes no record and never offers
-to. The one thing it saves is an AI report, the employee's own page. It
+Other modules add **modes** of the app, each under its own menu, with its
+own prompt, tools and access group (see Modes).
+
+Its own tools only read: they create, change and delete no record and never
+offer to. The one thing it saves is an AI report, the employee's own page.
+A mode's tools may also write that mode's own draft records, never a
+business record (see How to add a mode). It
 answers on Claude only, the models of ``claude_models`` in order (Sonnet 5.5,
 then Haiku 5.5), never on another model: when no Claude model answers,
 nobody does. It answers in the language of the question, gives times in the
@@ -60,7 +65,8 @@ reports*; administrators also have *Review* and *Configuration* (see
 Administration). A conversation is named after its first
 question and kept until its owner deletes it, which deletes its questions
 and answers; the AI reports it saved stay in *My reports*. An employee sees
-only their own conversations.
+only their own conversations; the app and the quick panel list those
+outside any mode, and each mode lists its own.
 
 The magic-wand icon in the systray opens a quick panel over the current
 screen and carries it: the window action's model and, on a form, the record
@@ -73,6 +79,54 @@ limit. While an answer is written the composer waits; each answer has
 rating back. A new answer an administrator sends shows in the conversation
 as an answer quoting the question it answers again (see To Review).
 
+Back over the breadcrumb from a record an answer or the draft led to, the
+app shows the conversation or page it left, and on a phone the same list,
+thread or draft.
+
+**Modes**
+
+A mode is a way of asking the AI Assistant that another module adds (see How
+to add a mode). It opens from that module's menu as the AI Assistant app
+titled with the mode's name. It has a prompt of its own and may have its own
+tools, access group and Claude settings. Ask AI and the app itself are the
+AI Assistant's own two modes. In a mode:
+
+* the list holds the employee's conversations of that mode only, and a
+  conversation stays in the mode it was started in; the composer reads *Ask*
+  and the mode's name; *My reports* is there only when the mode has the AI
+  report tools;
+* a user needs the *AI Assistant* group and the mode's group to open, read,
+  rate, ask or retry; the answer job checks both again. A question whose
+  asker lost the mode, or whose mode is no longer installed, is refused, and
+  the refusal names the mode, or says *this assistant mode* once the mode is
+  gone. The question keeps the reason (*Asker lost the mode* or *Mode
+  removed*) as it stood when it was refused;
+* a mode that reads files has a paperclip in the composer: one file per
+  question, of the mode's types and up to its size. The file is checked
+  before anything is created (type by extension, size, readable content);
+  its name loses any folder path, control characters and line breaks, and is
+  cut to 120 characters with its extension kept. It is kept as an
+  attachment of the question, deleted with it, and the question's context
+  block names it with its size;
+* the draft the mode's tools keep for the conversation, one record, shows
+  as its form beside the thread on a desktop, without its chatter or pager;
+  a phone shows the thread or the draft, switched by *Chat* and *Draft*. A
+  draft the tools set while the employee waits shows at once, and each
+  answer reloads the form. Unsaved changes are saved before the app reloads
+  the form or leaves it; a save that fails keeps the user on the draft with
+  their changes, and once they save or discard them the form shows the
+  draft or answer that arrived meanwhile. A draft the employee may not read
+  is not shown;
+* in a mode that asks only its first Claude model (no fallback), an
+  unanswered question gets *Retry* while it is the latest of its
+  conversation, was not refused and did not run out of tool rounds or time.
+  *Retry* asks it again as a new question, with a copy of its file; two
+  presses queue one question.
+
+A link to a conversation of a mode, such as the mail of a new answer, opens
+the app in that mode:
+``/odoo/action-ai_assistant.app?conversation_id=<id>&mode=<key>&menu_id=<menu>``.
+
 **How an answer is made**
 
 ``readme/answer_flow.puml`` draws one question.
@@ -81,8 +135,9 @@ A question is an ``ai.assistant.exchange`` row, answered by one queue job on
 the channel ``root.ai_assistant``. The row keeps the companies selected in
 the switcher when the question was asked, the current one first; the answer
 reads in those the employee still works in, or in their main company when
-none is left. When the job runs, the employee's group and, for Ask AI, their
-access to the record and the deny list are checked again. A question refused
+none is left. When the job runs, the employee's group, in a mode the mode's
+group, and, for Ask AI, their access to the record and the deny list are
+checked again. A question refused
 then is closed as *Unavailable* without asking Claude: nothing is posted on
 the record, and an Ask AI asker alone gets a notification that they no longer
 have access to the AI Assistant or to the record; in the app the refusal shows
@@ -96,12 +151,16 @@ runs the tool loop of ``ai.claude.gateway._claude_chain``
 rounds of tool calls and ``claude_tool_budget_seconds`` (300) from its first
 call; a tool asked for past the budget is not run. A model that reaches
 either limit ends the question without an answer: the next model would meet
-the same limit.
+the same limit. In a mode the mode's prompt follows the shared one, the
+context block adds the question's file and what the mode prepares for the
+question, and the tools, models and limits are the mode's (see How to add a
+mode).
 
 The history is the last 10 answered questions asked before the question,
 oldest first: the record's for Ask AI, the conversation's in the app. Each
 goes with its latest answer: a new answer takes the place of the answer it
-answers again.
+answers again. An earlier question's file is named with its size; only the
+tools of the question it is attached to read it.
 
 The job's own transaction writes nothing; the answer is written in a short
 transaction of its own, only while the question is still pending, so a
@@ -778,7 +837,10 @@ Claude answered none of at least 3 questions in 30 minutes, it mails the
 incident recipients, and again when Claude answers. A question that ran out
 of tool rounds or time counts for neither: Claude answered, the question
 needed more lookups. The AI Assistant has a Claude circuit breaker of its
-own.
+own. A mode with Claude settings of its own has its own breaker too, and the
+cron checks it apart, over that mode's questions only, its mail naming
+*AI Assistant (<mode>)*; those questions count for neither the AI
+Assistant's breaker nor its check.
 
 **To Review**
 
@@ -788,7 +850,14 @@ closed it. *Review > To Review* lists these answers, the newest first;
 *Assistant Answers* has the same filter, *To Review*, next to *Fixed* and
 *Dismissed*. An answer's form shows *To Review*, *Review*, *Reviewed by*
 and *Reviewed on*, the answer it is a new answer to, and the new answers
-sent to it.
+sent to it; for a question of a mode, the mode by its label, its file, the
+question it retries and why it was refused. The list has an optional
+*Mode* column, and the search a *Mode* group. Both show the label stored
+when the question was asked, in English whatever the asker's language,
+which the question keeps once the module that adds the mode is
+uninstalled. The group is by that label: the questions asked before a
+mode's label was renamed stay under the old one, and two modes with one
+English label share a group.
 
 The review buttons are for Settings administrators. *Fixed* and *Dismiss*,
 on the form of an answer to review or on a selection in the list, close
@@ -801,14 +870,15 @@ covered* or not answered, to review or closed, asks the AI Assistant the
 question again after a confirmation. It is refused with the reason, and
 nothing changes, while a new answer to the question is still being
 written, or when the asker is archived, no longer has the *AI Assistant*
-group, no longer has any of the companies the question was asked in or,
-for Ask AI, may no longer Ask AI on the record (it was deleted, they may no
+group, no longer has any of the companies the question was asked in, for
+a question of a mode, lost the mode's group or the mode is gone or, for
+Ask AI, may no longer Ask AI on the record (it was deleted, they may no
 longer read it, or the AI deny list holds it). Otherwise the answer is
 marked *Fixed* if it is still to review (a *Dismissed* one stays so), and
 the new answer is queued to run as the asker: in their language and
 timezone, with their rights, on the same record or screen, in the
-companies of the question they still have, with the history from before
-the question.
+companies of the question they still have, in the question's mode with a
+copy of its file, with the history from before the question.
 
 The new answer replies to the question:
 
@@ -865,9 +935,127 @@ What an organisation changes is in methods its module overrides, calling
   errors), ``_model_modules`` (the modules whose READMEs may document a
   model), ``_module_docs_modules`` and ``_docs_floor_module_names``;
 * ``ai.assistant.engine``: ``_system_prompt_parts`` (the organisation, the
-  paragraph on models that are not installed, whom to ask) and
-  ``_default_claude_key_env`` (see Configuration);
+  paragraph on models that are not installed, whom to ask),
+  ``_default_claude_key_env`` (see Configuration) and ``_assistant_modes``
+  (see How to add a mode);
 * ``ai.assistant.exchange``: ``_incident_recipients``.
 
 The shipped words name no organisation: *our* Odoo, *an administrator*,
 *Odoo*, *modules*.
+
+**How to add a mode**
+
+A module adds a mode by overriding ``ai.assistant.engine._assistant_modes``,
+which returns the modes by key: ``super()``'s and an ``AssistantMode``
+(``odoo.addons.ai_assistant.models.ai_assistant_mode``) of its own::
+
+    @api.model
+    def _assistant_modes(self):
+        return {
+            **super()._assistant_modes(),
+            "my_mode": AssistantMode(
+                key="my_mode",
+                label=self.env._("My mode"),
+                prompt="...",
+                group="my_module.group_my_mode",
+                tools_model="my.mode.tools",
+                file_types=(".pdf",),
+                max_file_bytes=10 * 1024 * 1024,
+                settings_prefix="my_module",
+                fallback=False,
+            ),
+        }
+
+* ``key`` is kept on its conversations and questions (*Mode*); ``label``
+  names the mode in the app, its refusals and its incident mail. ``record``
+  and ``app`` are taken.
+* ``prompt`` follows the shared system prompt.
+* ``group``: the XML id of the group a user needs on top of *AI Assistant*.
+* ``read_tools`` (on) offers this module's read tools, ``report_tools``
+  (off) the AI report tools and *My reports*.
+* ``tools_model``: the model of the mode's own tools (below).
+* ``server_tools``: Anthropic's own tool definitions, such as web search,
+  which the API runs; they go before the function tools.
+* ``file_types``: the lower-case extensions, dot included, a question may
+  attach, up to ``max_file_bytes``; without them the mode takes no file.
+* ``settings_prefix``: the mode reads its Claude settings under this prefix,
+  with ``defaults`` (see Configuration), and has a breaker and an incident
+  check of its own. Without it the mode asks with the AI Assistant's
+  settings, on its breaker.
+* ``fallback`` (on): when off, only the first model is asked, and an
+  unanswered question may be retried.
+
+The tools model has three methods:
+
+* ``_ai_tool_definitions()``: the Messages API definitions of its tools;
+  ``required`` and ``properties`` may be left out of a schema. A tool named
+  like one of this module's or a server tool of the mode is left out, with
+  an error in the server log.
+* ``_ai_tool_call(name, arguments)``: ``(payload, row_count)``. The payload
+  is a text, a dict (sent as JSON) or a list of content blocks, such as a
+  base64 PDF ``document``, which goes to the API as it is. Raise
+  ``AiToolError`` or ``AiAccessError``
+  (``odoo.addons.ai_assistant.models.ai_assistant_tools``) for a refusal
+  whose words the model reads; another ``AccessError`` reaches it as a
+  refusal without its words, any other error by its type only.
+* ``_ai_mode_prepare(exchange)``: a text the question's context block
+  carries, such as the state of the draft. When it fails the model is told
+  why, to tell the employee: a ``UserError``'s text, a refused access, a
+  timeout, or an unexpected error whose details are in the server log.
+
+``_ai_tool_call`` and ``_ai_mode_prepare`` run as the employee, in a
+savepoint of the answer job that is always rolled back, under the statement
+timeout ``tool_seconds``: what they write through the env they are handed is
+dropped, and that env sees the data as the job's transaction does. They
+read and write the mode's draft through a cursor of their own
+that commits (``env.registry.cursor()``). There ``_ai_set_draft(record)``
+on the conversation keeps the record as its draft and shows it in the
+owner's open app. The env's context holds ``ai_assistant_conversation_id``
+and ``ai_assistant_exchange_id``; the question (``ai.assistant.exchange``)
+and its file are for Settings administrators only, so a tool, and
+``_ai_mode_prepare`` with the question it is handed, read them with
+``sudo()``. A mode's tool writes only the mode's draft records, never a
+business record.
+
+The documents and images the tools of one answer return share 24 MiB of
+base64, a number of PDF pages and a number of images. The pages are held
+by the context window rather than by the Messages API's 600 pages per
+request (100 under a 1M-token context window): a page takes about 2,000
+to 4,000 tokens, so the context fills first
+(`PDF support <https://platform.claude.com/docs/en/build-with-claude/pdf-support>`_).
+One answer reads 200 pages when every model the question may go to, the
+fallbacks included, is one ``ai_claude`` lists in
+``CLAUDE_1M_CONTEXT_MODELS``, and 50 when any is not: the lowest of the
+chain applies. The images are held to the API's limit per request by the
+same rule, 600 with a 1M-token context window and 100 under it
+(`Vision <https://platform.claude.com/docs/en/build-with-claude/vision>`_).
+The API also takes no image wider or taller than 8000 px, and none past
+3000 px in a request of more than 20 images, those of its earlier turns
+and tool results included: the history and the question are text, so a
+request's images are the ones the answer's tools returned. All of these
+are counted across the answer's tool calls, from zero for a model that
+starts over. Past any of them, for an image past 8000 px, for a result
+that takes the answer past 20 images while one of them is past 3000 px,
+and for a document that is not a PDF or block data that is not a
+text, the tool gets an error result that says why, and its blocks never
+reach the API. A PDF whose pages the reader cannot count counts as one
+page. A JPEG, PNG or GIF image is sized by PIL, a WebP image from its
+header (``odoo.tools.image.get_webp_size``), since Odoo's PIL loads no
+WebP plugin; an image whose size cannot be read is taken as within the
+sizes. Anthropic's server tools, ``web_fetch`` and ``web_search``, lie
+outside this budget: they are bounded by the ``max_uses`` (and, for
+``web_fetch``, ``max_content_tokens``) the mode sets on them.
+
+The mode's module gives it a menu on a client action of the app::
+
+    <record id="my_mode_action" model="ir.actions.client">
+        <field name="name">My mode</field>
+        <field name="tag">ai_assistant.app</field>
+        <field name="params" eval="{'mode': 'my_mode'}"/>
+    </record>
+
+An action without a name takes the mode's label as its title.
+
+In test mode a tool's own cursor shares the test's connection and is rolled
+back with the savepoint: test the tools that write the draft by calling
+``_ai_tool_call`` directly, or patch ``_tool_scope``.
