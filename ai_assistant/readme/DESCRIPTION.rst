@@ -103,16 +103,32 @@ AI Assistant's own two modes. In a mode:
   its name loses any folder path, control characters and line breaks, and is
   cut to 120 characters with its extension kept. It is kept as an
   attachment of the question, deleted with it, and the question's context
-  block names it with its size;
+  block names it with its size. A question goes as it stood when sent, with
+  its file, which cannot be removed while it is sent. A file removed or
+  replaced all the same, while the draft saves, keeps the question unsent in
+  the composer, and one attached while a question without a file is sent
+  stays there for the next;
 * the draft the mode's tools keep for the conversation, one record, shows
   as its form beside the thread on a desktop, without its chatter; a phone
   shows the thread or the draft, switched by *Chat* and *Draft*. A draft the
   tools set while the employee waits shows at once, and each answer reloads
-  the form. Unsaved changes are saved before the app reloads the form or
-  leaves it; a save that fails keeps the user on the draft with their
-  changes, and once they save or discard them the form shows the draft or
-  answer that arrived meanwhile. A draft the employee may not read is not
-  shown;
+  the form. Unsaved changes are saved before a question is sent or
+  retried, so that the tools read them, and before the app reloads the form
+  or leaves it; a question sent, a reload or a leave while a save runs takes
+  that save's outcome. A save that fails keeps the user on the draft with
+  their changes, and a question sent or retried stays unsent in the
+  composer, the draft taking the screen on a phone; *Discard changes* in the
+  dialog of a save the server refused sends it against the draft as stored.
+  Once the changes are saved or discarded, by the form's buttons, a question
+  sent or the dialog of a later save, the form shows the draft or answer
+  that arrived meanwhile. The pane takes no input from the start of any of
+  its saves, the form's own *Save* and the save before any other button of
+  the form runs included, until that save has settled and, when the form
+  then loads again, until the next form is there, as after a *Discard* that
+  brings the draft that arrived meanwhile: what is typed meanwhile would be
+  in no save, or dropped with the form. A save that fails, or a form that
+  fails to load, leaves the pane taking input, the form before on screen. A
+  draft the employee may not read is not shown;
 * in a mode that asks only its first Claude model (no fallback), an
   unanswered question gets *Retry* while it is the latest of its
   conversation, was not refused and did not run out of tool rounds or time.
@@ -172,9 +188,11 @@ cancelled is closed at once as *Unavailable*, and the asker sees the
 never came* (every 5 minutes) closes the questions still pending
 ``pending_stale_seconds`` (1800) after their job started or was enqueued, or
 after the question when it has no job; a running job is never cut short.
-Whichever of these closes a question, an app asker who has lost the AI
-Assistant since sees the refusal instead; for a new answer the refusal is
-told to nobody.
+Whichever of these closes a question, an app question its answer job would
+refuse (its asker has lost the AI Assistant or the mode since, or its mode
+is no longer installed) is closed as refused, with the reason the job would
+keep, and its asker sees the refusal instead; for a new answer the refusal
+is told to nobody.
 
 **Tools**
 
@@ -292,13 +310,13 @@ timeout of ``tool_seconds`` (15).
 A tool result holds at most 60,000 characters: ``search_read``, ``read``,
 ``read_group``, ``find_models`` and ``find_menus`` drop rows from the end,
 ``fields`` drops fields and ``record_history`` the oldest messages, each
-with a note saying so. HTML comes as plain text, datetimes in UTC. ``module_docs`` shares one
-result among a model's READMEs as evenly as their lengths allow; the module that
-defines the model, and those ``_docs_floor_module_names`` adds, keep at least
-a quarter each. A README cut to fit ends at a paragraph with ``[cut at X of
-its Y characters]``, a closing note names the modules cut or left out, and
-the tool with a ``module`` and an ``offset`` reads that README alone from X
-on.
+with a note saying so. HTML comes as plain text, datetimes in UTC.
+``module_docs`` shares one result among a model's READMEs as evenly as their
+lengths allow; the module that defines the model, and those
+``_docs_floor_module_names`` adds, keep at least a quarter each. A README cut
+to fit ends at a paragraph with ``[cut at X of its Y characters]``, a closing
+note names the modules cut or left out, and the tool with a ``module`` and an
+``offset`` reads that README alone from X on.
 
 The model reads errors as text written for it, never Odoo's own message,
 which may name records read as superuser: a refused access is *Not
@@ -642,8 +660,8 @@ read for ``read_group``.
 
 ``deny_models_extra`` and ``deny_fields_extra`` add patterns, and so may a
 module through ``_deny_list_models`` and ``_deny_list_fields``; narrowing
-the list is a code change. A refused call is logged as *Denied*, and the model is
-told the data is not available and not to reach it another way.
+the list is a code change. A refused call is logged as *Denied*, and the model
+is told the data is not available and not to reach it another way.
 
 **AI reports**
 
@@ -708,8 +726,8 @@ model: their own reasons as written, a refused access, a timeout or an
 unexpected error by kind only (logged as a warning), never Odoo's message. A
 model the report reads that is no longer installed is told in plain words:
 *the model X it reads is not installed any more*. A failed refresh keeps
-the report's data. *Export* downloads an xlsx file: a sheet of the report's facts, then a sheet
-per dataset and merge.
+the report's data. *Export* downloads an xlsx file: a sheet of the report's
+facts, then a sheet per dataset and merge.
 
 *Share* lets the owner choose colleagues who use the AI Assistant. They get
 the report itself, the owner's snapshot: title, owner, dates, page and data,
@@ -925,9 +943,11 @@ The tools model has three methods:
   whose words the model reads; another ``AccessError`` reaches it as a
   refusal without its words, any other error by its type only.
 * ``_ai_mode_prepare(exchange)``: a text the question's context block
-  carries, such as the state of the draft. When it fails the model is told
-  why, to tell the employee: a ``UserError``'s text, a refused access, a
-  timeout, or an unexpected error whose details are in the server log.
+  carries, such as the state of the draft, or ``None`` or ``False`` when it
+  has nothing to add. When it fails the model is told why, to tell the
+  employee: a ``UserError``'s text, a refused access, a timeout, or an
+  unexpected error whose details are in the server log. A value other
+  than a text, ``None`` or ``False`` is such an unexpected error.
 
 ``_ai_tool_call`` and ``_ai_mode_prepare`` run as the employee, in a
 savepoint of the answer job that is always rolled back, under the statement
@@ -961,12 +981,20 @@ request's images are the ones the answer's tools returned. All of these
 are counted across the answer's tool calls, from zero for a model that
 starts over. Past any of them, for an image past 8000 px, for a result
 that takes the answer past 20 images while one of them is past 3000 px,
-and for a document that is not a PDF or block data that is not a
-text, the tool gets an error result that says why, and its blocks never
-reach the API. A PDF whose pages the reader cannot count counts as one
-page, and an image whose size cannot be read is taken as within the
-sizes. Anthropic's server tools, ``web_fetch`` and ``web_search``, lie
-outside this budget: they are bounded by the ``max_uses`` (and, for
+for an image in a form the API does not take, and for a document that is
+not a PDF or block data that is not a text, the tool gets an error
+result that says why, and its blocks never reach the API. The API takes
+an image whose base64 data decodes to a JPEG, PNG, GIF or WebP image of
+the format its ``media_type`` names, told by the bytes the image starts
+with: a BMP or a TIFF, data that is not base64, a PNG under
+``image/jpeg``, a JPEG, PNG or GIF that PIL cannot open, or a WebP whose
+header gives no size (one cut short, a ``VP8L`` chunk without its
+signature, a size of 0 px) is an error result. A PDF whose pages the reader
+cannot count counts as one page. A JPEG, PNG or GIF image is sized by PIL,
+a WebP image from the header of its ``VP8``, ``VP8L`` or ``VP8X`` chunk
+alone, since Odoo's PIL loads no WebP plugin. Anthropic's server tools,
+``web_fetch`` and ``web_search``, lie outside this budget: they are
+bounded by the ``max_uses`` (and, for
 ``web_fetch``, ``max_content_tokens``) the mode sets on them.
 
 The mode's module gives it a menu on a client action of the app::

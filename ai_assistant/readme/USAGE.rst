@@ -26,21 +26,29 @@ reports and those shared with you. To change one, ask for the change in its
 conversation: the AI Assistant saves a revised version as a new report. In a
 report, *Refresh* computes the figures again from today's data (the written
 conclusions stay as they were; when a model the report reads is no longer
-installed, it says so and the report keeps its data), *Share* shows it to chosen colleagues,
-*Export* downloads its data as xlsx, and the bin deletes it, for everyone it
-is shared with.
+installed, it says so and the report keeps its data), *Share* shows it to
+chosen colleagues, *Export* downloads its data as xlsx, and the bin deletes it,
+for everyone it is shared with.
 
 **In a mode.** A mode another module adds opens from that module's menu
 and lists only its own conversations. When it reads files, attach one with
 the paperclip before you send: a file over the mode's size is refused when
 you pick it, one of another type when you send, and then nothing is sent.
-When its tools keep a draft, the draft's form shows beside the chat; on a
-phone, switch between them with *Chat* and *Draft*. Edit the draft there:
-your changes are saved before the app reloads it or you leave it, and when
-they cannot be saved you stay on the draft to correct or discard them. Once
-you save or discard them, the draft shows as it is stored now. In a mode that
-asks a single model, *Retry* under your latest question, when the model did
-not answer it, asks it again with its file.
+The file stays with the question while it is sent. When its tools keep a
+draft, the draft's form shows beside the chat; on a phone, switch between
+them with *Chat* and *Draft*. Edit the draft there: your changes are saved
+before you send or retry a question, before the app reloads the draft and
+before you leave it. When they cannot be saved you stay on the draft to
+correct or discard them, and a question you send or retry stays unsent; on
+a phone the draft takes the screen. Where the server refuses the save,
+*Discard changes* in its dialog sends the question against the draft as
+stored. Once your changes are saved or discarded, the draft shows as it is
+stored now. While your changes are saved, by the app, by you or before a
+button of the form runs, the draft takes no input, and when it then
+reloads, none until it shows again; one that fails to load leaves the draft
+before it to edit. In a mode that asks a single model, *Retry* under your
+latest question, when the model did not answer it, asks it again with its
+file.
 
 **A new answer to your question.** When an administrator has the AI
 Assistant answer one of your questions again, you are notified in your
