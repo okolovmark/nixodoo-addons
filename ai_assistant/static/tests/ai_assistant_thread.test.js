@@ -164,7 +164,7 @@ describe("on desktop", () => {
         expect.verifySteps([["notice", 'The question for "Draft the order" was not sent', "Price it.", true]]);
     });
 
-    test("a question stopped by its draft's save after its thread went is said not sent", async () => {
+    test("a question stopped by its draft's save after its thread went is said not sent, even edited", async () => {
         serveMessages([]);
         mockService("notification", {
             add: (question, { title, sticky }) => expect.step(["notice", title.toString(), question, sticky]),
@@ -182,6 +182,7 @@ describe("on desktop", () => {
         const host = await mountWithCleanup(Host);
         await contains(".o_ai_assistant_question_input").edit("Price it.");
         await contains(".o_ai_assistant_send").click();
+        await contains(".o_ai_assistant_question_input").edit("Price it again.");
         host.state.isShown = false;
         await animationFrame();
         expect(".o_ai_assistant_thread").toHaveCount(0);
