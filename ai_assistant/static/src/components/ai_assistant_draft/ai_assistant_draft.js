@@ -90,7 +90,7 @@ class AiAssistantDraftForm extends Component {
  * button runs from its press until Odoo calls afterExecuteActionButton, which
  * it skips for a button whose context fails to evaluate or whose action
  * another one drops: that only costs the banner. Another conversation's draft
- * shows at once.
+ * shows at once: the app saves the form before it opens one.
  *
  * A form that fails to load is replaced by a message saying the draft could
  * not be opened, tried again only for another draft or version.
@@ -118,6 +118,7 @@ export class AiAssistantDraft extends Component {
         this.controllers = new Set();
         this.saving = null;
         this.idleChecks = 0;
+        this.focusedBeforeChecks = null;
         useCallbackRecorder(this.props.savers, (options) => this.save(options));
         useSubEnv({
             config: getDefaultConfig(),
@@ -132,9 +133,7 @@ export class AiAssistantDraft extends Component {
                 return;
             }
             if (nextProps.conversationId !== this.props.conversationId) {
-                if (await this.save()) {
-                    this.showForm(nextProps);
-                }
+                this.showForm(nextProps);
             } else {
                 await this.showFormIfClean(nextProps);
             }
@@ -163,18 +162,26 @@ export class AiAssistantDraft extends Component {
     }
 
     /** Load the draft of `props` if the pane is idle and the form clean once it has applied what is typed in it and
-     * its model has settled, as Odoo's own isDirty() waits. The pane takes no input meanwhile, and gives the focus
-     * back to the field that had it when the form stays. */
+     * its model has settled, as Odoo's own isDirty() waits. The pane takes no input meanwhile and, when the form
+     * stays, gives the focus back to the field that had it before the first check: checks overlap, as the app renders
+     * again while one waits. A commit that fails, as an onchange that raises, leaves the record dirty: the banner
+     * shows. */
     async showFormIfClean(props) {
         if (!this.isIdle) {
             return;
         }
-        const focusedEl = document.activeElement;
+        if (!this.idleChecks) {
+            this.focusedBeforeChecks = document.activeElement;
+        }
         const inputApplied = Promise.all([...this.controllers].map(({ model }) => model.root.isDirty()));
         this.idleChecks++;
         this.updateInert();
         try {
-            await inputApplied;
+            await inputApplied.catch((error) => {
+                // Past the render, as Odoo shows a commit's failure from its unhandled rejection: thrown here, it
+                // would drop the app's render.
+                Promise.reject(error);
+            });
             if (this.isIdle && this.isClean) {
                 this.showForm(props);
             }
@@ -182,8 +189,12 @@ export class AiAssistantDraft extends Component {
             this.idleChecks--;
             this.updateInert();
             const rootEl = this.rootRef();
+            const focusedEl = this.focusedBeforeChecks;
             if (rootEl && !rootEl.inert && rootEl.contains(focusedEl) && document.activeElement === document.body) {
                 focusedEl.focus();
+            }
+            if (!this.idleChecks) {
+                this.focusedBeforeChecks = null;
             }
         }
     }

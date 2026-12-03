@@ -39,6 +39,7 @@ export class AiAssistantThread extends Component {
         screen: t.object().optional(),
         // The app's mode, as app_mode returns it; the quick panel is the app itself.
         mode: t.object().optional(),
+        // Called with the conversation a question went to and the one it was asked from, false for a new chat.
         onAsked: t.function(),
         onOpenReport: t.function(),
         // Saves the mode's draft before a question is sent or retried, whose tools read it as stored; false keeps
@@ -229,8 +230,9 @@ export class AiAssistantThread extends Component {
         // The question goes as it was when sent: the composer stays editable while the draft saves.
         const question = this.state.draft;
         const file = this.file;
+        const askedFromId = this.props.conversationId;
         const kwargs = {
-            conversation_id: this.props.conversationId || false,
+            conversation_id: askedFromId || false,
             screen: this.props.screen,
             allowed_company_ids: user.context.allowed_company_ids,
         };
@@ -255,12 +257,13 @@ export class AiAssistantThread extends Component {
             if (this.file === file) {
                 this.removeFile();
             }
+            // The employee may have opened another conversation while the question was sent: its messages stay.
             if (result.conversation.id === this.props.conversationId) {
                 this.showMessage(result.message);
-            } else {
+            } else if (this.props.conversationId === askedFromId) {
                 this.state.messages = [this.latest(result.message)];
             }
-            this.props.onAsked(result.conversation);
+            this.props.onAsked(result.conversation, askedFromId);
         } finally {
             this.state.isSending = false;
         }
@@ -285,8 +288,10 @@ export class AiAssistantThread extends Component {
             }
             const result = await this.orm.call("ai.conversation", "app_retry", [[conversationId], message.id]);
             message.can_retry = false;
-            this.showMessage(result.message);
-            this.props.onAsked(result.conversation);
+            if (this.props.conversationId === conversationId) {
+                this.showMessage(result.message);
+            }
+            this.props.onAsked(result.conversation, conversationId);
         } finally {
             this.state.isSending = false;
         }

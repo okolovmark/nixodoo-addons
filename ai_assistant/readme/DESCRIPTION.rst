@@ -141,15 +141,15 @@ AI Assistant's own two modes. In a mode:
   no input meanwhile. Otherwise the form stays, taking input, under the
   banner *The assistant may have changed this draft.* (an answer may leave
   it as it was): its *Show* saves the changes and loads the newest draft,
-  and a save that fails keeps the form and the banner. The draft also loads once the form's own *Save* or
-  *Discard*, or a question's save, has settled with the pane idle, and at
-  the next draft or answer that finds it idle. A draft whose form fails to
-  load because it is gone or the server refuses to read it shows *This
-  draft could not be opened* in place of the form, with the server's
-  reason where it gives one; on any other failure, as a server error or a
-  lost connection, Odoo shows the error and the pane only says the draft
-  could not be opened. Either way it loads again only for another draft or
-  a new answer. A draft the employee may not read is not shown;
+  and a save that fails keeps the form and the banner. The draft also loads
+  once the form's own *Save* or *Discard*, or a question's save, has settled
+  with the pane idle, and at the next draft or answer that finds it idle. A
+  draft whose form fails to load because it is gone or the server refuses to
+  read it shows *This draft could not be opened* in place of the form, with
+  the server's reason where it gives one; on any other failure, as a server
+  error or a lost connection, Odoo shows the error and the pane only says
+  the draft could not be opened. Either way it loads again only for another
+  draft or a new answer. A draft the employee may not read is not shown;
 * in a mode that asks only its first Claude model (no fallback), an
   unanswered question gets *Retry* while it is the latest of its
   conversation, was not refused and did not run out of tool rounds or time.

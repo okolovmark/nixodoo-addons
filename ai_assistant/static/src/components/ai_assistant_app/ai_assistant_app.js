@@ -248,8 +248,13 @@ export class AiAssistantApp extends Component {
         }
     }
 
-    onAsked(conversation) {
-        this.state.conversationId = conversation.id;
+    /** Open the `conversation` a question went to while the employee is still on the one it was asked from,
+     * `askedFromId`, false for a new chat. One who opened another meanwhile stays there: its draft may hold changes
+     * that only the app's save before it opens a conversation keeps. */
+    onAsked(conversation, askedFromId) {
+        if (this.state.conversationId === askedFromId) {
+            this.state.conversationId = conversation.id;
+        }
         this.loadConversations();
     }
 
