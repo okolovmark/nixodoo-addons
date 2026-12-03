@@ -81,6 +81,7 @@
                                 type="button"
                                 title="Remove the file"
                                 aria-label="Remove the file"
+                                t-att-disabled="state.isSending"
                                 t-on-click="removeFile">
                             <i class="fa fa-times" aria-hidden="true"/>
                         </button>
