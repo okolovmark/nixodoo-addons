@@ -150,7 +150,7 @@ function checkNoBanner() {
 
 /** Keep from the console the next `count` errors whose arguments `isExpected`, which a tour fails on, and mark the
  * body `marker` once the last has come. */
-function catchConsoleError(isExpected, marker, count = 1) {
+export function catchConsoleError(isExpected, marker, count = 1) {
     const consoleError = console.error;
     let left = count;
     console.error = (...args) => {
@@ -170,6 +170,8 @@ let releaseDraftSave = null;
 let releaseButtonMethod = null;
 let releaseOnchange = null;
 let releaseAsk = null;
+let releaseMessages = null;
+let releaseUnlink = null;
 const draftWrites = [];
 let isAskedWhileSaving = false;
 
@@ -221,8 +223,9 @@ function answerAnotherConversation() {
     ]);
 }
 
-/** Hold the next call of the method `method` until the returned function is called; mark the body
- * o_ai_assistant_tour_<name>_held once it waits, and o_ai_assistant_tour_<name>_answered once it is answered. */
+/** Hold the next call of the method `method` until the returned function is called, with true to have it fail as a
+ * lost connection does instead; mark the body o_ai_assistant_tour_<name>_held once it waits, and
+ * o_ai_assistant_tour_<name>_answered once it is answered. */
 export function holdMethodCall(method, name) {
     const send = XMLHttpRequest.prototype.send;
     let release = null;
@@ -232,7 +235,7 @@ export function holdMethodCall(method, name) {
             XMLHttpRequest.prototype.send = send;
             document.body.classList.add(`o_ai_assistant_tour_${name}_held`);
             this.addEventListener("loadend", () => document.body.classList.add(`o_ai_assistant_tour_${name}_answered`));
-            released.then(() => send.call(this, body));
+            released.then((isLost) => (isLost ? this.dispatchEvent(new ProgressEvent("error")) : send.call(this, body)));
             return;
         }
         return send.call(this, body);
@@ -306,6 +309,12 @@ function countDraftLeaves() {
 function isConnectionLostLogged() {
     const reason = window.event?.reason;
     return Boolean(reason?.legacy && reason.message instanceof ConnectionLostError);
+}
+
+/** Whether the error the console gets is a rejection by a lost connection, as the error service logs it. */
+export function isConnectionLostRejected() {
+    const reason = window.event?.reason;
+    return reason instanceof ConnectionLostError || reason?.cause instanceof ConnectionLostError;
 }
 
 /** Make the next read of a contact fail as a lost connection does. */
@@ -382,14 +391,15 @@ function attachFile(name) {
     input.dispatchEvent(new Event("change"));
 }
 
-/** Type `text` in the composer, then mark the body once Send takes it: Odoo 16's tour service ignores `disabled=""`
- * going away (old and new value both read ""), so a step waiting for Send to be enabled waits for the mark instead. */
-function typeQuestion(text) {
+/** Type `text` in the composer, then mark the body once the button `send` takes it: Odoo 16's tour service ignores
+ * `disabled=""` going away (old and new value both read ""), so a step waiting for the button to be enabled waits for
+ * the mark instead. */
+export function typeQuestion(text, send = ".o_ai_assistant_app .o_ai_assistant_send") {
     return (actions) => {
         document.body.classList.remove("o_ai_assistant_tour_send_ready");
         actions.text(text);
         const mark = () => {
-            const button = document.querySelector(".o_ai_assistant_app .o_ai_assistant_send");
+            const button = document.querySelector(send);
             if (button && !button.disabled) {
                 document.body.classList.add("o_ai_assistant_tour_send_ready");
             } else {
@@ -1344,6 +1354,32 @@ tour.register("ai_assistant_mode_cancel_button_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
         run: () => checkNoBanner(),
     },
+    {
+        content: "Type a name in it, and a tool sets the first draft again",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: (actions) => {
+            actions.text(EDITED_DRAFT);
+            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set_again");
+        },
+    },
+    {
+        content: "The form keeps the typed name under the banner; press Drop",
+        trigger: `${PANE} .o_form_statusbar button:contains("Drop")`,
+        extra_trigger:
+            "body.o_ai_assistant_tour_draft_set_again .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        run: (actions) => {
+            const shownName = document.querySelector(NAME_INPUT).value;
+            if (shownName !== EDITED_DRAFT) {
+                throw new Error(`The form under the banner holds "${shownName}".`);
+            }
+            actions.click();
+        },
+    },
+    {
+        content: "Drop drops the typed name and loads the draft that waits, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
 ]);
 
 // The conversation "Draft that." has OTHER_DRAFT as its draft, and the answer of "Draft it." may be retried.
@@ -1572,24 +1608,64 @@ tour.register("ai_assistant_mode_new_chat_while_asking_tour", { test: true }, [
     },
 ]);
 
-/** The steps that find the notification `text` beside Odoo's dialog of the failed request, close the dialog, and
- * find the app still on the conversation titled `title`, the question in the composer. */
-function saidNotSent(text, title) {
-    return [
-        {
-            content: `Odoo shows the failure, and the app says: ${text}`,
-            trigger: `.o_dialog_warning:contains("${ASK_REFUSAL}")`,
-            extra_trigger: `.o_notification:contains('${text}')`,
+/** The steps that find, once, the warning titled `title` that holds `question`, whole, beside Odoo's dialog of the
+ * failed request when `hasDialog`, and still there past a notification's own time when `isSticky`; close the dialog,
+ * run `afterDialog`, then close the warning. */
+export function noticeSteps(title, question, { hasDialog = true, isSticky = false, afterDialog = [] } = {}) {
+    const notice = `.o_notification:has(.o_notification_title:contains('${title}'))`;
+    const checkOnce = () => {
+        const notices = [...document.querySelectorAll(".o_notification")].filter(
+            (el) => el.querySelector(".o_notification_title")?.textContent.trim() === title
+        );
+        const content = notices[0]?.querySelector(".o_notification_content")?.textContent.trim();
+        if (notices.length !== 1 || content !== question) {
+            throw new Error(`${notices.length} notices "${title}", the first holding "${content}".`);
+        }
+        const contentStyle = getComputedStyle(notices[0].querySelector(".o_notification_content"));
+        if (contentStyle.whiteSpace !== "pre-line" || contentStyle.overflowY !== "auto" || contentStyle.maxHeight === "none") {
+            throw new Error("The notice does not keep the question's line breaks, scrolling a long one.");
+        }
+        if (isSticky) {
+            document.body.classList.remove("o_ai_assistant_tour_notice_waited");
+            // Past the 4 seconds a notification that is not sticky stays.
+            setTimeout(() => document.body.classList.add("o_ai_assistant_tour_notice_waited"), 4500);
+        }
+    };
+    const steps = hasDialog
+        ? [
+              {
+                  content: `Odoo shows the failure, and the thread says: ${title}`,
+                  trigger: `.o_dialog_warning:contains("${ASK_REFUSAL}")`,
+                  extra_trigger: notice,
+                  run: checkOnce,
+              },
+              {
+                  content: "Close Odoo's dialog of the failure",
+                  trigger: ".o-default-button",
+              },
+          ]
+        : [{ content: `The thread says: ${title}`, trigger: notice, run: checkOnce }];
+    steps.push(...afterDialog);
+    if (isSticky) {
+        steps.push({
+            content: "It stays on screen",
+            trigger: `body.o_ai_assistant_tour_notice_waited ${notice}`,
             run: () => {},
-        },
-        {
-            content: "Close Odoo's dialog of the failure",
-            trigger: ".o-default-button",
-        },
+        });
+    }
+    steps.push({ content: "Close it", trigger: `body:not(:has(.modal)) ${notice} .o_notification_close` });
+    return steps;
+}
+
+/** The steps that find the warning `title` holding SENT_QUESTION beside Odoo's dialog of the failed request, close
+ * both, and find the app still on the conversation titled `chatTitle`, the question in the composer. */
+function saidNotSent(title, chatTitle, options) {
+    return [
+        ...noticeSteps(title, SENT_QUESTION, options),
         {
             content: "The app stays where the employee went, the question in the composer",
             trigger: `.o_ai_assistant_app .o_ai_assistant_question_input:propValue("${SENT_QUESTION}")`,
-            extra_trigger: `body:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_title:contains("${title}")`,
+            extra_trigger: `body:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_title:contains("${chatTitle}")`,
             run: () => {},
         },
     ];
@@ -1639,7 +1715,13 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
         extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft that.")',
         run: () => releaseAsk(),
     },
-    ...saidNotSent('The question for "Draft it." was not sent.', "Draft that."),
+    ...noticeSteps('The question for "Draft it." was not sent', "Draft it."),
+    {
+        content: "The app stays where the employee went, the question in the composer",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_question_input:propValue("${SENT_QUESTION}")`,
+        extra_trigger: `body:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_title:contains("Draft that.")`,
+        run: () => {},
+    },
     {
         content: "Send the question left in the composer, the request held",
         trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
@@ -1658,7 +1740,7 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
         trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
         run: () => releaseAsk(),
     },
-    ...saidNotSent('The question for "Draft that." was not sent.', "New chat"),
+    ...saidNotSent('The question for "Draft that." was not sent', "New chat"),
     {
         content: "Send it from the new chat, the request held",
         trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
@@ -1678,7 +1760,177 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
         extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft it.")',
         run: () => releaseAsk(),
     },
-    ...saidNotSent("The question for a new chat was not sent.", "Draft it."),
+    ...saidNotSent("The question for a new chat was not sent", "Draft it."),
+    {
+        content: "Send it again, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "moving_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, open the other conversation, its messages held",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft that.")',
+        extra_trigger: "body.o_ai_assistant_tour_moving_ask_held",
+        run: (actions) => {
+            releaseMessages = holdMethodCall("app_messages", "moving_messages");
+            actions.click();
+        },
+    },
+    {
+        content: "While its messages load, the question fails",
+        trigger: "body.o_ai_assistant_tour_moving_messages_held",
+        run: () => releaseAsk(),
+    },
+    ...noticeSteps('The question for "Draft it." was not sent', SENT_QUESTION),
+    {
+        content: "Its messages come",
+        trigger: "body:not(:has(.modal))",
+        run: () => releaseMessages(),
+    },
+    {
+        content: "The app is on the other conversation, the question in the composer",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_question_input:propValue("${SENT_QUESTION}")`,
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("Draft that.")',
+        run: () => {},
+    },
+    {
+        content: "Send it, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "leaving_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, type a name in the draft",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input`,
+        extra_trigger: "body.o_ai_assistant_tour_leaving_ask_held",
+        run: `text ${EDITED_DRAFT}`,
+    },
+    {
+        content: "Open the first conversation, the draft's save held",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft it.")',
+        run: (actions) => {
+            holdDraftSave("o_ai_assistant_tour_leaving_save_held");
+            actions.click();
+        },
+    },
+    {
+        content: "While the draft saves, the question fails",
+        trigger: "body.o_ai_assistant_tour_leaving_save_held",
+        run: () => releaseAsk(),
+    },
+    ...noticeSteps('The question for "Draft that." was not sent', SENT_QUESTION, {
+        afterDialog: [{ content: "The draft saves", trigger: "body:not(:has(.modal))", run: () => releaseDraftSave() }],
+    }),
+    {
+        content: "The app opens the first conversation, the question in the composer",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_question_input:propValue("${SENT_QUESTION}")`,
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("Draft it.")',
+        run: () => {},
+    },
+    {
+        content: "Send it, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "lost_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, start a new chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+        extra_trigger: "body.o_ai_assistant_tour_lost_ask_held",
+    },
+    {
+        content: "Once it shows, the connection is lost",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
+        run: () => {
+            catchConsoleError(isConnectionLostRejected, "o_ai_assistant_tour_lost_ask_logged");
+            releaseAsk(true);
+        },
+    },
+    ...saidNotSent('The question for "Draft it." may not have been sent', "New chat", { hasDialog: false }),
+    {
+        content: "Open the first conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft it.")',
+    },
+    {
+        content: "Send the question from it, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("Draft it.")',
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "deleted_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, delete that conversation",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_conversation.active .o_ai_assistant_delete",
+        extra_trigger: "body.o_ai_assistant_tour_deleted_ask_held",
+    },
+    {
+        content: "Confirm",
+        trigger: '.modal-footer .btn-primary:contains("Delete")',
+    },
+    {
+        content: "Once the app is on a new chat, the question fails",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
+        extra_trigger: "body:not(:has(.modal))",
+        run: () => releaseAsk(),
+    },
+    ...saidNotSent('The question for "Draft it." was not sent', "New chat"),
+    {
+        content: "Open the other conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft that.")',
+    },
+    {
+        content: "Send the question from it, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("Draft that.")',
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "unlinked_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, delete that conversation",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_conversation.active .o_ai_assistant_delete",
+        extra_trigger: "body.o_ai_assistant_tour_unlinked_ask_held",
+    },
+    {
+        content: "Confirm, the deletion held",
+        trigger: '.modal-footer .btn-primary:contains("Delete")',
+        run: (actions) => {
+            releaseUnlink = holdMethodCall("unlink", "unlink");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is deleted, the question fails",
+        trigger: "body.o_ai_assistant_tour_unlink_held",
+        // The confirmation stays open until the deletion is done.
+        in_modal: false,
+        run: () => releaseAsk(),
+    },
+    ...noticeSteps('The question for "Draft that." was not sent', SENT_QUESTION, {
+        afterDialog: [
+            {
+                content: "The conversation is deleted",
+                trigger: "body.o_ai_assistant_tour_unlink_held",
+                in_modal: false,
+                run: () => releaseUnlink(),
+            },
+            {
+                content: "The app is on a new chat, the question in the composer",
+                trigger: `.o_ai_assistant_app .o_ai_assistant_question_input:propValue("${SENT_QUESTION}")`,
+                extra_trigger: 'body:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
+                run: () => {},
+            },
+        ],
+    }),
 ]);
 
 // The contact form of the test lists the contact's contacts in an editable list, CHILD_CONTACT among the draft's,

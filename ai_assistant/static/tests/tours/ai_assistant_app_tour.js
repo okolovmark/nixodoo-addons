@@ -2,7 +2,12 @@
 
 import tour from "web_tour.tour";
 
-import { holdMethodCall } from "@ai_assistant/../tests/tours/ai_assistant_mode_tour";
+import {
+    catchConsoleError,
+    holdMethodCall,
+    isConnectionLostRejected,
+    noticeSteps,
+} from "@ai_assistant/../tests/tours/ai_assistant_mode_tour";
 
 // The tour manager of 16 misses a removed `disabled` attribute, so Send is not
 // awaited as a button; Enter sends from the state, whatever the DOM shows.
@@ -431,6 +436,141 @@ tour.register("ai_assistant_panel_new_chat_tour", { test: true }, [
             const questions = shownQuestions(".o_ai_assistant_panel");
             if (questions.join() !== "And since when?") {
                 throw new Error(`The panel's new conversation shows ${questions.join(", ")}.`);
+            }
+        },
+    },
+]);
+
+// The owner's conversation of the contact on screen, "Where is this company?"; every question fails with
+// "The AI Assistant is away."
+tour.register("ai_assistant_panel_failed_ask_tour", { test: true }, [
+    {
+        content: "Open the quick panel from the systray",
+        trigger: ".o_ai_assistant_systray a",
+        extra_trigger: ".o_form_view",
+    },
+    {
+        content: "It continues the conversation of this screen",
+        trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
+        run: () => {},
+    },
+    {
+        content: "Write a question",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        run: "text Who owns it?",
+    },
+    {
+        content: "Send it with Enter, the request held",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        run() {
+            releaseRequest = holdMethodCall("app_ask", "ask");
+            pressEnter.call(this);
+        },
+    },
+    {
+        content: "While it is sent, start a new chat",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_panel_new_chat",
+        extra_trigger: "body.o_ai_assistant_tour_ask_held",
+    },
+    {
+        content: "Once it shows, the question fails",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_empty",
+        run: () => releaseRequest(),
+    },
+    ...noticeSteps('The question for "Where is this company?" was not sent', "Who owns it?"),
+    {
+        content: "Send it again from the new chat with Enter, the request held",
+        trigger: '.o_ai_assistant_panel .o_ai_assistant_question_input:propValue("Who owns it?")',
+        run() {
+            releaseRequest = holdMethodCall("app_ask", "gone_ask");
+            pressEnter.call(this);
+        },
+    },
+    {
+        content: "While it is sent, close the panel",
+        trigger: ".o_ai_assistant_panel .btn-close",
+        extra_trigger: "body.o_ai_assistant_tour_gone_ask_held",
+    },
+    {
+        content: "Once the panel is gone, the question fails",
+        trigger: "body:not(:has(.o_ai_assistant_panel))",
+        run: () => releaseRequest(),
+    },
+    ...noticeSteps("The question for a new chat was not sent", "Who owns it?", { isSticky: true }),
+    {
+        content: "Open the quick panel again",
+        trigger: ".o_ai_assistant_systray a",
+    },
+    {
+        content: "Write the question in the conversation of this screen",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        extra_trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
+        run: "text Who owns it?",
+    },
+    {
+        content: "Send it with Enter",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        run: pressEnter,
+    },
+    {
+        content: "Odoo shows the failure; the panel says no more, the employee still there; close it",
+        trigger: ".o-default-button",
+        extra_trigger: '.o_dialog_warning:contains("The AI Assistant is away.")',
+        run: (actions) => {
+            if (document.querySelector(".o_notification")) {
+                throw new Error("A question that failed where it was asked is said not sent.");
+            }
+            actions.click();
+        },
+    },
+    {
+        content: "Close the panel, the question in its composer",
+        trigger: ".o_ai_assistant_panel .btn-close",
+        extra_trigger:
+            'body:not(:has(.modal)) .o_ai_assistant_panel .o_ai_assistant_question_input:propValue("Who owns it?")',
+    },
+    ...noticeSteps('The question for "Where is this company?" was not sent', "Who owns it?", {
+        hasDialog: false,
+        isSticky: true,
+    }),
+]);
+
+// The owner's two conversations, each with one question: "First question?" and "Second question?"; the app opened on
+// the first.
+tour.register("ai_assistant_app_failed_load_tour", { test: true }, [
+    {
+        content: "The app shows the first conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("First question?")',
+        run: () => {},
+    },
+    {
+        content: "Open the second, its messages held",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Second question?")',
+        run: (actions) => {
+            releaseRequest = holdMethodCall("app_messages", "messages");
+            actions.click();
+        },
+    },
+    {
+        content: "The connection is lost",
+        trigger: "body.o_ai_assistant_tour_messages_held",
+        run: () => {
+            catchConsoleError(isConnectionLostRejected, "o_ai_assistant_tour_lost_logged");
+            releaseRequest(true);
+        },
+    },
+    {
+        content: "Odoo says so; open the second conversation again",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Second question?")',
+        extra_trigger: '.o_notification:contains("Connection lost")',
+    },
+    {
+        content: "Its messages are loaded again and show",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("Second question?")',
+        run: () => {
+            const questions = shownQuestions(".o_ai_assistant_app");
+            if (questions.join() !== "Second question?") {
+                throw new Error(`The second conversation shows ${questions.join(", ")}.`);
             }
         },
     },

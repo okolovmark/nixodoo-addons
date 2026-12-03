@@ -1,11 +1,22 @@
 /** @odoo-module **/
 
 import { deserializeDateTime, formatDate } from "@web/core/l10n/dates";
+import { ConnectionLostError } from "@web/core/network/rpc_service";
 import { useBus, useService } from "@web/core/utils/hooks";
 import { sprintf } from "@web/core/utils/strings";
 import { getDataURLFromFile } from "@web/core/utils/urls";
 
-import { Component, markup, onWillStart, onWillUpdateProps, useEffect, useRef, useState } from "@odoo/owl";
+import {
+    Component,
+    markup,
+    onWillDestroy,
+    onWillStart,
+    onWillUpdateProps,
+    status,
+    useEffect,
+    useRef,
+    useState,
+} from "@odoo/owl";
 
 export const APP_ANSWER_NOTIFICATION = "ai_assistant/app_answer";
 export const APP_DRAFT_NOTIFICATION = "ai_assistant/app_draft";
@@ -31,6 +42,8 @@ export class AiAssistantThread extends Component {
         // The answers the bus carried, by message id: one may arrive before the app_ask or app_messages
         // response that still holds its question as pending.
         this.answers = new Map();
+        // The last question that failed where it was asked, kept in the composer: see onWillDestroy.
+        this.failedAsk = null;
 
         onWillStart(() => this.load(this.props.conversationId));
         // A parent render that another one overtakes calls this again with the props it had: the
@@ -68,6 +81,12 @@ export class AiAssistantThread extends Component {
             },
             () => [this.props.conversationId]
         );
+        // The composer goes with the thread: a failed question still in it would be lost without a word.
+        onWillDestroy(() => {
+            if (this.failedAsk && this.state.draft === this.failedAsk.question) {
+                this.notifyNotSent(this.failedAsk, { isGone: true });
+            }
+        });
     }
 
     load(conversationId) {
@@ -75,12 +94,21 @@ export class AiAssistantThread extends Component {
             conversationId
                 ? this.orm.call("ai.conversation", "app_messages", [[conversationId]])
                 : Promise.resolve([])
-        ).then((messages) => {
-            // Only the latest load shows: an earlier one may answer last.
-            if (this.loading.promise === promise) {
-                this.state.messages = messages.map((message) => this.latest(message));
+        ).then(
+            (messages) => {
+                // Only the latest load shows: an earlier one may answer last.
+                if (this.loading.promise === promise) {
+                    this.state.messages = messages.map((message) => this.latest(message));
+                }
+            },
+            (error) => {
+                // The next render loads it again: a network failure may have passed by then.
+                if (this.loading.promise === promise) {
+                    this.loading = {};
+                }
+                throw error;
             }
-        });
+        );
         this.loading = { conversationId, promise };
         return promise;
     }
@@ -228,11 +256,12 @@ export class AiAssistantThread extends Component {
             if (attachment) {
                 kwargs.attachment = attachment;
             }
-            const result = await this.asked(
-                this.orm.call("ai.conversation", "app_ask", [question], kwargs),
+            const result = await this.asked(this.orm.call("ai.conversation", "app_ask", [question], kwargs), {
+                question,
                 visit,
-                conversationName
-            );
+                conversationName,
+                isComposed: true,
+            });
             if (this.state.draft === question) {
                 this.state.draft = "";
             }
@@ -252,23 +281,55 @@ export class AiAssistantThread extends Component {
         }
     }
 
-    /** The result of `request`, which asks a question on the visit `visit` of the conversation `conversationName`,
-     * empty for a new chat. One failing once the employee has moved on is said so: the question left in the shared
-     * composer would otherwise be sent from where they are now. */
-    async asked(request, visit, conversationName) {
+    /** The result of `request`, which asks `ask.question` on the visit `ask.visit` of the conversation
+     * `ask.conversationName`, empty for a new chat; `ask.isComposed` when it was sent from the composer. One failing
+     * once the employee has left that visit, or while they leave it, or after the thread went is said so with its
+     * text: the composer the next chat shares would send it from there, and a thread that went took it along. */
+    async asked(request, ask) {
+        if (ask.isComposed) {
+            this.failedAsk = null;
+        }
         try {
             return await request;
         } catch (error) {
-            if (this.props.visit !== visit) {
-                this.notification.add(
-                    conversationName
-                        ? sprintf(this.env._t('The question for "%s" was not sent.'), conversationName)
-                        : this.env._t("The question for a new chat was not sent."),
-                    { type: "warning" }
-                );
+            const isGone = status(this) === "destroyed";
+            const isLost = error instanceof ConnectionLostError;
+            if (isGone || !this.isOnVisit(ask.visit)) {
+                this.notifyNotSent(ask, { isGone, isLost });
+            } else if (ask.isComposed) {
+                this.failedAsk = { ...ask, isLost };
             }
             throw error;
         }
+    }
+
+    /** Whether the employee is still on the visit `visit` and not on their way to another chat. */
+    isOnVisit(visit) {
+        return this.props.isOnVisit ? this.props.isOnVisit(visit) : this.props.visit === visit;
+    }
+
+    /** Say that `ask` was not sent, or may not have been on a lost connection, with its question to copy: kept on
+     * screen when the thread that held it in its composer is gone. */
+    notifyNotSent(ask, { isGone = false, isLost = ask.isLost } = {}) {
+        let title;
+        if (ask.conversationName) {
+            title = sprintf(
+                isLost
+                    ? this.env._t('The question for "%s" may not have been sent')
+                    : this.env._t('The question for "%s" was not sent'),
+                ask.conversationName
+            );
+        } else {
+            title = isLost
+                ? this.env._t("The question for a new chat may not have been sent")
+                : this.env._t("The question for a new chat was not sent");
+        }
+        this.notification.add(ask.question, {
+            title,
+            type: "warning",
+            sticky: isGone && Boolean(ask.isComposed),
+            className: "o_ai_assistant_not_sent",
+        });
     }
 
     /** Put an example question in the composer to edit or send; picking one sends nothing. */
@@ -293,8 +354,7 @@ export class AiAssistantThread extends Component {
             }
             const result = await this.asked(
                 this.orm.call("ai.conversation", "app_retry", [[conversationId], message.id]),
-                visit,
-                conversationName
+                { question: message.question, visit, conversationName }
             );
             message.can_retry = false;
             if (this.props.conversationId === conversationId) {
@@ -321,6 +381,8 @@ AiAssistantThread.props = {
     // Counted up by the parent each time the employee opens a conversation or a new chat: a question sent on an
     // earlier visit leaves this one as it is.
     visit: Number,
+    // Whether the employee is still on that visit and not on their way to another chat; without it, the visit alone.
+    isOnVisit: { type: Function, optional: true },
     // The open conversation's name, empty for a new chat.
     conversationName: { type: String, optional: true },
     // What the quick panel was opened on; the full page has none.

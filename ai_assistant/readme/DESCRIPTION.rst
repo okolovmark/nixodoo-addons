@@ -79,8 +79,15 @@ limit. While an answer is written the composer waits; each answer has
 rating back. A new answer an administrator sends shows in the conversation
 as an answer quoting the question it answers again (see To Review). The app
 and the panel stay on a conversation or new chat the employee opens while a
-question is sent; one that could not be sent by then is said so, naming the
-conversation it was for, and stays in the composer.
+question is sent. One that fails once they have moved on, or while they
+move, is said so in a notice holding its text and naming the conversation
+it was for, and stays in the composer; after a lost connection the notice
+says it may not have been sent. A question from the composer that fails
+after its thread went (the panel closed, *My reports* or a report opened,
+the app left), or whose thread goes once it failed with its text still in
+the composer, keeps that text on screen in a notice until it is closed. A
+conversation whose messages failed to load loads them again when it is
+opened again.
 
 **Modes**
 
@@ -144,8 +151,9 @@ AI Assistant's own two modes. In a mode:
   assistant may have changed this draft.* (an answer may leave it as it
   was): its *Show* saves the changes and loads the newest draft, and a save
   that fails keeps the form and the banner. The draft also loads once the
-  form's own *Save* or *Discard*, or a question's save, has settled with the
-  pane idle, and at the next draft or answer that finds it idle. A draft
+  form's own *Save* or *Discard*, a cancel button of the form, or a
+  question's save, has settled with the pane idle, and at the next draft or
+  answer that finds it idle. A draft
   whose form fails to load because it is gone or the server refuses to read
   it shows *This draft could not be opened* in place of the form, with the
   server's reason where it gives one; on any other failure, as a server

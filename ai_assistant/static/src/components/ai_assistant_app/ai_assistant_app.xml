@@ -109,6 +109,7 @@
                              }">
                             <AiAssistantThread conversationId="state.conversationId"
                                                visit="state.visit"
+                                               isOnVisit.bind="isOnVisit"
                                                conversationName="currentConversation ? currentConversation.name : ''"
                                                mode="mode"
                                                onAsked.bind="onAsked"

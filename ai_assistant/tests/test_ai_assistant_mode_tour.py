@@ -164,6 +164,7 @@ class ModeTourCase(HttpCase):
                 "answer": "Drafted.",
             }
         )
+        return conversation
 
     def _add_to_contact_form_header(self, arch):
         self.env["ir.ui.view"].create(
@@ -283,6 +284,7 @@ class TestAiAssistantModeTour(ModeTourCase):
                 f'<button name="{DRAFT_BUTTON}" type="object" string="Press"/><button special="cancel" string="Drop"/>'
             )
             self._start_tour("ai_assistant_mode_cancel_button_tour")
+        self.assertEqual(self.other_draft.name, OTHER_DRAFT, "the name typed before Drop not saved")
 
     def test_a_question_asked_before_another_conversation_is_opened_leaves_the_employee_there_with_its_draft(self):
         self.exchange.state = "unavailable"
@@ -308,9 +310,9 @@ class TestAiAssistantModeTour(ModeTourCase):
         self.assertEqual((len(sent), len(asked_next)), (1, 1), "each sent once")
         self.assertNotEqual(asked_next.conversation_id, sent.conversation_id, "the second new chat starts its own")
 
-    def test_a_question_or_retry_failing_once_the_employee_moved_on_is_said_so_naming_the_conversation_it_was_for(self):
+    def test_a_question_or_retry_failing_once_the_employee_left_or_leaves_its_chat_is_said_so_with_the_question(self):
         self.exchange.state = "unavailable"
-        self._add_conversation(self.other_draft, "Draft that.")
+        other_conversation = self._add_conversation(self.other_draft, "Draft that.")
 
         # As app_ask is: without it, the RPC reads the question as the ids of the records.
         @api.model
@@ -327,6 +329,9 @@ class TestAiAssistantModeTour(ModeTourCase):
             muting_refusals(ASK_REFUSAL),
         ):
             self._start_tour("ai_assistant_mode_failed_ask_tour")
+        self.assertFalse(self.conversation.exists(), "deleted while its question was sent")
+        self.assertFalse(other_conversation.exists(), "deleted while its question was sent")
+        self.assertEqual(self.other_draft.name, EDITED_DRAFT, "saved as the app left its conversation")
 
     def test_text_typed_in_a_list_of_the_draft_or_a_value_left_invalid_keeps_a_draft_set_meanwhile_waiting(self):
         self.env["res.partner"].create({"name": CHILD_CONTACT, "parent_id": self.draft.id})
