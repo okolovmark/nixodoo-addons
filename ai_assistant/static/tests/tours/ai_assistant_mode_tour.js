@@ -8,6 +8,11 @@ import { Record } from "@web/views/basic_relational_model";
 import { FormController } from "@web/views/form/form_controller";
 import { View } from "@web/views/view";
 import tour from "web_tour.tour";
+import { templates } from "@web/core/assets";
+
+import { App } from "@odoo/owl";
+
+import { AiAssistantThread } from "@ai_assistant/components/ai_assistant_thread/ai_assistant_thread";
 
 import { AiAssistantDraft } from "@ai_assistant/components/ai_assistant_draft/ai_assistant_draft";
 
@@ -64,6 +69,7 @@ const ASK_REFUSAL = "The AI Assistant is away.";
 const DRAFT_BUTTON = "action_ai_assistant_tour_button";
 const MISSING_TEMPLATE = "ai_assistant.mode_tour_missing_template";
 // Kept in step with MODE and MODE_LINK of test_ai_assistant_modes.py.
+const MODE_KEY = "test_drafting";
 const INTRO = "Turn a parts file into a draft to review.";
 const STEPS = ["Attach the parts file.", "Check the draft beside the chat.", "Press Confirm when it is right."];
 // The first wraps on a phone.
@@ -72,6 +78,7 @@ const EXAMPLES = [
     "The screw is M3, not M4",
 ];
 const LINK = { label: "How test drafting works", url: "/web#model=res.partner&view_type=list" };
+const NEW_TAB_HINT = "(opens in a new tab)";
 const GENERAL_LINE = "Ask about your data or how Odoo works here.";
 
 // The widget the contact form of the Owl-error test shows, whose template is missing.
@@ -187,7 +194,7 @@ async function setDraft(name, marker) {
  * `marker`. */
 async function setDraftId(draftId, name, marker) {
     const { orm, bus_service: bus } = odoo.__WOWL_DEBUG__.root.env.services;
-    const [conversation] = await orm.searchRead("ai.conversation", [["assistant_mode", "=", "test_drafting"]], ["id"]);
+    const [conversation] = await orm.searchRead("ai.conversation", [["assistant_mode", "=", MODE_KEY]], ["id"]);
     bus.trigger("notification", [
         {
             type: "ai_assistant/app_draft",
@@ -750,28 +757,62 @@ function checkTexts(selector, expected) {
     }
 }
 
+/** Check that the example buttons of `intro` are a group labelled by its own "Try:"; return that label's id. */
+function checkExamplesGroup(intro) {
+    const group = intro.querySelector(".o_ai_assistant_examples");
+    const labelId = group?.getAttribute("aria-labelledby");
+    const label = labelId && document.getElementById(labelId);
+    if (
+        group?.getAttribute("role") !== "group" ||
+        !label ||
+        !intro.contains(label) ||
+        label.textContent.trim() !== "Try:" ||
+        document.querySelectorAll(`[id="${labelId}"]`).length !== 1
+    ) {
+        throw new Error(`The examples are not a group labelled by their intro's own "Try:" (${labelId}).`);
+    }
+    if (group.querySelectorAll(".o_ai_assistant_example").length !== EXAMPLES.length) {
+        throw new Error("The examples' group does not hold every example.");
+    }
+    return labelId;
+}
+
 function checkIntro() {
+    const firstHeading = document.querySelector("h1, h2, h3, h4, h5, h6");
+    if (firstHeading?.tagName !== "H1" || !firstHeading.matches(".o_ai_assistant_app .o_ai_assistant_intro_label")) {
+        throw new Error(`The page's first heading is ${firstHeading?.outerHTML}, not the intro's h1.`);
+    }
     checkTexts(".o_ai_assistant_intro_text", [INTRO]);
     checkTexts("ol li", STEPS);
     checkTexts(".o_ai_assistant_try", ["Try:"]);
     checkTexts(".o_ai_assistant_example", EXAMPLES);
-    checkTexts(".o_ai_assistant_mode_link", [LINK.label]);
+    checkTexts(".o_ai_assistant_mode_link", [`${LINK.label} ${NEW_TAB_HINT}`]);
     const link = document.querySelector(".o_ai_assistant_app .o_ai_assistant_mode_link");
     if (link.getAttribute("href") !== LINK.url || link.target !== "_blank" || link.rel !== "noopener") {
         throw new Error("The link does not open the mode's page in a new tab.");
     }
+    const hint = link.querySelector(".visually-hidden");
+    if (hint?.textContent.trim() !== NEW_TAB_HINT || link.querySelector(".fa").getAttribute("aria-hidden") !== "true") {
+        throw new Error("The link tells only by its icon that it opens a new tab.");
+    }
+    const hintRect = hint.getBoundingClientRect();
+    if (hintRect.width > 1 || hintRect.height > 1) {
+        throw new Error(`The link's hint for screen readers shows, ${hintRect.width}x${hintRect.height} px.`);
+    }
+    checkExamplesGroup(document.querySelector(".o_ai_assistant_app .o_ai_assistant_intro"));
     const thread = document.querySelector(".o_ai_assistant_app .o_ai_assistant_thread");
     if (thread.textContent.includes(GENERAL_LINE) || thread.querySelector(".o_ai_assistant_empty .fa-comments-o")) {
         throw new Error("A mode with an intro shows the app's own empty chat.");
     }
     checkNoSidewaysScroll();
     // The tour's own tooltip, beside its trigger, may reach past the edge: only the intro's elements count.
+    // A visually hidden text is clipped to a pixel, so it is wider than its box by design.
     const messages = thread.querySelector(".o_ai_assistant_messages");
     const right = messages.getBoundingClientRect().left + messages.clientWidth;
     const intro = messages.querySelector(".o_ai_assistant_intro");
     const wideElements = [intro, ...intro.querySelectorAll("*")].filter(
         (element) =>
-            !element.closest(".o_tooltip") &&
+            !element.closest(".o_tooltip, .visually-hidden") &&
             (element.getBoundingClientRect().right > right + 0.5 || element.scrollWidth > element.clientWidth + 1)
     );
     if (wideElements.length) {
@@ -779,6 +820,39 @@ function checkIntro() {
         throw new Error(`The intro reaches past the chat's edge: ${classes}.`);
     }
 }
+
+/**
+ * Go to the link's visually hidden hint as find-in-page or a screen reader does, on a chat too short for the
+ * intro (a phone held sideways): only the messages may scroll, as the boxes around them cannot scroll back.
+ */
+function checkHintScrollsWithMessages() {
+    const messages = document.querySelector(".o_ai_assistant_app .o_ai_assistant_messages");
+    if (messages.classList.contains("o_tooltip_parent")) {
+        throw new Error("The tour's tooltip positions the messages: trigger this check outside them.");
+    }
+    const hint = messages.querySelector(".o_ai_assistant_mode_link .visually-hidden");
+    const chat = messages.closest(".o_ai_assistant_chat");
+    chat.style.maxHeight = "200px";
+    hint.scrollIntoView();
+    const scrolledBoxes = [];
+    for (let box = messages.parentElement; box; box = box.parentElement) {
+        if (box.scrollTop) {
+            scrolledBoxes.push(`${box.tagName}.${box.classList[0]} by ${box.scrollTop} px`);
+        }
+    }
+    chat.style.maxHeight = "";
+    messages.scrollTop = 0;
+    if (scrolledBoxes.length) {
+        throw new Error(`Going to the link's hint scrolls a box around the messages: ${scrolledBoxes.join(", ")}.`);
+    }
+}
+
+const goToTheHint = {
+    content: "Going to the link's hidden hint scrolls the messages alone",
+    trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+    extra_trigger: ".o_ai_assistant_app .o_ai_assistant_intro .o_ai_assistant_mode_link",
+    run: checkHintScrollsWithMessages,
+};
 
 function checkExampleInComposerOnly() {
     const input = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input");
@@ -821,12 +895,55 @@ const pickAnExample = [
     },
 ];
 
+/**
+ * Mount a second thread in the mode below the app, as a second chat on the screen: each intro must label its
+ * examples by its own "Try:". The quick panel, the other thread the web client shows, has no mode to introduce.
+ */
+async function checkSecondThread() {
+    const { env } = odoo.__WOWL_DEBUG__.root;
+    const mode = await env.services.orm.call("ai.conversation", "app_mode", [], { mode: MODE_KEY });
+    const target = document.createElement("div");
+    document.body.append(target);
+    // The config of web's start.js, so templates and translations behave as in the web client.
+    const app = new App(AiAssistantThread, {
+        env,
+        templates,
+        dev: env.debug,
+        translatableAttributes: ["data-tooltip"],
+        translateFn: env._t,
+        props: { conversationId: false, mode, onAsked: () => {}, onOpenReport: () => {} },
+    });
+    try {
+        await app.mount(target);
+        const labelIds = [...document.querySelectorAll(".o_ai_assistant_intro")].map(checkExamplesGroup);
+        if (labelIds.length !== 2 || labelIds[0] === labelIds[1]) {
+            throw new Error(`Two threads label their examples by the ids ${JSON.stringify(labelIds)}.`);
+        }
+    } finally {
+        app.destroy();
+        target.remove();
+    }
+    document.body.classList.add("o_ai_assistant_tour_second_thread_checked");
+}
+
 tour.register("ai_assistant_mode_intro_tour", { test: true }, [
     {
         content: "A new chat beside the list introduces the mode",
         trigger: '.o_ai_assistant_app .o_ai_assistant_intro .o_ai_assistant_intro_label:contains("Test drafting")',
         extra_trigger: ".o_ai_assistant_app .o_ai_assistant_sidebar",
         run: checkIntro,
+    },
+    goToTheHint,
+    {
+        content: "A second thread in the mode labels its examples by its own Try",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_intro",
+        run: checkSecondThread,
+    },
+    // A tour does not wait for a step's async run: the next step waits for the check to end.
+    {
+        content: "The second thread's check is done",
+        trigger: "body.o_ai_assistant_tour_second_thread_checked",
+        run: () => {},
     },
     ...pickAnExample,
 ]);
@@ -2921,6 +3038,7 @@ tour.register("ai_assistant_mode_intro_phone_tour", { test: true }, [
         trigger: '.o_ai_assistant_app .o_ai_assistant_intro .o_ai_assistant_intro_label:contains("Test drafting")',
         run: checkIntro,
     },
+    goToTheHint,
     ...pickAnExample,
 ]);
 
