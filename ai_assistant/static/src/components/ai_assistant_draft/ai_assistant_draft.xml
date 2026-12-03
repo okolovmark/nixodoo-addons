@@ -3,7 +3,18 @@
 
     <t t-name="ai_assistant.AiAssistantDraft">
         <div t-ref="this.rootRef" class="o_ai_assistant_draft_form d-flex flex-column flex-grow-1 min-w-0">
-            <View t-props="this.form().props" t-key="this.form().key"/>
+            <div t-if="this.isDraftWaiting" class="o_ai_assistant_draft_waiting alert alert-info d-flex align-items-center gap-2 m-2 mb-0 py-2" role="status">
+                <span class="flex-grow-1">The assistant may have changed this draft.</span>
+                <button type="button" class="o_ai_assistant_draft_show btn btn-sm btn-primary" t-on-click="() => this.showWaitingDraft()">Show</button>
+            </div>
+            <div t-if="this.loadFailure()" class="o_ai_assistant_draft_error alert alert-warning m-3" role="alert">
+                <p class="fw-bold mb-0">This draft could not be opened.</p>
+                <p t-if="this.loadFailure().message" class="mt-1 mb-0" t-out="this.loadFailure().message"/>
+            </div>
+            <AiAssistantDraftForm t-elif="this.form()" t-key="this.form().key"
+                                  viewProps="this.form().props"
+                                  onLoaded="this.form().onLoaded"
+                                  onLoadFailed="this.form().onLoadFailed"/>
         </div>
     </t>
 

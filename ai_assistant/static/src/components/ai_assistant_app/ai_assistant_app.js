@@ -71,7 +71,10 @@ export class AiAssistantApp extends Component {
             draftVersion: 0,
             ...pick(this.props.state || {}, ...LOCAL_STATE_KEYS),
         });
-        useSetupAction({ getLocalState: () => pick(this.state, ...LOCAL_STATE_KEYS) });
+        useSetupAction({
+            beforeLeave: (options) => this.saveDraft(options),
+            getLocalState: () => pick(this.state, ...LOCAL_STATE_KEYS),
+        });
         onWillStart(async () => {
             const [mode] = await Promise.all([
                 this.orm.call("ai.conversation", "app_mode", [], { mode: this.modeKey }),
@@ -151,18 +154,14 @@ export class AiAssistantApp extends Component {
         }
     }
 
-    /** Save the open draft's changes; false when they could not be saved: the caller stays on the draft. */
-    async saveDraft() {
-        const results = await Promise.all(this.draftSavers.callbacks.map((save) => save()));
-        return !results.includes(false);
-    }
-
-    /** Save the open draft before a question is sent or retried; one that cannot be saved is shown, on a phone in
-     * place of the thread, with the field to correct. */
-    async saveDraftBeforeAsking() {
-        const isSaved = await this.saveDraft();
+    /** Save the open draft's changes before the app leaves it or a question is sent; false when they could not be
+     * saved: the caller stays on the draft, which is shown, on a phone in place of the thread or the list, with the
+     * field to correct. A leave's `options` reach the draft as the action service passes them. */
+    async saveDraft(options) {
+        const results = await Promise.all(this.draftSavers.callbacks.map((save) => save(options)));
+        const isSaved = !results.includes(false);
         if (!isSaved) {
-            this.state.isDraftShown = true;
+            Object.assign(this.state, { isListShown: false, isDraftShown: true });
         }
         return isSaved;
     }

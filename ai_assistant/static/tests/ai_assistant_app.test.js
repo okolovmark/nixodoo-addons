@@ -2,12 +2,14 @@ import { defineMailModels, openFormView, start } from "@mail/../tests/mail_test_
 import { describe, expect, setInputFiles, test } from "@odoo/hoot";
 import { click, press, queryAll, queryAllTexts, queryOne, waitFor, waitForNone } from "@odoo/hoot-dom";
 import { animationFrame } from "@odoo/hoot-mock";
+import { Component, xml } from "@odoo/owl";
 import { BusPlugin } from "@bus/services/bus_plugin";
 import {
     contains,
     defineModels,
     fields,
     getService,
+    hideTab,
     makeServerError,
     MockServer,
     models,
@@ -31,6 +33,9 @@ class TestDraft extends models.Model {
     _name = "test.draft";
 
     name = fields.Char({ required: true });
+    quantity = fields.Integer();
+    line_ids = fields.One2many({ relation: "test.draft.line", relation_field: "draft_id" });
+    tag_ids = fields.Many2many({ relation: "test.draft.tag" });
 
     _records = [
         { id: 1, name: "Draft Acme" },
@@ -46,8 +51,23 @@ class TestDraft extends models.Model {
     };
 }
 
+class TestDraftLine extends models.Model {
+    _name = "test.draft.line";
+
+    name = fields.Char();
+    draft_id = fields.Many2one({ relation: "test.draft" });
+}
+
+class TestDraftTag extends models.Model {
+    _name = "test.draft.tag";
+
+    name = fields.Char();
+
+    _records = [{ id: 1, name: "Urgent" }];
+}
+
 defineMailModels();
-defineModels({ TestDraft });
+defineModels({ TestDraft, TestDraftLine, TestDraftTag });
 
 const CONVERSATIONS = [
     { id: 5, name: "Where is our office?", date_last: "2026-11-20 10:00:00" },
@@ -74,6 +94,8 @@ const MODES = {
 };
 const MODE = "test_drafting";
 const DRAFT_FIELD = ".o_ai_assistant_draft .o_field_widget[name=name] input";
+const BANNER = ".o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting";
+const SHOW = `${BANNER} .o_ai_assistant_draft_show`;
 
 function makeModeConversation(values = {}) {
     return {
@@ -179,6 +201,11 @@ function sendDraft(conversationId, draftId) {
     });
 }
 
+/** From now on, step "draft delivered" as the bus delivers each draft, after the app has taken it. */
+function stepDraftDeliveries() {
+    getService(BusPlugin).subscribe(APP_DRAFT_NOTIFICATION, () => expect.step("draft delivered"));
+}
+
 /** Holds back the messages of the conversation until the returned deferred is resolved. */
 function holdMessages(conversationId) {
     const heldMessages = Promise.withResolvers();
@@ -221,6 +248,11 @@ function holdDraftReads() {
         held = { id, ...Promise.withResolvers() };
         return held.resolve;
     };
+}
+
+/** From now on, step each web_read of a draft with its ids. */
+function stepDraftReads() {
+    onRpc("test.draft", "web_read", ({ args }) => expect.step(["web_read", args[0]]));
 }
 
 function serveModeAsk() {
@@ -570,25 +602,78 @@ describe("in a mode, on desktop", () => {
         expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited");
     });
 
-    test("from the save to the reloaded form, the draft takes no input, which the reload would drop", async () => {
-        serveApp({ conversations: [makeModeConversation()] });
-        serveDraftSaves();
-        const holdRead = holdDraftReads();
+    test("while the next draft loads, the pane keeps the form on screen, and a form on screen already stays without loading again", async () => {
+        serveApp({
+            conversations: [
+                makeModeConversation(),
+                makeModeConversation({ id: 9, draft: { model: "test.draft", id: 2, name: "Draft Beta" } }),
+                makeModeConversation({ id: 10, draft: { model: "test.draft", id: 3, name: "Draft Gamma" } }),
+            ],
+        });
+        const heldReads = {};
+        onRpc("test.draft", "web_read", async ({ args }) => {
+            expect.step(["web_read", args[0]]);
+            await heldReads[args[0][0]]?.promise;
+        });
         await openApp({ mode: MODE, conversation_id: 8 });
         await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
-        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
+        const [gammaId] = MockServer.env["test.draft"].create([{ name: "Draft Gamma" }]);
+        expect(gammaId).toBe(3);
+        const loadingField = ".o_ai_assistant_draft_form[inert] .o_field_widget[name=name] input";
+
+        heldReads[2] = Promise.withResolvers();
+        await openSidebarConversation(1);
+        await expect.waitForSteps([["app_messages", 9], ["web_read", [2]]], { ignoreOrder: true });
+        expect(loadingField).toHaveValue("Draft Acme");
+        heldReads[3] = Promise.withResolvers();
+        await openSidebarConversation(2);
+        await expect.waitForSteps([["app_messages", 10], ["web_read", [3]]], { ignoreOrder: true });
+        await animationFrame();
+        expect(loadingField).toHaveValue("Draft Acme");
+        heldReads[3].resolve();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Gamma)");
+
+        heldReads[1] = Promise.withResolvers();
+        await openSidebarConversation(0);
+        await expect.waitForSteps([["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
+        expect(loadingField).toHaveValue("Draft Gamma");
+        await openSidebarConversation(2);
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Gamma)");
+        heldReads[1].resolve();
+        heldReads[2].resolve();
+        await animationFrame();
+        expect(DRAFT_FIELD).toHaveValue("Draft Gamma");
+        expect.verifySteps([["app_messages", 10]]);
+    });
+
+    test("a draft the tools set while the form holds changes waits under a banner, the form taking input, until Show saves them and loads it", async () => {
+        serveApp({ conversations: [makeModeConversation()] });
+        const holdSave = serveDraftSaves();
+        stepDraftReads();
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
 
         await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
-        const release = holdRead(1);
-        sendAnswer(8, makeMessage({ id: 81, answer_html: "<p>Priced.</p>" }));
-        await expect.waitForSteps([["app_conversations", 8], ["web_save", { name: "Draft Acme Edited" }], "web_read"]);
-        expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
-        expect(DRAFT_FIELD).not.toBeFocused();
-
-        release();
-        await waitFor(".o_ai_assistant_draft_form:not([inert])");
+        stepDraftDeliveries();
+        sendDraft(8, 2);
+        await expect.waitForSteps(["draft delivered"]);
+        await waitFor(BANNER);
+        expect(`${BANNER} span`).toHaveText("The assistant may have changed this draft.");
         expect(DRAFT_FIELD).toHaveValue("Draft Acme Edited");
+        await contains(DRAFT_FIELD).edit("Draft Acme Edited Again", { confirm: false });
         expect.verifySteps([]);
+
+        const release = holdSave();
+        await contains(SHOW).click();
+        await expect.waitForSteps([["web_save", { name: "Draft Acme Edited Again" }]]);
+        expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
+        release();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["web_read", [2]]]);
+        expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited Again");
     });
 
     test("sending a question saves the draft first, and a draft that cannot be saved keeps the question unsent", async () => {
@@ -649,7 +734,7 @@ describe("in a mode, on desktop", () => {
         expect(".o_ai_assistant_question_input").toHaveValue("Then ship it.");
     });
 
-    test("a question sent while the draft saves for a reload waits for that save, and saves it no second time", async () => {
+    test("a question sent while Show saves the draft waits for that save, and one that fails keeps the form, its changes, the banner and the question", async () => {
         serveApp({ conversations: [makeModeConversation()] });
         onRpc("test.draft", "web_save", () => {
             throw makeServerError({ message: "This name is taken." });
@@ -662,23 +747,25 @@ describe("in a mode, on desktop", () => {
 
         await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
         await contains(".o_ai_assistant_question_input").edit("Price it.");
+        sendDraft(8, 2);
         const release = holdSave();
-        sendAnswer(8, makeMessage({ id: 81, answer_html: "<p>Priced.</p>" }));
-        await expect.waitForSteps([["app_conversations", 8], ["web_save", { name: "Draft Acme Edited" }]]);
+        await contains(SHOW).click();
+        await expect.waitForSteps([["web_save", { name: "Draft Acme Edited" }]]);
         await contains(".o_ai_assistant_send").click();
 
         release();
         await contains(".o_form_error_dialog .btn:contains(Stay here)").click();
-        await animationFrame();
+        await waitFor(BANNER);
         expect(".o_form_error_dialog").toHaveCount(0);
         expect.verifySteps([]);
         expect(".o_ai_assistant_question_input").toHaveValue("Price it.");
         expect(DRAFT_FIELD).toHaveValue("Draft Acme Edited");
     });
 
-    test("a question's save takes no input, and a reload while it runs takes that save", async () => {
-        serveApp({ conversations: [makeModeConversation()] });
+    test("a question's save takes no input, and a draft the tools set while it runs waits under the banner, then loads once it has settled", async () => {
+        const server = serveApp({ conversations: [makeModeConversation()] });
         const holdSave = serveDraftSaves();
+        const holdRead = holdDraftReads();
         serveModeAsk();
         await openApp({ mode: MODE, conversation_id: 8 });
         await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
@@ -690,14 +777,23 @@ describe("in a mode, on desktop", () => {
         await contains(".o_ai_assistant_send").click();
         await expect.waitForSteps([["web_save", { name: "Draft Acme Edited" }]]);
         expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
-        sendAnswer(8, makeMessage({ id: 81, answer_html: "<p>Priced.</p>" }));
-        await expect.waitForSteps([["app_conversations", 8]]);
-        await animationFrame();
-        expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
+        // Stored as the tools store it: the lists the app reloads once the question is sent carry it.
+        server.conversations[0].draft = { model: "test.draft", id: 2, name: "Draft Beta" };
+        stepDraftDeliveries();
+        sendDraft(8, 2);
+        await expect.waitForSteps(["draft delivered"]);
+        await waitFor(".o_ai_assistant_draft_form[inert] .o_ai_assistant_draft_waiting");
+        expect(DRAFT_FIELD).toHaveValue("Draft Acme Edited");
 
+        const releaseRead = holdRead(2);
         release();
-        await expect.waitForSteps([["app_ask", "Price it.", undefined], ["app_conversations", 8]]);
-        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Acme Edited)");
+        await expect.waitForSteps(["web_read", ["app_ask", "Price it.", undefined], ["app_conversations", 8]], {
+            ignoreOrder: true,
+        });
+        expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
+        releaseRead();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
         expect.verifySteps([]);
         expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited");
     });
@@ -773,7 +869,7 @@ describe("in a mode, on desktop", () => {
         ]);
     });
 
-    test("a reload whose save throws leaves the draft taking input, with its changes", async () => {
+    test("Show whose save throws keeps the form, taking input with its changes, under the banner", async () => {
         expect.errors(1);
         serveApp({ conversations: [makeModeConversation()] });
         let isSaveBroken = true;
@@ -786,24 +882,69 @@ describe("in a mode, on desktop", () => {
                 return super.beforeLeave(options);
             },
         });
+        stepDraftReads();
         await openApp({ mode: MODE, conversation_id: 8 });
         await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
-        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
 
         await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
         sendDraft(8, 2);
+        await contains(SHOW).click();
         await expect.waitForErrors(["The save broke."]);
-        await animationFrame();
-        expect(".o_ai_assistant_draft_form").not.toHaveAttribute("inert");
+        await waitFor(BANNER);
         expect(DRAFT_FIELD).toHaveValue("Draft Acme Edited");
+        expect.verifySteps([]);
     });
 
-    test("a draft whose form fails to load leaves the pane taking input", async () => {
+    test("a draft whose form fails to load is said so in the pane, and loaded again only for another draft or answer", async () => {
+        // Stored as the tools store it: the lists the app reads again carry it.
+        serveApp({
+            conversations: [makeModeConversation({ draft: { model: "test.draft", id: 2, name: "Draft Beta" } })],
+        });
+        let goneId = null;
+        onRpc("test.draft", "web_read", ({ args }) => {
+            if (args[0][0] === 2) {
+                expect.step("refused read");
+                throw makeServerError({ message: "The draft cannot be read." });
+            }
+            // As the server answers for a record deleted since.
+            if (args[0][0] === goneId) {
+                return [];
+            }
+        });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        const failure = ".o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error";
+        await waitFor(`${failure}:contains(The draft cannot be read.)`);
+        expect(".o_ai_assistant_draft .o_form_view").toHaveCount(0);
+        expect(".o_ai_assistant_title").toHaveText("Draft the order");
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], "refused read"], { ignoreOrder: true });
+
+        sendAnswer(9, makeMessage({ id: 91 }));
+        await expect.waitForSteps([["app_conversations", 8]]);
+        await animationFrame();
+        expect.verifySteps([]);
+        expect(`${failure}:contains(The draft cannot be read.)`).toHaveCount(1);
+
+        sendDraft(8, 2);
+        await expect.waitForSteps(["refused read"]);
+        await waitFor(`${failure}:contains(The draft cannot be read.)`);
+
+        [goneId] = MockServer.env["test.draft"].create([{ name: "Draft Gone" }]);
+        sendDraft(8, goneId);
+        await waitFor(`${failure}:contains(It may have been deleted)`);
+        expect(".o_ai_assistant_draft .o_form_view").toHaveCount(0);
+
+        sendDraft(8, 1);
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Acme)");
+        expect(".o_ai_assistant_draft_error").toHaveCount(0);
+    });
+
+    test("a draft whose read fails on another server error is shown as Odoo shows it, the pane saying no more than that it could not be opened", async () => {
         expect.errors(1);
         serveApp({ conversations: [makeModeConversation()] });
         onRpc("test.draft", "web_read", ({ args }) => {
             if (args[0][0] === 2) {
-                throw makeServerError({ message: "The draft cannot be read." });
+                throw makeServerError({ errorName: "builtins.KeyError", message: "The read broke." });
             }
         });
         await openApp({ mode: MODE, conversation_id: 8 });
@@ -811,13 +952,37 @@ describe("in a mode, on desktop", () => {
         expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
 
         sendDraft(8, 2);
-        await expect.waitForErrors(["The draft cannot be read."]);
-        await animationFrame();
-        expect(".o_ai_assistant_draft_form").not.toHaveAttribute("inert");
-        expect(DRAFT_FIELD).toHaveValue("Draft Acme");
+        await expect.waitForErrors(["The read broke."]);
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error");
+        expect(".o_ai_assistant_draft_error").toHaveText("This draft could not be opened.");
+        expect(".o_ai_assistant_draft .o_form_view").toHaveCount(0);
     });
 
-    test("the employee's own Save takes no input, nor do Save and Discard until the draft the tools set meanwhile loads", async () => {
+    test("a draft whose read loses the connection is shown as Odoo shows it, the pane saying no more than that it could not be opened", async () => {
+        expect.errors(1);
+        serveApp({ conversations: [makeModeConversation()] });
+        let isConnectionLost = false;
+        onRpc("/web/dataset/call_kw/test.draft/web_read", () => {
+            if (isConnectionLost) {
+                isConnectionLost = false;
+                return new Response("", { status: 502 });
+            }
+        });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        isConnectionLost = true;
+        sendDraft(8, 2);
+        await expect.waitForErrors([
+            `Connection to "/web/dataset/call_kw/test.draft/web_read" couldn't be established or was interrupted`,
+        ]);
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error");
+        expect(".o_ai_assistant_draft_error").toHaveText("This draft could not be opened.");
+        expect(".o_ai_assistant_draft .o_form_view").toHaveCount(0);
+    });
+
+    test("the employee's own Save or Discard loads the draft waiting under the banner, taking no input meanwhile", async () => {
         serveApp({ conversations: [makeModeConversation()] });
         const holdSave = serveDraftSaves();
         const holdRead = holdDraftReads();
@@ -827,10 +992,9 @@ describe("in a mode, on desktop", () => {
         // A draft the form never read: one it did shows from the read cache before its read returns.
         const [gammaId] = MockServer.env["test.draft"].create([{ name: "Draft Gamma" }]);
 
-        await contains(DRAFT_FIELD).clear({ confirm: false });
-        sendDraft(8, 2);
-        await waitFor(".o_ai_assistant_draft .o_field_invalid[name=name]");
         await contains(DRAFT_FIELD).edit("Draft Acme Edited");
+        sendDraft(8, 2);
+        await waitFor(BANNER);
         const releaseSave = holdSave();
         let release = holdRead(2);
         await contains(".o_ai_assistant_draft .o_form_button_save").click();
@@ -841,26 +1005,171 @@ describe("in a mode, on desktop", () => {
         expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
         release();
         await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
 
-        await contains(DRAFT_FIELD).clear({ confirm: false });
+        await contains(DRAFT_FIELD).edit("Draft Beta Edited");
         sendDraft(8, gammaId);
-        await waitFor(".o_ai_assistant_draft .o_field_invalid[name=name]");
+        await waitFor(BANNER);
         release = holdRead(gammaId);
         await contains(".o_ai_assistant_draft .o_form_button_cancel").click();
         await expect.waitForSteps(["web_read"]);
         expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
         release();
         await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Gamma)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
         expect(MockServer.env["test.draft"].browse(2)[0].name).toBe("Draft Beta");
     });
 
-    test("once a question's save succeeds, the form shows the draft the tools set while an earlier save failed, taking no input meanwhile", async () => {
-        const server = serveApp({ conversations: [makeModeConversation()] });
-        onRpc("test.draft", "web_save", ({ args }) => {
-            if (args[1].name === "Draft Acme Taken") {
-                throw makeServerError({ message: "This name is taken." });
+    test("a tag picked while its read runs keeps a draft the tools set meanwhile waiting under the banner, the pane taking no input until the pick has settled, and Show saves it", async () => {
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <sheet>
+                        <group>
+                            <field name="name"/>
+                            <field name="tag_ids" widget="many2many_tags"/>
+                        </group>
+                    </sheet>
+                </form>`,
+        };
+        serveApp({ conversations: [makeModeConversation()] });
+        onRpc("test.draft", "web_save", ({ args }) => expect.step(["web_save", args[1]]));
+        let heldTagRead = null;
+        onRpc("test.draft.tag", "web_read", async () => {
+            const held = heldTagRead;
+            heldTagRead = null;
+            if (held) {
+                expect.step("tag read");
+                await held.promise;
             }
         });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        heldTagRead = Promise.withResolvers();
+        const releaseTagRead = heldTagRead.resolve;
+        await contains(".o_ai_assistant_draft .o_field_widget[name=tag_ids] input").click();
+        await contains(".o-autocomplete--dropdown-item:contains(Urgent)").click();
+        await expect.waitForSteps(["tag read"]);
+        stepDraftDeliveries();
+        sendDraft(8, 2);
+        await expect.waitForSteps(["draft delivered"]);
+        await waitFor(".o_ai_assistant_draft_form[inert]");
+        releaseTagRead();
+        await waitFor(BANNER);
+        expect(".o_ai_assistant_draft .o_field_widget[name=tag_ids] .o_tag").toHaveText("Urgent");
+        expect(DRAFT_FIELD).toHaveValue("Draft Acme");
+
+        await contains(SHOW).click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["web_save", { tag_ids: [[4, 1]] }]]);
+        expect(MockServer.env["test.draft"].browse(1)[0].tag_ids).toEqual([1]);
+    });
+
+    test("a value left invalid keeps a draft the tools set waiting under the banner, and Discard then loads it", async () => {
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <sheet>
+                        <group>
+                            <field name="name"/>
+                            <field name="quantity"/>
+                        </group>
+                    </sheet>
+                </form>`,
+        };
+        serveApp({ conversations: [makeModeConversation()] });
+        stepDraftReads();
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
+
+        await contains(".o_ai_assistant_draft .o_field_widget[name=quantity] input").edit("many");
+        await waitFor(".o_ai_assistant_draft .o_field_invalid[name=quantity]");
+        sendDraft(8, 2);
+        await waitFor(BANNER);
+        expect(".o_ai_assistant_draft .o_field_widget[name=quantity] input").toHaveValue("many");
+        expect.verifySteps([]);
+
+        await contains(".o_ai_assistant_draft .o_form_button_cancel").click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["web_read", [2]]]);
+    });
+
+    test("a save button of the draft's form loads the draft waiting under the banner once it has saved", async () => {
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <header><button special="save" string="Keep"/></header>
+                    <sheet>
+                        <group><field name="name"/></group>
+                    </sheet>
+                </form>`,
+        };
+        serveApp({ conversations: [makeModeConversation()] });
+        onRpc("test.draft", "web_save", ({ args }) => expect.step(["web_save", args[1]]));
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
+        sendDraft(8, 2);
+        await waitFor(BANNER);
+        await contains(".o_ai_assistant_draft .o_form_statusbar button:contains(Keep)").click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["web_save", { name: "Draft Acme Edited" }]]);
+        expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited");
+    });
+
+    test("a conversation opened while a button of the draft's form runs shows its own draft at once", async () => {
+        expect.errors(1);
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <header>
+                        <button name="action_price" type="object" string="Price"
+                                context="{'price_date': context_today().nope()}"/>
+                    </header>
+                    <sheet>
+                        <group><field name="name"/></group>
+                    </sheet>
+                </form>`,
+        };
+        serveApp({
+            conversations: [
+                makeModeConversation(),
+                makeModeConversation({
+                    id: 9,
+                    name: "Draft the invoice",
+                    draft: { model: "test.draft", id: 2, name: "Draft Beta" },
+                }),
+            ],
+        });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        await contains(".o_ai_assistant_draft .o_form_statusbar button[name=action_price]").click();
+        await expect.waitForErrors([
+            "EvalError: Can not evaluate python expression: ({'price_date': context_today().nope()})\n" +
+                "Error: Function.prototype.apply was called on undefined, which is undefined and not a function",
+        ]);
+        await contains(".o_error_dialog .o-default-button").click();
+        await waitForNone(".o_dialog");
+        // Odoo calls no afterExecuteActionButton for it: to the pane, the button runs still.
+        await openSidebarConversation(1);
+        await waitFor(".o_ai_assistant_title:contains(Draft the invoice)");
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["app_messages", 9]]);
+    });
+
+    test("once a question's save succeeds, the draft waiting under the banner loads, taking no input meanwhile", async () => {
+        const server = serveApp({ conversations: [makeModeConversation()] });
         const holdSave = serveDraftSaves();
         const holdRead = holdDraftReads();
         serveModeAsk();
@@ -868,14 +1177,11 @@ describe("in a mode, on desktop", () => {
         await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
         expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
 
-        await contains(DRAFT_FIELD).edit("Draft Acme Taken", { confirm: false });
+        await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
         // Stored as the tools store it: the lists the app reloads once the question is sent carry it.
         server.conversations[0].draft = { model: "test.draft", id: 2, name: "Draft Beta" };
         sendDraft(8, 2);
-        await contains(".o_form_error_dialog .btn:contains(Stay here)").click();
-        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Acme Taken)");
-        expect.verifySteps([["web_save", { name: "Draft Acme Taken" }]]);
-        await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
+        await waitFor(BANNER);
         await contains(".o_ai_assistant_question_input").edit("Price it.");
         const releaseSave = holdSave();
         const releaseRead = holdRead(2);
@@ -890,11 +1196,12 @@ describe("in a mode, on desktop", () => {
         expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
         releaseRead();
         await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
         expect.verifySteps([]);
         expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited");
     });
 
-    test("a button of the draft's form saves it as the pane's saves do, taking no input until the draft the tools set meanwhile loads", async () => {
+    test("a button of the draft's form saves it as the pane's saves do, and a draft the tools set while its action runs waits under the banner, the form taking input", async () => {
         TestDraft._views = {
             form: /* xml */ `
                 <form>
@@ -905,40 +1212,330 @@ describe("in a mode, on desktop", () => {
                 </form>`,
         };
         serveApp({ conversations: [makeModeConversation()] });
-        onRpc("test.draft", "web_save", ({ args }) => {
-            if (args[1].name === "Draft Acme Taken") {
-                throw makeServerError({ message: "This name is taken." });
-            }
-        });
         const holdSave = serveDraftSaves();
-        const holdRead = holdDraftReads();
-        onRpc("test.draft", "action_price", ({ args }) => {
+        stepDraftReads();
+        const heldPrice = Promise.withResolvers();
+        onRpc("test.draft", "action_price", async ({ args }) => {
             expect.step(["action_price", args[0]]);
+            await heldPrice.promise;
             return false;
         });
         await openApp({ mode: MODE, conversation_id: 8 });
         await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
-        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
 
-        await contains(DRAFT_FIELD).edit("Draft Acme Taken", { confirm: false });
-        sendDraft(8, 2);
-        await contains(".o_form_error_dialog .btn:contains(Stay here)").click();
-        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Acme Taken)");
-        expect.verifySteps([["web_save", { name: "Draft Acme Taken" }]]);
         await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
         const releaseSave = holdSave();
-        const releaseRead = holdRead(2);
-        await contains(".o_ai_assistant_draft .o_form_statusbar button[name=action_price]").click();
+        expect(DRAFT_FIELD).toBeFocused();
+        // As its hotkey presses it, the focus left in the field: the pane takes it out once the save starts.
+        queryOne(".o_ai_assistant_draft .o_form_statusbar button[name=action_price]").click();
         await expect.waitForSteps([["web_save", { name: "Draft Acme Edited" }]]);
         expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
         expect(DRAFT_FIELD).not.toBeFocused();
 
         releaseSave();
-        await expect.waitForSteps(["web_read", ["action_price", [1]]], { ignoreOrder: true });
+        await expect.waitForSteps([["action_price", [1]]]);
+        await animationFrame();
+        expect(".o_ai_assistant_draft_form").not.toHaveAttribute("inert");
+        stepDraftDeliveries();
+        sendDraft(8, 2);
+        await expect.waitForSteps(["draft delivered"]);
+        await waitFor(BANNER);
+        expect.verifySteps([]);
+
+        heldPrice.resolve();
+        // The button's own reload, of the record on screen.
+        await expect.waitForSteps([["web_read", [1]]]);
+        await animationFrame();
+        expect(BANNER).toHaveCount(1);
+        expect(DRAFT_FIELD).toHaveValue("Draft Acme Edited");
+
+        await contains(SHOW).click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["web_read", [2]]]);
+        expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited");
+    });
+
+    test("a button failing before its action runs leaves the pane taking input, a draft the tools set then waiting for Show only", async () => {
+        expect.errors(1);
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <header>
+                        <button name="action_price" type="object" string="Price"
+                                context="{'price_date': context_today().nope()}"/>
+                    </header>
+                    <sheet>
+                        <group><field name="name"/></group>
+                    </sheet>
+                </form>`,
+        };
+        serveApp({ conversations: [makeModeConversation()] });
+        onRpc("test.draft", "action_price", () => expect.step("action_price"));
+        stepDraftReads();
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
+
+        await contains(".o_ai_assistant_draft .o_form_statusbar button[name=action_price]").click();
+        await expect.waitForErrors([
+            "EvalError: Can not evaluate python expression: ({'price_date': context_today().nope()})\n" +
+                "Error: Function.prototype.apply was called on undefined, which is undefined and not a function",
+        ]);
+        await contains(".o_error_dialog .o-default-button").click();
+        await waitForNone(".o_dialog");
+        expect(".o_ai_assistant_draft_form").not.toHaveAttribute("inert");
+        // Odoo calls no afterExecuteActionButton for it: to the pane, the button runs still.
+        sendDraft(8, 2);
+        await waitFor(BANNER);
+        expect.verifySteps([]);
+        await contains(SHOW).click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect.verifySteps([["web_read", [2]]]);
+
+        // The form that replaced it runs no button: the pane, idle, loads a draft by itself.
+        sendDraft(8, 1);
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Acme)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["web_read", [1]]]);
+    });
+
+    test("a draft the tools set while a wizard of the draft's form is open waits under the banner, and a second wizard failing to open leaves the pane taking input", async () => {
+        expect.errors(1);
+        class BrokenField extends Component {
+            static template = xml`<span/>`;
+
+            setup() {
+                throw new Error("The wizard broke.");
+            }
+        }
+        registry.category("fields").add("ai_assistant_test_broken", { component: BrokenField });
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <header><button name="action_rename" type="object" string="Rename"/></header>
+                    <sheet>
+                        <group><field name="name"/></group>
+                    </sheet>
+                </form>`,
+            "form,99": /* xml */ `
+                <form>
+                    <field name="name"/>
+                    <footer>
+                        <button string="Apply" special="save" class="btn-primary"/>
+                        <button name="action_next" type="object" string="Next"/>
+                    </footer>
+                </form>`,
+            "form,98": /* xml */ `<form><field name="name" widget="ai_assistant_test_broken"/></form>`,
+        };
+        serveApp({ conversations: [makeModeConversation()] });
+        serveDraftSaves();
+        stepDraftReads();
+        const opening =
+            (viewId) =>
+            ({ args }) => ({
+                type: "ir.actions.act_window",
+                res_model: "test.draft",
+                res_id: args[0][0],
+                views: [[viewId, "form"]],
+                target: "new",
+            });
+        onRpc("test.draft", "action_rename", opening(99));
+        onRpc("test.draft", "action_next", opening(98));
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
+
+        await contains(".o_ai_assistant_draft .o_form_statusbar button[name=action_rename]").click();
+        await waitFor(".modal .o_form_view");
+        expect.verifySteps([["web_read", [1]]]);
+        stepDraftDeliveries();
+        sendDraft(8, 2);
+        await expect.waitForSteps(["draft delivered"]);
+        await waitFor(BANNER);
+        expect.verifySteps([]);
+
+        await contains(".modal .o_field_widget[name=name] input").edit("Draft Acme Renamed");
+        await contains(".modal-footer button:contains(Apply)").click();
+        // The button's own reload, of the record on screen, which the wizard renamed.
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Acme Renamed)");
+        expect(".modal").toHaveCount(0);
+        expect(BANNER).toHaveCount(1);
+        expect.verifySteps([
+            ["web_save", { name: "Draft Acme Renamed" }],
+            ["web_read", [1]],
+        ]);
+        await contains(SHOW).click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["web_read", [2]]]);
+
+        await contains(".o_ai_assistant_draft .o_form_statusbar button[name=action_rename]").click();
+        await waitFor(".modal .o_form_view");
+        await contains(".modal-footer button:contains(Next)").click();
+        await expect.waitForErrors(["The wizard broke."]);
+        await contains(".o_error_dialog .o-default-button").click();
+        await waitForNone(".o_dialog");
+        expect(".o_ai_assistant_draft_form").not.toHaveAttribute("inert");
+        await contains(DRAFT_FIELD).edit("Draft Beta Unfrozen");
+        await contains(".o_ai_assistant_draft .o_form_button_save").click();
+        await waitFor(".o_ai_assistant_draft .o_form_status_indicator_buttons.invisible");
+        expect.verifySteps([
+            ["web_read", [2]],
+            ["web_read", [2]],
+            ["web_save", { name: "Draft Beta Unfrozen" }],
+        ]);
+        expect(MockServer.env["test.draft"].browse(2)[0].name).toBe("Draft Beta Unfrozen");
+    });
+
+    test("the save Odoo makes as the browser tab is hidden is one of the pane's: no input until it has settled, and a draft the tools set meanwhile waits for it", async () => {
+        serveApp({ conversations: [makeModeConversation()] });
+        const holdSave = serveDraftSaves();
+        const holdRead = holdDraftReads();
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
+        const releaseSave = holdSave();
+        await hideTab();
+        await expect.waitForSteps([["web_save", { name: "Draft Acme Edited" }]]);
+        expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
+
+        const releaseRead = holdRead(2);
+        sendDraft(8, 2);
+        await waitFor(".o_ai_assistant_draft_form[inert] .o_ai_assistant_draft_waiting");
+        releaseSave();
+        await expect.waitForSteps(["web_read"]);
         expect(".o_ai_assistant_draft_form").toHaveAttribute("inert");
         releaseRead();
         await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
         expect.verifySteps([]);
+        expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited");
+    });
+
+    test("a draft the tools set while a dialog of the draft's form is open waits under the banner, and the dialog's line lands on the form Show saves", async () => {
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <sheet>
+                        <group><field name="name"/></group>
+                        <field name="line_ids">
+                            <list><field name="name"/></list>
+                            <form><field name="name"/></form>
+                        </field>
+                    </sheet>
+                </form>`,
+        };
+        serveApp({ conversations: [makeModeConversation()] });
+        stepDraftReads();
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
+
+        await contains(".o_ai_assistant_draft .o_field_x2many_list_row_add button").click();
+        await waitFor(".modal .o_form_view");
+        stepDraftDeliveries();
+        sendDraft(8, 2);
+        await expect.waitForSteps(["draft delivered"]);
+        await waitFor(BANNER);
+        expect.verifySteps([]);
+        expect(DRAFT_FIELD).toHaveValue("Draft Acme");
+
+        await contains(".modal .o_field_widget[name=name] input").edit("Line Acme");
+        await contains(".modal .o_form_button_save").click();
+        await waitFor(".o_ai_assistant_draft .o_data_row:contains(Line Acme)");
+        expect(".modal").toHaveCount(0);
+        expect(BANNER).toHaveCount(1);
+        expect.verifySteps([]);
+
+        await contains(SHOW).click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect.verifySteps([["web_read", [2]]]);
+        const [draft] = MockServer.env["test.draft"].browse(1);
+        const lines = MockServer.env["test.draft.line"].browse(draft.line_ids);
+        expect(lines.map(({ name }) => name)).toEqual(["Line Acme"]);
+    });
+
+    test("a draft the tools set while a confirmation of the draft's form is open waits under the banner past a save meanwhile, until Show", async () => {
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <header><button name="action_price" type="object" string="Price" confirm="Price it?"/></header>
+                    <sheet>
+                        <group><field name="name"/></group>
+                    </sheet>
+                </form>`,
+        };
+        serveApp({ conversations: [makeModeConversation()] });
+        const holdSave = serveDraftSaves();
+        stepDraftReads();
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_read", [1]]], { ignoreOrder: true });
+
+        await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
+        await contains(".o_ai_assistant_draft .o_form_statusbar button[name=action_price]").click();
+        await waitFor(".modal:contains(Price it?)");
+        const releaseSave = holdSave();
+        await hideTab();
+        await expect.waitForSteps([["web_save", { name: "Draft Acme Edited" }]]);
+        stepDraftDeliveries();
+        sendDraft(8, 2);
+        await expect.waitForSteps(["draft delivered"]);
+        releaseSave();
+        await waitFor(BANNER);
+        await animationFrame();
+        expect(BANNER).toHaveCount(1);
+        expect.verifySteps([]);
+        expect(DRAFT_FIELD).toHaveValue("Draft Acme Edited");
+
+        await contains(".modal .btn-secondary").click();
+        await animationFrame();
+        expect(BANNER).toHaveCount(1);
+        expect.verifySteps([]);
+        await contains(SHOW).click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect.verifySteps([["web_read", [2]]]);
+        expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited");
+    });
+
+    test("a draft the tools set while the save as the browser tab is hidden runs waits under the banner, past that save throwing, until the employee's Save", async () => {
+        expect.errors(1);
+        serveApp({ conversations: [makeModeConversation()] });
+        let heldSave = Promise.withResolvers();
+        onRpc("test.draft", "web_save", async ({ args }) => {
+            expect.step(["web_save", args[1]]);
+            const held = heldSave;
+            heldSave = null;
+            if (held) {
+                await held.promise;
+                throw makeServerError({ errorName: "builtins.KeyError", message: "The save broke." });
+            }
+        });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
+        const releaseSave = heldSave.resolve;
+        await hideTab();
+        await expect.waitForSteps([["web_save", { name: "Draft Acme Edited" }]]);
+        stepDraftDeliveries();
+        sendDraft(8, 2);
+        await expect.waitForSteps(["draft delivered"]);
+        releaseSave();
+        await expect.waitForErrors(["The save broke."]);
+        await contains(".o_error_dialog .o-default-button").click();
+        await waitForNone(".o_dialog");
+        await waitFor(BANNER);
+        expect(DRAFT_FIELD).toHaveValue("Draft Acme Edited");
+
+        await contains(".o_ai_assistant_draft .o_form_button_save").click();
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["web_save", { name: "Draft Acme Edited" }]]);
         expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme Edited");
     });
 
@@ -1084,12 +1681,13 @@ describe("in a mode, on desktop", () => {
 
         await contains(DRAFT_FIELD).clear({ confirm: false });
         sendDraft(8, 2);
-        await waitFor(".o_ai_assistant_draft .o_field_invalid[name=name]");
+        await waitFor(BANNER);
         expect(DRAFT_FIELD).toHaveValue("");
 
         await contains(".o_ai_assistant_new_chat").click();
+        await waitFor(".o_ai_assistant_draft .o_field_invalid[name=name]");
         expect(".o_ai_assistant_title").toHaveText("Draft the order");
-        expect(".o_ai_assistant_draft .o_field_invalid[name=name]").toHaveCount(1);
+        expect(BANNER).toHaveCount(1);
 
         await contains(DRAFT_FIELD).edit("Draft Acme Edited");
         await contains(".o_ai_assistant_draft .o_form_button_save").click();
@@ -1105,7 +1703,7 @@ describe("in a mode, on desktop", () => {
 
         await contains(DRAFT_FIELD).clear({ confirm: false });
         sendDraft(8, 2);
-        await waitFor(".o_ai_assistant_draft .o_field_invalid[name=name]");
+        await waitFor(BANNER);
         await contains(".o_ai_assistant_draft .o_form_button_cancel").click();
         await waitFor(`${DRAFT_FIELD}:value(Draft Beta)`);
         expect(MockServer.env["test.draft"].browse(1)[0].name).toBe("Draft Acme");
@@ -1189,6 +1787,24 @@ describe("on a phone", () => {
         expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
     });
 
+    test("in a mode, the banner of a draft the tools set over the form's changes fits the screen, and Show loads the draft", async () => {
+        serveApp({ conversations: [makeModeConversation()] });
+        onRpc("test.draft", "web_save", ({ args }) => expect.step(["web_save", args[1]]));
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(".o_ai_assistant_question:contains(Question of 8)");
+        await contains(".o_ai_assistant_show_draft").click();
+        await contains(DRAFT_FIELD).edit("Draft Acme Edited", { confirm: false });
+        sendDraft(8, 2);
+        await waitFor(BANNER, { visible: true });
+        expect(SHOW).toBeVisible();
+        expect(overflowing()).toEqual([]);
+
+        await contains(SHOW).click();
+        await waitFor(`${DRAFT_FIELD}:value(Draft Beta)`, { visible: true });
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8], ["web_save", { name: "Draft Acme Edited" }]]);
+    });
+
     test("in a mode, a draft that cannot be saved when a question is sent takes the screen, its field to correct", async () => {
         serveApp({ conversations: [makeModeConversation()] });
         serveModeAsk();
@@ -1203,6 +1819,38 @@ describe("on a phone", () => {
         await contains(".o_ai_assistant_send").click();
         await waitFor(".o_ai_assistant_draft .o_field_invalid[name=name]", { visible: true });
         expect(".o_ai_assistant_thread").not.toBeVisible();
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+    });
+
+    test("in a mode, a draft that cannot be saved when the app would leave it takes the screen, its field to correct", async () => {
+        serveApp({ conversations: [makeModeConversation()] });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(".o_ai_assistant_question:contains(Question of 8)");
+        await contains(".o_ai_assistant_show_draft").click();
+        await contains(DRAFT_FIELD).clear({ confirm: false });
+
+        const leaves = [
+            () => contains(".o_ai_assistant_new_chat").click(),
+            () => contains(".o_ai_assistant_back").click(),
+            // As the web client's menu or breadcrumbs leave the app: the leave waits on the save.
+            () => {
+                getService("action").doAction({
+                    type: "ir.actions.act_window",
+                    res_model: "res.partner",
+                    res_id: serverState.partnerId,
+                    views: [[false, "form"]],
+                });
+            },
+        ];
+        for (const leave of leaves) {
+            await contains(".o_ai_assistant_draft_toggle .btn:first").click();
+            expect(".o_ai_assistant_draft").not.toBeVisible();
+            await leave();
+            await waitFor(".o_ai_assistant_draft .o_field_invalid[name=name]", { visible: true });
+            expect(".o_ai_assistant_thread").not.toBeVisible();
+            expect(".o_ai_assistant_sidebar").not.toBeVisible();
+            expect(".o_ai_assistant_title").toHaveText("Draft the order");
+        }
         expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
     });
 });
