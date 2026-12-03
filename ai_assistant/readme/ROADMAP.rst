@@ -11,6 +11,10 @@
   Parameters* or by the mode's module.
 * The administrators' views of conversations do not show a conversation's
   mode or draft.
+* To a mode's draft pane, a button of the form runs until Odoo ends its
+  action, which it never does for a button whose context fails to evaluate
+  or whose action another action replaces: while that form is on screen, a
+  draft the tools set waits under the banner for *Show*.
 * A follow-up question in a mode cannot read an earlier question's file:
   the history names the file, and only the tools of the question it is
   attached to read it.

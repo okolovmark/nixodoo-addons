@@ -110,25 +110,40 @@ AI Assistant's own two modes. In a mode:
   stays there for the next;
 * the draft the mode's tools keep for the conversation, one record, shows
   as its form beside the thread on a desktop, without its chatter; a phone
-  shows the thread or the draft, switched by *Chat* and *Draft*. A draft the
-  tools set while the employee waits shows at once, and each answer reloads
-  the form. Unsaved changes are saved before a question is sent or
-  retried, so that the tools read them, and before the app reloads the form
-  or leaves it; a question sent, a reload or a leave while a save runs takes
-  that save's outcome. A save that fails keeps the user on the draft with
-  their changes, and a question sent or retried stays unsent in the
-  composer, the draft taking the screen on a phone; *Discard changes* in the
-  dialog of a save the server refused sends it against the draft as stored.
-  Once the changes are saved or discarded, by the form's buttons, a question
-  sent or the dialog of a later save, the form shows the draft or answer
-  that arrived meanwhile. The pane takes no input from the start of any of
-  its saves, the form's own *Save* and the save before any other button of
-  the form runs included, until that save has settled and, when the form
-  then loads again, until the next form is there, as after a *Discard* that
-  brings the draft that arrived meanwhile: what is typed meanwhile would be
-  in no save, or dropped with the form. A save that fails, or a form that
-  fails to load, leaves the pane taking input, the form before on screen. A
-  draft the employee may not read is not shown;
+  shows the thread or the draft, switched by *Chat* and *Draft*. Another
+  conversation shows its draft at once, the changes of the one before saved
+  first. Unsaved changes are saved before a question is sent or retried, so
+  that the tools read them, and before the app leaves the form; a question
+  sent or a leave while a save runs takes that save's outcome. Every save of
+  the form's record goes through the pane, those Odoo starts on its own
+  included: a statusbar click, a widget that saves at once such as the
+  priority stars, the save before a button of the form runs. A save that
+  fails keeps the user on the draft with their changes, and a question sent
+  or retried stays unsent in the composer; on a phone the draft takes the
+  screen, also when *New chat*, a conversation of the list, *Back*, *My
+  reports*, deleting the open conversation or the web client's menu or
+  breadcrumbs would leave it. *Discard changes* in the dialog of a save the
+  server refused sends it against the draft as stored. The pane takes no
+  input while one of its saves runs and, when the form then loads again,
+  until the next form is there, the form before kept on screen meanwhile:
+  what is typed then would be in no save, or dropped with the form. A save
+  that fails gives the input back. A draft the tools set, or an answer,
+  loads in the form at once while the pane is idle: no save runs, no dialog
+  is open, no button of the form still runs its action, and the form holds
+  no unsaved change nor a value left invalid once it has applied what is
+  typed in it, an editable list's cell included, the pane taking no input
+  meanwhile. Otherwise the form stays, taking input, under the banner *The
+  assistant may have changed this draft.* (an answer may leave it as it
+  was): its *Show* saves the changes and loads the newest draft, and a save
+  that fails keeps the form and the banner. The draft also loads once the form's own *Save* or *Discard*, or
+  a question's save, has settled with the pane idle, and at the next draft
+  or answer that finds it idle. A draft whose form fails to load because it
+  is gone or the server refuses to read it shows *This draft could not be
+  opened* in place of the form, with the server's reason where it gives
+  one; on any other failure, as a server error or a lost connection, Odoo
+  shows the error and the pane only says the draft could not be opened.
+  Either way it loads again only for another draft or a new answer. A draft
+  the employee may not read is not shown;
 * in a mode that asks only its first Claude model (no fallback), an
   unanswered question gets *Retry* while it is the latest of its
   conversation, was not refused and did not run out of tool rounds or time.
@@ -136,7 +151,7 @@ AI Assistant's own two modes. In a mode:
   presses queue one question.
 
 A link to a conversation of a mode, such as the mail of a new answer, opens
-the app in that mode.
+the app in that mode, named after the mode in the breadcrumb.
 
 **How an answer is made**
 
