@@ -62,8 +62,8 @@ export class AiAssistantApp extends Component {
             isDraftShown: false,
             draftVersion: 0,
         });
-        // While the employee is on the way off the chat on screen, its draft being saved or its conversation deleted.
-        this.isLeaving = false;
+        // How many ways off the chat on screen are under way, its draft being saved or its conversation deleted.
+        this.leaveCount = 0;
         useSetupAction({ beforeLeave: () => this.saveDraft() });
         onWillStart(async () => {
             const [mode] = await Promise.all([
@@ -186,22 +186,24 @@ export class AiAssistantApp extends Component {
         return this.leaveChat(() => this.showChat(conversationId));
     }
 
-    /** Save the draft, then `leave` the chat on screen for another one. The employee is on their way meanwhile: a
-     * question failing then is said so, as its text stays in the composer the next chat shares. */
+    /** Save the draft, then `leave` the chat on screen for another one, or for the list on a phone. The employee is on
+     * their way meanwhile: a question failing then is said so, as its text stays in the composer the next chat
+     * shares. */
     async leaveChat(leave) {
-        this.isLeaving = true;
+        this.leaveCount++;
         try {
             if (await this.saveDraft()) {
                 leave();
             }
         } finally {
-            this.isLeaving = false;
+            this.leaveCount--;
         }
     }
 
-    /** Whether the employee is still on the visit `visit` of the chat and not on their way elsewhere. */
+    /** Whether the employee is still on the visit `visit` of the chat and not on their way elsewhere: on a phone the
+     * list of conversations, which replaces the chat, counts as elsewhere. */
     isOnVisit(visit) {
-        return this.state.visit === visit && !this.isLeaving;
+        return this.state.visit === visit && !this.leaveCount && !(this.env.isSmall && this.state.isListShown);
     }
 
     /** Show the conversation `conversationId`, false for a new chat, as a new visit. */
@@ -260,8 +262,8 @@ export class AiAssistantApp extends Component {
     async goBack() {
         if (this.state.page === "report") {
             await this.openReports();
-        } else if (await this.saveDraft()) {
-            this.state.isListShown = true;
+        } else {
+            await this.leaveChat(() => (this.state.isListShown = true));
         }
     }
 
@@ -288,14 +290,18 @@ export class AiAssistantApp extends Component {
             confirmLabel: this.env._t("Delete"),
             confirm: async () => {
                 const isOpen = conversation.id === this.state.conversationId;
-                this.isLeaving = isOpen;
+                if (isOpen) {
+                    this.leaveCount++;
+                }
                 try {
                     await this.orm.unlink("ai.conversation", [conversation.id]);
                     if (isOpen) {
                         Object.assign(this.state, { conversationId: false, visit: this.state.visit + 1 });
                     }
                 } finally {
-                    this.isLeaving = false;
+                    if (isOpen) {
+                        this.leaveCount--;
+                    }
                 }
                 await this.loadConversations();
             },

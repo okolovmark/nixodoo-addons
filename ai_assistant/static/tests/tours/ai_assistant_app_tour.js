@@ -479,8 +479,27 @@ tour.register("ai_assistant_panel_failed_ask_tour", { test: true }, [
     },
     ...noticeSteps('The question for "Where is this company?" was not sent', "Who owns it?"),
     {
-        content: "Send it again from the new chat with Enter, the request held",
-        trigger: '.o_ai_assistant_panel .o_ai_assistant_question_input:propValue("Who owns it?")',
+        content: "Close the panel, the question still in its composer",
+        trigger: ".o_ai_assistant_panel .btn-close",
+        extra_trigger: '.o_ai_assistant_panel .o_ai_assistant_question_input:propValue("Who owns it?")',
+    },
+    ...noticeSteps('The question for "Where is this company?" was not sent', "Who owns it?", {
+        hasDialog: false,
+        isSticky: true,
+    }),
+    {
+        content: "Open the quick panel again",
+        trigger: ".o_ai_assistant_systray a",
+    },
+    {
+        content: "Write the question in the conversation of this screen",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        extra_trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
+        run: "text Who owns it?",
+    },
+    {
+        content: "Send it with Enter, the request held",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
         run() {
             releaseRequest = holdMethodCall("app_ask", "gone_ask");
             pressEnter.call(this);
@@ -496,7 +515,7 @@ tour.register("ai_assistant_panel_failed_ask_tour", { test: true }, [
         trigger: "body:not(:has(.o_ai_assistant_panel))",
         run: () => releaseRequest(),
     },
-    ...noticeSteps("The question for a new chat was not sent", "Who owns it?", { isSticky: true }),
+    ...noticeSteps('The question for "Where is this company?" was not sent', "Who owns it?", { isSticky: true }),
     {
         content: "Open the quick panel again",
         trigger: ".o_ai_assistant_systray a",
@@ -560,18 +579,47 @@ tour.register("ai_assistant_app_failed_load_tour", { test: true }, [
         },
     },
     {
-        content: "Odoo says so; open the second conversation again",
+        content: "Odoo says so, and the thread that its messages could not be loaded; open it again",
         trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Second question?")',
-        extra_trigger: '.o_notification:contains("Connection lost")',
+        extra_trigger:
+            'body:has(.o_notification:contains("Connection lost")) .o_ai_assistant_app .o_ai_assistant_load_failed:contains("These messages could not be loaded.")',
     },
     {
         content: "Its messages are loaded again and show",
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("Second question?")',
         run: () => {
             const questions = shownQuestions(".o_ai_assistant_app");
-            if (questions.join() !== "Second question?") {
+            if (questions.join() !== "Second question?" || document.querySelector(".o_ai_assistant_load_failed")) {
                 throw new Error(`The second conversation shows ${questions.join(", ")}.`);
             }
         },
+    },
+]);
+
+// The owner's conversation of the contact on screen, "Where is this company?".
+tour.register("ai_assistant_panel_failed_load_tour", { test: true }, [
+    {
+        content: "Open the quick panel from the systray, its messages held",
+        trigger: ".o_ai_assistant_systray a",
+        extra_trigger: ".o_form_view",
+        run: (actions) => {
+            releaseRequest = holdMethodCall("app_messages", "messages");
+            actions.click();
+        },
+    },
+    {
+        content: "The connection is lost",
+        trigger: "body.o_ai_assistant_tour_messages_held",
+        run: () => {
+            catchConsoleError(isConnectionLostRejected, "o_ai_assistant_tour_lost_logged");
+            releaseRequest(true);
+        },
+    },
+    {
+        content: "Odoo says so; the panel stays, saying its messages could not be loaded",
+        trigger: '.o_ai_assistant_panel .o_ai_assistant_load_failed:contains("These messages could not be loaded.")',
+        extra_trigger:
+            'body.o_ai_assistant_tour_lost_logged:has(.o_notification:contains("Connection lost")) .o_ai_assistant_panel .o_ai_assistant_question_input',
+        run: () => {},
     },
 ]);

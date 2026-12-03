@@ -80,14 +80,17 @@ rating back. A new answer an administrator sends shows in the conversation
 as an answer quoting the question it answers again (see To Review). The app
 and the panel stay on a conversation or new chat the employee opens while a
 question is sent. One that fails once they have moved on, or while they
-move, is said so in a notice holding its text and naming the conversation
-it was for, and stays in the composer; after a lost connection the notice
-says it may not have been sent. A question from the composer that fails
-after its thread went (the panel closed, *My reports* or a report opened,
-the app left), or whose thread goes once it failed with its text still in
-the composer, keeps that text on screen in a notice until it is closed. A
-conversation whose messages failed to load loads them again when it is
-opened again.
+move (on a phone, the list of conversations counts as moved on), or after
+its text was edited in the composer, is said so in a notice holding its
+text and naming the conversation it was for, and stays in the composer
+unless edited; after a lost connection the notice says it may not have
+been sent. The notice of a question from the composer stays on screen
+until it is closed when the composer no longer holds its text: its thread
+went (the panel closed, *My reports* or a report opened, the app left), or
+its text was edited meanwhile; a thread that goes with a failed question
+still in its composer leaves such a notice too. A conversation whose
+messages failed to load says so in place of them, the panel staying open,
+and loads them again when it is opened again.
 
 **Modes**
 

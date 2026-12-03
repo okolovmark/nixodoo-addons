@@ -288,7 +288,16 @@ class TestAiAssistantAppHttp(HttpCase):
         url = urlsplit(first._app_url())
         self.start_tour(f"{url.path}#{url.fragment}", "ai_assistant_app_back_and_forth_tour", login=self.owner.login)
 
-    def test_a_conversation_whose_messages_failed_to_load_loads_them_again_when_opened_again(self):
+    def test_a_panel_whose_messages_fail_to_load_stays_open_and_says_so(self):
+        partner = self.env["res.partner"].create({"name": "AI Assistant Tour Partner"})
+        self._answered_conversation("Where is this company?", res_model="res.partner", res_id=partner.id)
+        self.start_tour(
+            f"/web#model=res.partner&id={partner.id}&view_type=form",
+            "ai_assistant_panel_failed_load_tour",
+            login=self.owner.login,
+        )
+
+    def test_a_conversation_whose_messages_failed_to_load_says_so_and_loads_them_again_when_opened_again(self):
         first = self._answered_conversation("First question?")
         self._answered_conversation("Second question?")
         url = urlsplit(first._app_url())

@@ -1931,6 +1931,122 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
             },
         ],
     }),
+    {
+        content: "Send it from the new chat, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "edited_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, start another new chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+        extra_trigger: "body.o_ai_assistant_tour_edited_ask_held",
+    },
+    {
+        content: "Edit the composer there, and the question fails",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        run: (actions) => {
+            actions.text(NEXT_QUESTION);
+            releaseAsk();
+        },
+    },
+    ...noticeSteps("The question for a new chat was not sent", SENT_QUESTION, { isSticky: true }),
+    {
+        content: "Send the question the composer holds now, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "in_place_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, edit the composer, and the question fails",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        extra_trigger: "body.o_ai_assistant_tour_in_place_ask_held",
+        run: (actions) => {
+            actions.text(SENT_QUESTION);
+            releaseAsk();
+        },
+    },
+    ...noticeSteps("The question for a new chat was not sent", NEXT_QUESTION, { isSticky: true }),
+]);
+
+// Every question fails with ASK_REFUSAL.
+tour.register("ai_assistant_mode_phone_back_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Write a question",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        run: typeQuestion(SENT_QUESTION),
+    },
+    {
+        content: "Send it, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "phone_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, go back to the list",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_back",
+        extra_trigger: "body.o_ai_assistant_tour_phone_ask_held",
+    },
+    {
+        content: "Once the list shows, the question fails",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_sidebar.d-flex",
+        run: () => releaseAsk(),
+    },
+    ...noticeSteps('The question for "Draft it." was not sent', SENT_QUESTION),
+    {
+        content: "Open the conversation again",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft it.")',
+    },
+    {
+        content: "Send the question again, the request held",
+        trigger: "body.o_ai_assistant_tour_send_ready .o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "back_save_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, show the draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_toggle .o_ai_assistant_show_draft",
+        extra_trigger: "body.o_ai_assistant_tour_back_save_ask_held",
+    },
+    {
+        content: "Type a name in it",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input`,
+        run: `text ${EDITED_DRAFT}`,
+    },
+    {
+        content: "Go back to the chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_toggle .btn:not(.o_ai_assistant_show_draft)",
+    },
+    {
+        content: "Go back to the list, the draft's save held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_back",
+        run: (actions) => {
+            holdDraftSave("o_ai_assistant_tour_back_save_held");
+            actions.click();
+        },
+    },
+    {
+        content: "While the draft saves, the question fails",
+        trigger: "body.o_ai_assistant_tour_back_save_held",
+        run: () => releaseAsk(),
+    },
+    ...noticeSteps('The question for "Draft it." was not sent', SENT_QUESTION, {
+        afterDialog: [{ content: "The draft saves", trigger: "body:not(:has(.modal))", run: () => releaseDraftSave() }],
+    }),
+    {
+        content: "The list shows",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_sidebar.d-flex",
+        run: () => {},
+    },
 ]);
 
 // The contact form of the test lists the contact's contacts in an editable list, CHILD_CONTACT among the draft's,

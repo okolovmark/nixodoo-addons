@@ -4,7 +4,10 @@
     <t t-name="ai_assistant.AiAssistantThread" owl="1">
         <div class="o_ai_assistant_thread d-flex flex-column flex-grow-1 min-w-0">
             <div t-ref="messages" class="o_ai_assistant_messages flex-grow-1 flex-basis-0 overflow-auto p-3">
-                <div t-if="!state.messages.length and introducedMode" class="o_ai_assistant_empty o_ai_assistant_intro mx-auto mw-100 mw-lg-75 my-4">
+                <div t-if="state.isLoadFailed" class="o_ai_assistant_load_failed text-center text-muted my-5">
+                    These messages could not be loaded.
+                </div>
+                <div t-elif="!state.messages.length and introducedMode" class="o_ai_assistant_empty o_ai_assistant_intro mx-auto mw-100 mw-lg-75 my-4">
                     <h4 class="o_ai_assistant_intro_label mb-2" t-esc="introducedMode.label"/>
                     <p class="o_ai_assistant_intro_text" t-esc="introducedMode.intro"/>
                     <ol t-if="introducedMode.steps.length" class="o_ai_assistant_steps ps-3">

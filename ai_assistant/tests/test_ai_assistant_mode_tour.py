@@ -513,6 +513,19 @@ class TestAiAssistantModePhoneTour(ModeTourCase):
         )
         self.assertEqual(self.draft.name, EDITED_DRAFT, "saved by Show before the draft the tool set")
 
+    def test_a_question_failing_once_back_showed_the_list_or_while_back_saves_the_draft_is_said_not_sent(self):
+        # As app_ask is: without it, the RPC reads the question as the ids of the records.
+        @api.model
+        def refuse_ask(model, question, **kwargs):
+            raise UserError(ASK_REFUSAL)
+
+        with (
+            patch.object(type(self.env["ai.conversation"]), "app_ask", refuse_ask),
+            muting_refusals(ASK_REFUSAL),
+        ):
+            self._start_tour("ai_assistant_mode_phone_back_tour")
+        self.assertEqual(self.draft.name, EDITED_DRAFT, "saved as Back left the chat")
+
 
 class ModeIntroTourCase(HttpCase):
     """The app opened on a new chat in MODE, which links to a page about it, or in PLAIN_MODE."""
