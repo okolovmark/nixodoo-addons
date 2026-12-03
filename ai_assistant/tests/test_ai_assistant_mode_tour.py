@@ -12,6 +12,8 @@ from .test_ai_assistant_modes import MODE, MODE_LINK
 OTHER_DRAFT = "AI Assistant Draft Beta"
 UNSENT_QUESTION = "Draft the parts."
 PLAIN_MODE = replace(MODE, key="test_plain", label="Test plain", intro="", steps=(), examples=())
+# The narrowest common phone: what fits at 360 px fits at 375, both below Odoo's smallest breakpoint.
+PHONE_SIZE = "360x732"
 
 
 class ModeTourCase(HttpCase):
@@ -75,7 +77,7 @@ class TestAiAssistantModeTour(ModeTourCase):
 
 @tagged("post_install", "-at_install")
 class TestAiAssistantModePhoneTour(ModeTourCase):
-    browser_size = "375x667"
+    browser_size = PHONE_SIZE
     touch_enabled = True
 
     def test_a_phone_shows_the_thread_and_the_draft_in_turn(self):
@@ -136,7 +138,7 @@ class TestAiAssistantModeIntroTour(ModeIntroTourCase):
 
 @tagged("post_install", "-at_install")
 class TestAiAssistantModeIntroPhoneTour(ModeIntroTourCase):
-    browser_size = "375x667"
+    browser_size = PHONE_SIZE
     touch_enabled = True
 
     def test_a_phone_fits_the_intro_and_an_example_only_fills_the_composer(self):

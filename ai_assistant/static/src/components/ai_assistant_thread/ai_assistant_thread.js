@@ -34,6 +34,7 @@ export const APP_DRAFT_NOTIFICATION = "ai_assistant/app_draft";
  */
 export class AiAssistantThread extends Component {
     static template = "ai_assistant.AiAssistantThread";
+    static nextId = 1;
 
     props = useProps({
         conversationId: t.or([t.number(), t.literal(false)]),
@@ -59,6 +60,8 @@ export class AiAssistantThread extends Component {
     messagesRef = signal.ref();
     composerRef = signal.ref();
     fileInputRef = signal.ref();
+    // An id per instance, unique in the document, as core's CheckBox makes its own.
+    tryLabelId = `o_ai_assistant_try_${AiAssistantThread.nextId++}`;
 
     setup() {
         this.orm = useService("orm");
