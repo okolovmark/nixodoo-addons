@@ -33,10 +33,13 @@ export class AiAssistantThread extends Component {
         this.answers = new Map();
 
         onWillStart(() => this.load(this.props.conversationId));
+        // A parent render that another one overtakes calls this again with the props it had: the
+        // conversation already loading is not fetched twice.
         onWillUpdateProps((nextProps) => {
-            if (nextProps.conversationId !== this.props.conversationId) {
+            if (nextProps.conversationId !== this.loading.conversationId) {
                 return this.load(nextProps.conversationId);
             }
+            return this.loading.promise;
         });
         useBus(this.env.services.bus_service, "notification", ({ detail: notifications }) => {
             for (const { type, payload } of notifications) {
@@ -67,11 +70,19 @@ export class AiAssistantThread extends Component {
         );
     }
 
-    async load(conversationId) {
-        const messages = conversationId
-            ? await this.orm.call("ai.conversation", "app_messages", [[conversationId]])
-            : [];
-        this.state.messages = messages.map((message) => this.latest(message));
+    load(conversationId) {
+        const promise = (
+            conversationId
+                ? this.orm.call("ai.conversation", "app_messages", [[conversationId]])
+                : Promise.resolve([])
+        ).then((messages) => {
+            // Only the latest load shows: an earlier one may answer last.
+            if (this.loading.promise === promise) {
+                this.state.messages = messages.map((message) => this.latest(message));
+            }
+        });
+        this.loading = { conversationId, promise };
+        return promise;
     }
 
     /** The message, or the answer the bus already carried for it while it is pending. */
@@ -197,9 +208,9 @@ export class AiAssistantThread extends Component {
         // The question goes as it was when sent: the composer stays editable while the draft saves.
         const question = this.state.draft;
         const file = this.file;
-        const askedFromId = this.props.conversationId;
+        const { visit, conversationName } = this.props;
         const kwargs = {
-            conversation_id: askedFromId || false,
+            conversation_id: this.props.conversationId || false,
             screen: this.props.screen,
             allowed_company_ids: this.user.context.allowed_company_ids,
         };
@@ -217,22 +228,46 @@ export class AiAssistantThread extends Component {
             if (attachment) {
                 kwargs.attachment = attachment;
             }
-            const result = await this.orm.call("ai.conversation", "app_ask", [question], kwargs);
+            const result = await this.asked(
+                this.orm.call("ai.conversation", "app_ask", [question], kwargs),
+                visit,
+                conversationName
+            );
             if (this.state.draft === question) {
                 this.state.draft = "";
             }
             if (this.file === file) {
                 this.removeFile();
             }
-            // The employee may have opened another conversation while the question was sent: its messages stay.
+            // The employee may have opened another conversation or a new chat while the question was sent: its
+            // messages stay.
             if (result.conversation.id === this.props.conversationId) {
                 this.showMessage(result.message);
-            } else if (this.props.conversationId === askedFromId) {
+            } else if (this.props.visit === visit) {
                 this.state.messages = [this.latest(result.message)];
             }
-            this.props.onAsked(result.conversation, askedFromId);
+            this.props.onAsked(result.conversation, visit);
         } finally {
             this.state.isSending = false;
+        }
+    }
+
+    /** The result of `request`, which asks a question on the visit `visit` of the conversation `conversationName`,
+     * empty for a new chat. One failing once the employee has moved on is said so: the question left in the shared
+     * composer would otherwise be sent from where they are now. */
+    async asked(request, visit, conversationName) {
+        try {
+            return await request;
+        } catch (error) {
+            if (this.props.visit !== visit) {
+                this.notification.add(
+                    conversationName
+                        ? sprintf(this.env._t('The question for "%s" was not sent.'), conversationName)
+                        : this.env._t("The question for a new chat was not sent."),
+                    { type: "warning" }
+                );
+            }
+            throw error;
         }
     }
 
@@ -251,17 +286,21 @@ export class AiAssistantThread extends Component {
 
     async retry(message) {
         this.state.isSending = true;
-        const conversationId = this.props.conversationId;
+        const { conversationId, visit, conversationName } = this.props;
         try {
             if (this.props.beforeSend && !(await this.props.beforeSend())) {
                 return;
             }
-            const result = await this.orm.call("ai.conversation", "app_retry", [[conversationId], message.id]);
+            const result = await this.asked(
+                this.orm.call("ai.conversation", "app_retry", [[conversationId], message.id]),
+                visit,
+                conversationName
+            );
             message.can_retry = false;
             if (this.props.conversationId === conversationId) {
                 this.showMessage(result.message);
             }
-            this.props.onAsked(result.conversation, conversationId);
+            this.props.onAsked(result.conversation, visit);
         } finally {
             this.state.isSending = false;
         }
@@ -279,11 +318,16 @@ export class AiAssistantThread extends Component {
 AiAssistantThread.template = "ai_assistant.AiAssistantThread";
 AiAssistantThread.props = {
     conversationId: { type: [Number, Boolean] },
+    // Counted up by the parent each time the employee opens a conversation or a new chat: a question sent on an
+    // earlier visit leaves this one as it is.
+    visit: Number,
+    // The open conversation's name, empty for a new chat.
+    conversationName: { type: String, optional: true },
     // What the quick panel was opened on; the full page has none.
     screen: { type: Object, optional: true },
     // The app's mode, as app_mode returns it; the quick panel is the app itself.
     mode: { type: Object, optional: true },
-    // Called with the conversation a question went to and the one it was asked from, false for a new chat.
+    // Called with the conversation a question went to and the visit it was asked on.
     onAsked: Function,
     onOpenReport: Function,
     // Saves the mode's draft before a question is sent or retried, whose tools read it as stored; false keeps the

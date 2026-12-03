@@ -77,7 +77,10 @@ may be about any data the employee can see: the screen is context, not a
 limit. While an answer is written the composer waits; each answer has
 *Helpful* and *Not helpful* buttons, and the same button again takes the
 rating back. A new answer an administrator sends shows in the conversation
-as an answer quoting the question it answers again (see To Review).
+as an answer quoting the question it answers again (see To Review). The app
+and the panel stay on a conversation or new chat the employee opens while a
+question is sent; one that could not be sent by then is said so, naming the
+conversation it was for, and stays in the composer.
 
 **Modes**
 

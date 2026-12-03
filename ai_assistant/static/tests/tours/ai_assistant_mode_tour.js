@@ -60,6 +60,7 @@ const RETRY_TYPED_DRAFT = "AI Assistant Draft Typed On Retry";
 const SEND_TYPED_DRAFT = "AI Assistant Draft Typed On Send";
 const NEW_CHAT_TYPED_DRAFT = "AI Assistant Draft Typed On New Chat";
 const REFUSED_EMAIL = "refused.draft@example.com";
+const ASK_REFUSAL = "The AI Assistant is away.";
 const DRAFT_BUTTON = "action_ai_assistant_tour_button";
 const MISSING_TEMPLATE = "ai_assistant.mode_tour_missing_template";
 // Kept in step with MODE and MODE_LINK of test_ai_assistant_modes.py.
@@ -84,7 +85,6 @@ const NAME_INPUT = `${PANE} .o_field_widget[name=name] input`;
 const EMAIL_INPUT = `${PANE} .o_field_widget[name=email] input`;
 const DATE_INPUT = `${PANE} .o_field_widget[name=date] input`;
 const TYPED_EMAIL = "typed.draft@example.com";
-const TYPED_DATE = "12/01/2026";
 const SAVED_DATE = "2026-12-01";
 
 /** Fail unless the pane's form holds the name `name`, and the pane has set up no form since `holdDraftLoad`. */
@@ -199,7 +199,7 @@ async function setDraftId(draftId, name, marker) {
 }
 
 /** Mark the body `marker` once the next request whose body holds each of `parts` is answered. */
-function markAnswered(parts, marker) {
+export function markAnswered(parts, marker) {
     const send = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = function (body) {
         if (typeof body === "string" && parts.every((part) => body.includes(part))) {
@@ -223,7 +223,7 @@ function answerAnotherConversation() {
 
 /** Hold the next call of the method `method` until the returned function is called; mark the body
  * o_ai_assistant_tour_<name>_held once it waits, and o_ai_assistant_tour_<name>_answered once it is answered. */
-function holdMethodCall(method, name) {
+export function holdMethodCall(method, name) {
     const send = XMLHttpRequest.prototype.send;
     let release = null;
     const released = new Promise((resolve) => (release = resolve));
@@ -1317,7 +1317,7 @@ tour.register("ai_assistant_mode_cancel_button_tour", { test: true }, [
         },
     },
     {
-        content: "Drop saves nothing and, as Discard, loads the draft that waits",
+        content: "Drop, as Discard, loads the draft that waits",
         trigger: "body.o_ai_assistant_tour_load_held",
         run: () => releaseDraftLoad(),
     },
@@ -1456,6 +1456,211 @@ tour.register("ai_assistant_mode_switch_while_asking_tour", { test: true }, [
         extra_trigger: `.o_ai_assistant_conversation.active:contains("${NEXT_QUESTION}")`,
         run: () => {},
     },
+]);
+
+/** The texts of the questions the app's thread shows. */
+function shownQuestions() {
+    return [...document.querySelectorAll(".o_ai_assistant_app .o_ai_assistant_question")].map((question) =>
+        question.textContent.trim()
+    );
+}
+
+/** Fail unless the app shows a new chat: no conversation open and no question. */
+function checkNewChatKept() {
+    const faults = [];
+    const title = document.querySelector(".o_ai_assistant_app .o_ai_assistant_title").textContent.trim();
+    if (title !== "New chat") {
+        faults.push(`it shows "${title}"`);
+    }
+    if (document.querySelector(".o_ai_assistant_app .o_ai_assistant_conversation.active")) {
+        faults.push("a conversation is open");
+    }
+    if (shownQuestions().length) {
+        faults.push(`its thread shows ${shownQuestions().join(", ")}`);
+    }
+    if (faults.length) {
+        throw new Error(`The new chat started while a question was sent: ${faults.join(", ")}.`);
+    }
+}
+
+// The conversation "Draft that." has OTHER_DRAFT as its draft.
+tour.register("ai_assistant_mode_new_chat_while_asking_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Start a new chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+    },
+    {
+        content: "Write its first question",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
+        run: `text ${SENT_QUESTION}`,
+    },
+    {
+        content: "Send it, the request held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, open the other conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft that.")',
+        extra_trigger: "body.o_ai_assistant_tour_ask_held",
+    },
+    {
+        content: "Once it shows, start another new chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+        extra_trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+    },
+    {
+        content: "Once it shows, the question is sent",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
+        run: () => {
+            markAnswered(['"method":"app_conversations"'], "o_ai_assistant_tour_ask_listed");
+            releaseAsk();
+        },
+    },
+    {
+        content: "The app lists the conversation the question started",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_conversation button:contains("${SENT_QUESTION}")`,
+        extra_trigger: "body.o_ai_assistant_tour_ask_listed",
+        run: () => setTimeout(() => document.body.classList.add("o_ai_assistant_tour_ask_settled"), 500),
+    },
+    {
+        content: "It stays on the second new chat, empty",
+        trigger: "body.o_ai_assistant_tour_ask_settled .o_ai_assistant_app .o_ai_assistant_question_input",
+        run: () => checkNewChatKept(),
+    },
+    {
+        content: "Write a question there",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        run: `text ${NEXT_QUESTION}`,
+    },
+    {
+        content: "Send it",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+    },
+    {
+        content: "It starts a conversation of its own, which the app opens with that question alone",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_question:contains("${NEXT_QUESTION}")`,
+        extra_trigger: `.o_ai_assistant_conversation.active:contains("${NEXT_QUESTION}")`,
+        run: () => {
+            if (shownQuestions().join() !== NEXT_QUESTION) {
+                throw new Error(`The new chat's conversation shows ${shownQuestions().join(", ")}.`);
+            }
+        },
+    },
+]);
+
+/** The steps that find the notification `text` beside Odoo's dialog of the failed request, close the dialog, and
+ * find the app still on the conversation titled `title`, the question in the composer. */
+function saidNotSent(text, title) {
+    return [
+        {
+            content: `Odoo shows the failure, and the app says: ${text}`,
+            trigger: `.o_dialog_warning:contains("${ASK_REFUSAL}")`,
+            extra_trigger: `.o_notification:contains('${text}')`,
+            run: () => {},
+        },
+        {
+            content: "Close Odoo's dialog of the failure",
+            trigger: ".o-default-button",
+        },
+        {
+            content: "The app stays where the employee went, the question in the composer",
+            trigger: `.o_ai_assistant_app .o_ai_assistant_question_input:propValue("${SENT_QUESTION}")`,
+            extra_trigger: `body:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_title:contains("${title}")`,
+            run: () => {},
+        },
+    ];
+}
+
+// Every question and retry fails with ASK_REFUSAL; the conversation "Draft that." has OTHER_DRAFT as its draft, and
+// the answer of "Draft it." may be retried.
+tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Write a question",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        run: `text ${SENT_QUESTION}`,
+    },
+    {
+        content: "Send it",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+    },
+    {
+        content: "Odoo shows the failure; the app says no more, the employee still where they asked; close it",
+        trigger: ".o-default-button",
+        extra_trigger: `.o_dialog_warning:contains("${ASK_REFUSAL}")`,
+        run: (actions) => {
+            if (document.querySelector(".o_notification")) {
+                throw new Error("A question that failed where it was asked is said not sent.");
+            }
+            actions.click();
+        },
+    },
+    {
+        content: "Retry the answer, the request held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_retry:not([disabled])",
+        extra_trigger: "body:not(:has(.modal))",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_retry", "retry");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is asked again, open the other conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft that.")',
+        extra_trigger: "body.o_ai_assistant_tour_retry_held",
+    },
+    {
+        content: "Once it shows, the retry fails",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft that.")',
+        run: () => releaseAsk(),
+    },
+    ...saidNotSent('The question for "Draft it." was not sent.', "Draft that."),
+    {
+        content: "Send the question left in the composer, the request held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, start a new chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+        extra_trigger: "body.o_ai_assistant_tour_ask_held",
+    },
+    {
+        content: "Once it shows, the question fails",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
+        run: () => releaseAsk(),
+    },
+    ...saidNotSent('The question for "Draft that." was not sent.', "New chat"),
+    {
+        content: "Send it from the new chat, the request held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "first_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, open the first conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft it.")',
+        extra_trigger: "body.o_ai_assistant_tour_first_ask_held",
+    },
+    {
+        content: "Once it shows, the question fails",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft it.")',
+        run: () => releaseAsk(),
+    },
+    ...saidNotSent("The question for a new chat was not sent.", "Draft it."),
 ]);
 
 // The contact form of the test lists the contact's contacts in an editable list, CHILD_CONTACT among the draft's,
@@ -1636,7 +1841,7 @@ tour.register("ai_assistant_mode_overlapping_checks_tour", { test: true }, [
             if (!document.activeElement.matches(EMAIL_INPUT)) {
                 throw new Error(`The focus is on ${document.activeElement.outerHTML.slice(0, 80)}, not the email.`);
             }
-            if (draftPane.focusedBeforeChecks) {
+            if (draftPane.focusedBeforeChecks !== null) {
                 throw new Error("The pane holds the field focused before its checks once they are over.");
             }
         },
@@ -1711,13 +1916,14 @@ tour.register("ai_assistant_mode_onchange_fails_tour", { test: true }, [
 tour.register("ai_assistant_mode_typed_date_tour", { test: true }, [
     ...openedInTheMode,
     {
-        content: "Type a date, not applied, and a tool sets another draft",
+        content: "Type a date as a user does, not applied, and a tool sets another draft",
         trigger: DATE_INPUT,
         run: () => {
+            // Typed through the browser's editing, as keys are: the field applies it once the focus leaves it.
             const input = document.querySelector(DATE_INPUT);
             input.focus();
-            input.value = TYPED_DATE;
-            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.select();
+            document.execCommand("insertText", false, formatDate(luxon.DateTime.fromISO(SAVED_DATE)));
             holdDraftLoad();
             return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
         },
@@ -1729,7 +1935,7 @@ tour.register("ai_assistant_mode_typed_date_tour", { test: true }, [
         run: () => {
             checkFormKept(DRAFT);
             const typedDate = document.querySelector(DATE_INPUT).value;
-            if (typedDate !== TYPED_DATE) {
+            if (typedDate !== formatDate(luxon.DateTime.fromISO(SAVED_DATE))) {
                 throw new Error(`The date of the form under the banner is "${typedDate}".`);
             }
         },

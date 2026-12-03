@@ -2,6 +2,8 @@
 
 import tour from "web_tour.tour";
 
+import { holdMethodCall } from "@ai_assistant/../tests/tours/ai_assistant_mode_tour";
+
 // The tour manager of 16 misses a removed `disabled` attribute, so Send is not
 // awaited as a button; Enter sends from the state, whatever the DOM shows.
 function pressEnter() {
@@ -300,5 +302,136 @@ tour.register("ai_assistant_panel_tour", { test: true }, [
         trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
         extra_trigger: ".o_ai_assistant_panel .o_ai_assistant_pending",
         run: () => {},
+    },
+]);
+
+let releaseRequest = null;
+
+/** Mark the body `marker` half a second from now, time enough for a response to show. */
+function markSettled(marker) {
+    setTimeout(() => document.body.classList.add(marker), 500);
+}
+
+/** The texts of the questions `selector`'s thread shows. */
+function shownQuestions(selector) {
+    return [...document.querySelectorAll(`${selector} .o_ai_assistant_question`)].map((question) =>
+        question.textContent.trim()
+    );
+}
+
+// The owner's two conversations, each with one question: "First question?" and "Second question?".
+tour.register("ai_assistant_app_back_and_forth_tour", { test: true }, [
+    {
+        content: "The app opens on the first conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("First question?")',
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("First question?")',
+        run: () => {},
+    },
+    {
+        content: "Open the second, its messages held",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Second question?")',
+        run: (actions) => {
+            releaseRequest = holdMethodCall("app_messages", "messages");
+            actions.click();
+        },
+    },
+    {
+        content: "While they load, open the first again",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("First question?")',
+        extra_trigger: "body.o_ai_assistant_tour_messages_held",
+    },
+    {
+        content: "Once the app has had time to show it, the second's messages come",
+        trigger: ".o_ai_assistant_app",
+        run: () => setTimeout(() => releaseRequest(), 500),
+    },
+    {
+        content: "They are answered",
+        trigger: "body.o_ai_assistant_tour_messages_answered",
+        run: () => markSettled("o_ai_assistant_tour_messages_settled"),
+    },
+    {
+        content: "The app shows the first conversation, with its own question",
+        trigger: "body.o_ai_assistant_tour_messages_settled .o_ai_assistant_app",
+        run: () => {
+            const title = document.querySelector(".o_ai_assistant_app .o_ai_assistant_title").textContent.trim();
+            const questions = shownQuestions(".o_ai_assistant_app");
+            if (title !== "First question?" || questions.join() !== "First question?") {
+                throw new Error(`The app shows "${title}" with the questions ${questions.join(", ")}.`);
+            }
+        },
+    },
+]);
+
+// The owner's latest conversation was asked from the partner on screen: "Where is this company?".
+tour.register("ai_assistant_panel_new_chat_tour", { test: true }, [
+    {
+        content: "Open the quick panel from the systray",
+        trigger: ".o_ai_assistant_systray a",
+        extra_trigger: ".o_form_view",
+    },
+    {
+        content: "It continues the conversation of this screen",
+        trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
+        run: () => {},
+    },
+    {
+        content: "Write a question",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        run: "text Who owns it?",
+    },
+    {
+        content: "Send it with Enter, the request held",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        run() {
+            releaseRequest = holdMethodCall("app_ask", "ask");
+            pressEnter.call(this);
+        },
+    },
+    {
+        content: "While it is sent, start a new chat",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_panel_new_chat",
+        extra_trigger: "body.o_ai_assistant_tour_ask_held",
+    },
+    {
+        content: "Once it shows, the question is sent",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_empty",
+        run: () => releaseRequest(),
+    },
+    {
+        content: "It is answered",
+        trigger: "body.o_ai_assistant_tour_ask_answered",
+        run: () => markSettled("o_ai_assistant_tour_ask_settled"),
+    },
+    {
+        content: "The panel stays on the new chat, empty",
+        trigger: "body.o_ai_assistant_tour_ask_settled .o_ai_assistant_panel .o_ai_assistant_empty",
+        run: () => {
+            const questions = shownQuestions(".o_ai_assistant_panel");
+            if (questions.length) {
+                throw new Error(`The panel's new chat shows ${questions.join(", ")}.`);
+            }
+        },
+    },
+    {
+        content: "Write the new chat's question",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        run: "text And since when?",
+    },
+    {
+        content: "Send it with Enter",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
+        run: pressEnter,
+    },
+    {
+        content: "It shows alone, waiting for its answer",
+        trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("And since when?")',
+        extra_trigger: ".o_ai_assistant_panel .o_ai_assistant_pending",
+        run: () => {
+            const questions = shownQuestions(".o_ai_assistant_panel");
+            if (questions.join() !== "And since when?") {
+                throw new Error(`The panel's new conversation shows ${questions.join(", ")}.`);
+            }
+        },
     },
 ]);

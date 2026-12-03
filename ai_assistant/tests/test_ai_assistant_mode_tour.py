@@ -4,6 +4,7 @@ from datetime import date
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from odoo import api
 from odoo.exceptions import MissingError, UserError
 from odoo.tests import HttpCase, new_test_user, tagged
 from odoo.tools import mute_logger
@@ -34,11 +35,11 @@ RENAMED_CHILD = "AI Assistant Draft Child Renamed"
 BROKEN_DRAFT = "AI Assistant Draft Broken"
 FAILING_DRAFT = "AI Assistant Draft Failing"
 THIRD_DRAFT = "AI Assistant Draft Third"
-RETRY_TYPED_DRAFT = "AI Assistant Draft Typed On Retry"
 SEND_TYPED_DRAFT = "AI Assistant Draft Typed On Send"
 NEW_CHAT_TYPED_DRAFT = "AI Assistant Draft Typed On New Chat"
 SAVED_DATE = date(2026, 12, 1)
 REFUSED_EMAIL = "refused.draft@example.com"
+ASK_REFUSAL = "The AI Assistant is away."
 DRAFT_BUTTON = "action_ai_assistant_tour_button"
 NEXT_BUTTON = "action_ai_assistant_tour_next"
 PLAIN_MODE = replace(MODE, key="test_plain", label="Test plain", intro="", steps=(), examples=())
@@ -259,7 +260,7 @@ class TestAiAssistantModeTour(ModeTourCase):
             )
             self._start_tour("ai_assistant_mode_switch_while_button_runs_tour")
 
-    def test_a_cancel_button_of_the_draft_saves_nothing_and_loads_the_draft_waiting_under_the_banner(self):
+    def test_a_cancel_button_of_the_draft_s_clean_form_loads_the_draft_waiting_under_the_banner(self):
         with patch.object(type(self.env["res.partner"]), DRAFT_BUTTON, lambda records: None, create=True):
             self._add_to_contact_form_header(
                 f'<button name="{DRAFT_BUTTON}" type="object" string="Press"/><button special="cancel" string="Drop"/>'
@@ -280,6 +281,34 @@ class TestAiAssistantModeTour(ModeTourCase):
         self.assertEqual(Exchange.search_count([("question", "=", NEXT_QUESTION)]), 1, "the new chat's question")
         self.assertEqual(self.draft.name, SEND_TYPED_DRAFT, "saved when the new chat was started")
         self.assertEqual(self.other_draft.name, NEW_CHAT_TYPED_DRAFT, "saved when the new chat's conversation opened")
+
+    def test_a_new_chat_started_while_a_new_chat_s_question_is_sent_stays_empty_and_its_question_starts_another(self):
+        self._add_conversation(self.other_draft, "Draft that.")
+        self._start_tour("ai_assistant_mode_new_chat_while_asking_tour")
+        Exchange = self.env["ai.assistant.exchange"]
+        sent = Exchange.search([("question", "=", SENT_QUESTION)])
+        asked_next = Exchange.search([("question", "=", NEXT_QUESTION)])
+        self.assertEqual((len(sent), len(asked_next)), (1, 1), "each sent once")
+        self.assertNotEqual(asked_next.conversation_id, sent.conversation_id, "the second new chat starts its own")
+
+    def test_a_question_or_retry_failing_once_the_employee_moved_on_is_said_so_naming_the_conversation_it_was_for(self):
+        self.exchange.state = "unavailable"
+        self._add_conversation(self.other_draft, "Draft that.")
+
+        # As app_ask is: without it, the RPC reads the question as the ids of the records.
+        @api.model
+        def refuse_ask(model, question, **kwargs):
+            raise UserError(ASK_REFUSAL)
+
+        def refuse_retry(records, exchange_id):
+            raise UserError(ASK_REFUSAL)
+
+        conversation_cls = type(self.env["ai.conversation"])
+        with (
+            patch.object(conversation_cls, "app_ask", refuse_ask),
+            patch.object(conversation_cls, "app_retry", refuse_retry),
+        ):
+            self._start_tour("ai_assistant_mode_failed_ask_tour")
 
     def test_text_typed_in_a_list_of_the_draft_or_a_value_left_invalid_keeps_a_draft_set_meanwhile_waiting(self):
         self.env["res.partner"].create({"name": CHILD_CONTACT, "parent_id": self.draft.id})
