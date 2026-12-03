@@ -31,7 +31,10 @@ installed, it says so and the report keeps its data), *Share* shows it to chosen
 is shared with.
 
 **In a mode.** A mode another module adds opens from that module's menu
-and lists only its own conversations. When it reads files, attach one with
+and lists only its own conversations. A new chat may show what the mode
+does, the steps to follow and example questions: click one to put it in the
+composer, then edit or send it. A link under them opens a page about the
+mode in a new tab. When the mode reads files, attach one with
 the paperclip before you send: a file over the mode's size is refused when
 you pick it, one of another type when you send, and then nothing is sent.
 When its tools keep a draft, the draft's form shows beside the chat; on a
