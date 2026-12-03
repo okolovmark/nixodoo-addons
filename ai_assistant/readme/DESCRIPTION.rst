@@ -109,6 +109,11 @@ AI Assistant's own two modes. In a mode:
   conversation stays in the mode it was started in; the composer reads *Ask*
   and the mode's name; *My reports* is there only when the mode has the AI
   report tools;
+* a new chat of a mode with an intro shows the mode's label, the intro and,
+  when the mode has them, its steps numbered, *Try:* with a button per
+  example question and its link, which opens in a new tab. An example button
+  puts its question in the composer and sends nothing. A new chat of a mode
+  without an intro shows the chat icon and the mode's name only;
 * a user needs the *AI Assistant* group and the mode's group to open, read,
   rate, ask or retry; the answer job checks both again. A question whose
   asker lost the mode, or whose mode is no longer installed, is refused, and
@@ -986,8 +991,8 @@ What an organisation changes is in methods its module overrides, calling
   model), ``_module_docs_modules`` and ``_docs_floor_module_names``;
 * ``ai.assistant.engine``: ``_system_prompt_parts`` (the organisation, the
   paragraph on models that are not installed, whom to ask),
-  ``_default_claude_key_env`` (see Configuration) and ``_assistant_modes``
-  (see How to add a mode);
+  ``_default_claude_key_env`` (see Configuration), ``_assistant_modes`` and
+  ``_assistant_mode_link`` (see How to add a mode);
 * ``ai.assistant.exchange``: ``_incident_recipients``.
 
 The shipped words name no organisation: *our* Odoo, *an administrator*,
@@ -1013,6 +1018,9 @@ which returns the modes by key: ``super()``'s and an ``AssistantMode``
                 max_file_bytes=10 * 1024 * 1024,
                 settings_prefix="my_module",
                 fallback=False,
+                intro=self.env._("What the mode does, in one line."),
+                steps=(self.env._("Attach the file."), self.env._("Check the draft.")),
+                examples=(self.env._("An example question"),),
             ),
         }
 
@@ -1034,6 +1042,17 @@ which returns the modes by key: ``super()``'s and an ``AssistantMode``
   settings, on its breaker.
 * ``fallback`` (on): when off, only the first model is asked, and an
   unanswered question may be retried.
+* ``intro``: one line on what the mode does, which a new chat of the mode
+  shows with ``steps``, numbered, and ``examples``, the questions an
+  employee picks into the composer. Without an intro a new chat shows the
+  mode's name only.
+
+``ai.assistant.engine._assistant_mode_link(assistant_mode)``, overridden
+calling ``super()``, gives a mode with an intro a link under it:
+``{"label": ..., "url": ...}``, or False for none, which the base returns.
+It is called each time the app asks for the mode, as the employee. The url
+goes into the link as given: a relative Odoo link or an https URL built by
+code, never one taken from data a user can edit.
 
 The tools model has three methods:
 

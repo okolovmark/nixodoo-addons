@@ -1,6 +1,6 @@
 import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { describe, expect, setInputFiles, test } from "@odoo/hoot";
-import { click, queryAllTexts, waitFor } from "@odoo/hoot-dom";
+import { click, queryAllTexts, queryOne, waitFor } from "@odoo/hoot-dom";
 import { animationFrame } from "@odoo/hoot-mock";
 import { Component, proxy, xml } from "@odoo/owl";
 import { BusPlugin } from "@bus/services/bus_plugin";
@@ -28,11 +28,26 @@ const COMPOSER = ".o_ai_assistant_question_input";
 const MODE = {
     key: "test_drafting",
     label: "Test drafting",
+    intro: "",
+    steps: [],
+    examples: [],
+    link: false,
     file_types: [".csv", ".pdf"],
     max_file_bytes: 100,
     report_tools: false,
     can_retry: true,
 };
+const INTRO_MODE = {
+    ...MODE,
+    intro: "Turn a parts file into a draft to review.",
+    steps: ["Attach the parts file.", "Check the draft beside the chat."],
+    examples: ["Draft the parts of this file", "The screw is M3, not M4"],
+    link: { label: "How test drafting works", url: "/odoo/res.partner" },
+};
+const APP_LINES = [
+    "Ask about your data or how Odoo works here.",
+    "The AI Assistant reads with your access rights and changes nothing.",
+];
 const PARTS_CSV = "part,quantity\n";
 
 async function attachFile(name, content) {
@@ -503,6 +518,59 @@ describe("in a mode, on desktop", () => {
         expect(".o_ai_assistant_retry").toHaveCount(0);
         expect(".o_ai_assistant_question").toHaveCount(3);
     });
+
+    test("a new chat in a mode with an intro shows its label, intro, steps, examples and link", async () => {
+        await mountThread({ conversationId: false, mode: INTRO_MODE });
+        expect(".o_ai_assistant_intro .o_ai_assistant_intro_label").toHaveText("Test drafting");
+        expect(".o_ai_assistant_intro_text").toHaveText(INTRO_MODE.intro);
+        expect(queryAllTexts("ol.o_ai_assistant_steps li")).toEqual(INTRO_MODE.steps);
+        expect(".o_ai_assistant_try").toHaveText("Try:");
+        expect(queryAllTexts("button.o_ai_assistant_example")).toEqual(INTRO_MODE.examples);
+        expect(".o_ai_assistant_mode_link").toHaveText("How test drafting works");
+        expect(".o_ai_assistant_mode_link").toHaveAttribute("href", "/odoo/res.partner");
+        expect(".o_ai_assistant_mode_link").toHaveAttribute("target", "_blank");
+        expect(".o_ai_assistant_mode_link").toHaveAttribute("rel", "noopener");
+        expect(".o_ai_assistant_mode_link [data-icon=open_in_new]").toHaveCount(1);
+        expect(".o_ai_assistant_empty [data-icon=forum], .o_ai_assistant_mode_name").toHaveCount(0);
+        expect(".o_ai_assistant_thread").not.toHaveText(/how Odoo works/);
+    });
+
+    test("an intro without steps, examples or a link shows the intro alone", async () => {
+        await mountThread({ conversationId: false, mode: { ...INTRO_MODE, steps: [], examples: [], link: false } });
+        expect(".o_ai_assistant_intro_text").toHaveText(INTRO_MODE.intro);
+        expect(".o_ai_assistant_steps, .o_ai_assistant_try, .o_ai_assistant_example").toHaveCount(0);
+        expect(".o_ai_assistant_mode_link").toHaveCount(0);
+    });
+
+    test("a new chat in a mode without an intro shows the icon and the mode's name only", async () => {
+        await mountThread({ conversationId: false, mode: MODE });
+        expect(".o_ai_assistant_empty [data-icon=forum]").toHaveCount(1);
+        expect(".o_ai_assistant_empty .o_ai_assistant_mode_name").toHaveText("Test drafting");
+        expect(".o_ai_assistant_empty").toHaveText("Test drafting");
+        expect(".o_ai_assistant_intro, .o_ai_assistant_example").toHaveCount(0);
+    });
+
+    test("the app's own new chat keeps its two lines, and no mode's name or intro", async () => {
+        await mountThread({ conversationId: false });
+        expect(queryAllTexts(".o_ai_assistant_empty p")).toEqual(APP_LINES);
+        expect(".o_ai_assistant_empty [data-icon=forum]").toHaveCount(1);
+        expect(".o_ai_assistant_mode_name, .o_ai_assistant_intro, .o_ai_assistant_example").toHaveCount(0);
+    });
+
+    test("picking an example puts it in the composer, focused, and sends nothing", async () => {
+        serveAsk();
+        await mountThread({ conversationId: false, mode: INTRO_MODE });
+        queryOne(COMPOSER).blur();
+        expect(COMPOSER).not.toBeFocused();
+
+        await contains(".o_ai_assistant_example:eq(1)").click();
+        expect(COMPOSER).toHaveValue("The screw is M3, not M4");
+        expect(COMPOSER).toBeFocused();
+        expect(".o_ai_assistant_send").toBeEnabled();
+        expect(".o_ai_assistant_intro").toHaveCount(1);
+        expect(".o_ai_assistant_question").toHaveCount(0);
+        expect.verifySteps([]);
+    });
 });
 
 describe("on a phone", () => {
@@ -512,5 +580,16 @@ describe("on a phone", () => {
         await mountThread({ conversationId: false });
         expect(COMPOSER).toHaveCount(1);
         expect(COMPOSER).not.toBeFocused();
+    });
+
+    test("picking an example focuses the composer, which the new chat left unfocused, and sends nothing", async () => {
+        serveAsk();
+        await mountThread({ conversationId: false, mode: INTRO_MODE });
+        expect(COMPOSER).not.toBeFocused();
+
+        await contains(".o_ai_assistant_example:eq(0)").click();
+        expect(COMPOSER).toHaveValue("Draft the parts of this file");
+        expect(COMPOSER).toBeFocused();
+        expect.verifySteps([]);
     });
 });

@@ -61,7 +61,14 @@ MODE = AssistantMode(
     settings_prefix="ai_assistant_test_drafting",
     defaults={"claude_models": "claude-opus-5-5,claude-haiku-5-5", "claude_max_tokens": 4000},
     fallback=False,
+    intro="Turn a parts file into a draft to review.",
+    steps=("Attach the parts file.", "Check the draft beside the chat.", "Press Confirm when it is right."),
+    examples=(
+        "Draft the parts of this file and say which of them the catalogue does not hold yet",
+        "The screw is M3, not M4",
+    ),
 )
+MODE_LINK = {"label": "How test drafting works", "url": "/odoo/res.partner"}
 MODE_TOOL = {
     "name": "draft_read_file",
     "description": "The question's file.",
@@ -386,6 +393,17 @@ class TestAiAssistantModes(ModeCase):
             {
                 "key": MODE.key,
                 "label": "Test drafting",
+                "intro": "Turn a parts file into a draft to review.",
+                "steps": [
+                    "Attach the parts file.",
+                    "Check the draft beside the chat.",
+                    "Press Confirm when it is right.",
+                ],
+                "examples": [
+                    "Draft the parts of this file and say which of them the catalogue does not hold yet",
+                    "The screw is M3, not M4",
+                ],
+                "link": False,
                 "file_types": [".csv", ".pdf"],
                 "max_file_bytes": 100,
                 "report_tools": False,
@@ -406,6 +424,49 @@ class TestAiAssistantModes(ModeCase):
         ]
         app_label = self.env["ai.assistant.engine"]._assistant_modes()["app"].label
         self.assertEqual(names, [MODE.label, app_label, app_label])
+
+    def test_a_mode_s_intro_steps_examples_and_link_reach_the_app(self):
+        engine_cls = type(self.env["ai.assistant.engine"])
+        link_calls = []
+
+        def mode_link(engine, assistant_mode):
+            link_calls.append((engine.env.uid, assistant_mode))
+            return MODE_LINK
+
+        with patch.object(engine_cls, "_assistant_mode_link", mode_link):
+            shown = self.env["ai.conversation"].with_user(self.employee).app_mode(MODE.key)
+        self.assertEqual(
+            {key: shown[key] for key in ("label", "intro", "steps", "examples", "link")},
+            {
+                "label": MODE.label,
+                "intro": MODE.intro,
+                "steps": list(MODE.steps),
+                "examples": list(MODE.examples),
+                "link": MODE_LINK,
+            },
+        )
+        self.assertEqual(link_calls, [(self.employee.id, MODE)], "the link is resolved as the employee, per call")
+
+    def test_the_app_and_a_mode_without_an_intro_show_none_and_no_link(self):
+        plain_mode = replace(MODE, intro="", steps=(), examples=())
+        engine_cls = type(self.env["ai.assistant.engine"])
+        with_mode = engine_cls._assistant_modes
+        Conversation = self.env["ai.conversation"].with_user(self.employee)
+        with patch.object(engine_cls, "_assistant_modes", lambda engine: {**with_mode(engine), MODE.key: plain_mode}):
+            for mode in (MODE.key, False):
+                with self.subTest(mode=mode):
+                    shown = Conversation.app_mode(mode)
+                    self.assertEqual(
+                        {key: shown[key] for key in ("intro", "steps", "examples", "link")},
+                        {"intro": "", "steps": [], "examples": [], "link": False},
+                    )
+
+    def test_the_base_links_no_mode_to_a_page(self):
+        engine = self.env["ai.assistant.engine"]
+        modes = engine._assistant_modes()
+        for assistant_mode in (modes["record"], modes["app"], MODE):
+            with self.subTest(mode=assistant_mode.key):
+                self.assertIs(engine._assistant_mode_link(assistant_mode), False)
 
     def test_an_unanswered_question_of_a_mode_without_fallback_is_retried(self):
         conversation, exchange, trap = self._mode_ask(attachment=csv_file())
