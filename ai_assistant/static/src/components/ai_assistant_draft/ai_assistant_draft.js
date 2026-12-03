@@ -1,109 +1,259 @@
 /** @odoo-module **/
 
+import { RPCError } from "@web/core/network/rpc_service";
 import { patch } from "@web/core/utils/patch";
-import {
-    CallbackRecorder,
-    useCallbackRecorder,
-    useSetupAction,
-} from "@web/webclient/actions/action_hook";
+import { Record } from "@web/views/basic_relational_model";
 import { FormController } from "@web/views/form/form_controller";
 import { getDefaultConfig, View } from "@web/views/view";
+import { CallbackRecorder, useCallbackRecorder } from "@web/webclient/actions/action_hook";
 
-import { Component, onError, onMounted, onPatched, onWillUpdateProps, useRef, useSubEnv } from "@odoo/owl";
+import {
+    Component,
+    onError,
+    onMounted,
+    onPatched,
+    onWillUnmount,
+    onWillUpdateProps,
+    OwlError,
+    status,
+    useRef,
+    useSubEnv,
+    xml,
+} from "@odoo/owl";
+
+// What the read of a record raises when the record is gone or the user may not read it.
+const READ_REFUSALS = ["odoo.exceptions.MissingError", "odoo.exceptions.AccessError", "odoo.exceptions.UserError"];
+
+/** The read's own failure behind `error`, the error a load of the draft's form ends with: for a record gone or
+ * refused, the server's message, "" without one; null for any other error. */
+function draftReadRefusal(error) {
+    // Owl's own errors, a missing template or an invalid loop among them, carry no cause of their own.
+    if (!(error instanceof OwlError && "cause" in error)) {
+        return null;
+    }
+    const { cause } = error;
+    // The legacy model rejects with nothing on a record it reads no more.
+    if (cause === undefined) {
+        return "";
+    }
+    const rpcError = cause?.legacy ? cause.message : cause;
+    if (!(rpcError instanceof RPCError && READ_REFUSALS.includes(rpcError.exceptionName))) {
+        return null;
+    }
+    if (cause.legacy) {
+        // The legacy model's RPCs reject with the error under `message`, and again past the form: their event,
+        // prevented, keeps Odoo from showing that rejection in an error dialog.
+        cause.event.preventDefault();
+    }
+    return rpcError.data?.message || "";
+}
+
+/** The draft's form. A form that fails to load tells the pane, which says so in a render of its own; an error
+ * other than the read's refusal goes on to Odoo as well. */
+class AiAssistantDraftForm extends Component {
+    setup() {
+        onMounted(() => this.props.onLoaded());
+        onError((error) => {
+            const formStatus = status(this);
+            if (formStatus === "mounted") {
+                throw error;
+            }
+            // A cancelled form is one a later render of the pane replaced: its failure is no news.
+            if (formStatus === "new") {
+                const refusal = draftReadRefusal(error);
+                this.props.onLoadFailed(refusal);
+                if (refusal === null) {
+                    // Past the render, as the action service rethrows the errors of a mounted action: thrown here,
+                    // it would drop the pane's render that says the draft could not be opened.
+                    Promise.reject(error);
+                }
+            }
+        });
+    }
+}
+AiAssistantDraftForm.components = { View };
+AiAssistantDraftForm.template = xml`<View t-props="props.viewProps"/>`;
+AiAssistantDraftForm.props = { viewProps: Object, onLoaded: Function, onLoadFailed: Function };
 
 /**
  * The draft a mode's tools keep for the conversation, in its form beside the
  * thread. The form is no view of the app's action: its name, breadcrumbs and
- * state stay its own. Its unsaved changes are saved before it reloads, on a
- * new answer or another draft, and before the app leaves it; a save that
- * fails, on an invalid field or "Stay here", keeps the form and its edits
- * until they are saved or discarded, and the form then shows the draft that
- * arrived meanwhile. The pane takes no input from the start of any of its
- * saves, the form's own Save and the save before one of its buttons runs
- * included, until that save has settled and, when the form then loads again,
- * until the new form is there: what is typed meanwhile would be in no save,
- * and dropped with the form. A form that fails to load leaves the old one on
- * screen, taking input.
+ * state stay its own. Every save of the form's record goes through the pane,
+ * those Odoo starts on its own included (a button, a statusbar click), and
+ * the pane takes no input from the start of one until it has settled and,
+ * when the form then loads again, until the new form is there: what is typed
+ * meanwhile would be in no save. The form on screen stays until the next one
+ * is there, built once per load: new props or a new key would load its record
+ * again, dropping the edits.
+ *
+ * When the assistant changes the draft, the pane loads it only while idle and
+ * clean: no save running, no dialog open in the page, no button of the form
+ * whose action still runs, and the record neither dirty nor holding a value
+ * left invalid once the form has applied what is typed in it, taking no input
+ * meanwhile. Otherwise the form stays, taking input, under a banner whose Show
+ * saves it and loads the draft; a save that fails keeps both. The employee's
+ * own Save or Discard loads the draft too. A button runs from its press until
+ * Odoo calls afterExecuteActionButton, which it skips for a button whose
+ * context fails to evaluate or whose action another one drops: that only costs
+ * the banner. Another conversation's draft shows at once: the app saves the
+ * form before it opens one.
+ *
+ * A form that fails to load is replaced by a message saying the draft could
+ * not be opened, tried again only for another draft or version.
  */
 export class AiAssistantDraft extends Component {
     setup() {
         this.rootRef = useRef("root");
         this.formCallbacks = new CallbackRecorder();
+        this.controllers = new Set();
         this.saving = null;
-        useSetupAction({ beforeLeave: () => this.save() });
+        this.idleChecks = 0;
         useCallbackRecorder(this.props.savers, () => this.save());
         useSubEnv({
             config: getDefaultConfig(),
-            aiAssistantDraftSave: (write) => this.runSave(write),
+            aiAssistantDraftSave: (write) => this.saveRecord(write),
+            aiAssistantDraftControllers: this.controllers,
             __beforeLeave__: this.formCallbacks,
             __getGlobalState__: new CallbackRecorder(),
             __getLocalState__: new CallbackRecorder(),
             __getContext__: new CallbackRecorder(),
             __getOrderBy__: new CallbackRecorder(),
         });
-        // The draft a failed save kept from loading: a render that brings it again, before or after the failed one
-        // reached the screen, asks the user no second save.
-        this.keptKey = null;
-        // Built once per reload, and the key moved only after a save: new props or a new key would make the
-        // form load its record again, dropping the edits.
+        this.form = null;
+        this.mountedForm = null;
+        this.nextForm = null;
+        this.loadFailure = null;
         this.showForm(this.props);
         onWillUpdateProps(async (nextProps) => {
-            const key = this.formKey(nextProps);
-            if (key !== this.viewKey && key !== this.keptKey) {
-                await this.reload(nextProps);
+            if (this.formKey(nextProps) === this.shownKey) {
+                return;
+            }
+            if (nextProps.conversationId !== this.props.conversationId) {
+                this.showForm(nextProps);
+            } else {
+                await this.showFormIfClean(nextProps);
             }
         });
-        // A patch puts the form of the latest render on screen, the reloaded one included; a form that fails to
-        // load never comes to one, and its error goes on up.
-        onMounted(() => this.endFormLoad());
-        onPatched(() => this.endFormLoad());
-        onError((error) => {
-            this.endFormLoad();
-            throw error;
-        });
+        onMounted(() => this.putNextForm());
+        onPatched(() => this.putNextForm());
     }
 
-    /** Save the form's changes, then load the draft of `props`; a save that fails or throws keeps the form. */
-    async reload(props) {
-        if (await this.save()) {
-            this.showForm(props);
-        } else {
-            this.keptKey = this.formKey(props);
+    /** A draft or version the pane keeps off screen until Show, the form's Save or Discard, or a change found idle. */
+    get isDraftWaiting() {
+        return this.formKey(this.props) !== this.shownKey;
+    }
+
+    /** No save runs, no dialog is open in the page, and the form on screen runs no button. */
+    get isIdle() {
+        if (this.saving || document.querySelector(".o_dialog_container .modal")) {
+            return false;
+        }
+        return [...this.controllers].every((controller) => !controller.isAiAssistantButtonRunning);
+    }
+
+    /** The form's record holds no change, a value left invalid included (Odoo marks the record dirty for one); read
+     * once the form has applied its input. */
+    get isClean() {
+        return [...this.controllers].every(({ model }) => !model.root.isDirty);
+    }
+
+    /** Load the draft of `props` if the pane is idle and the form clean once it has applied what is typed in it and
+     * the changes its model still applies. The pane takes no input meanwhile, and gives the focus back to the field
+     * that had it when the form stays. */
+    async showFormIfClean(props) {
+        if (!this.isIdle) {
+            return;
+        }
+        const focusedEl = document.activeElement;
+        const inputApplied = Promise.all([...this.controllers].map(({ model }) => model.root.askChanges()));
+        this.idleChecks++;
+        this.updateInert();
+        try {
+            await inputApplied;
+            if (this.isIdle && this.isClean) {
+                this.showForm(props);
+            }
+        } finally {
+            this.idleChecks--;
+            this.updateInert();
+            const rootEl = this.rootRef.el;
+            if (rootEl && !rootEl.inert && rootEl.contains(focusedEl) && document.activeElement === document.body) {
+                focusedEl.focus();
+            }
         }
     }
 
-    /** Load the draft of `props` in the form, which drops what the form holds. */
-    showForm(props) {
-        this.keptKey = null;
-        this.viewProps = this.formProps(props.draft);
-        this.viewKey = this.formKey(props);
-        this.isFormLoading = true;
-        this.updateInert();
-    }
-
-    endFormLoad() {
-        this.isFormLoading = false;
-        this.updateInert();
-    }
-
-    /** Once the form's changes are saved or discarded, show the draft or answer that arrived while an earlier save
-     * failed. */
-    onFormSettled() {
-        if (this.formKey(this.props) !== this.viewKey) {
+    /** Save the form, then show the draft that waits; a save that fails or throws keeps both. */
+    async showWaitingDraft() {
+        if ((await this.save()) && this.isDraftWaiting) {
             this.showForm(this.props);
+            this.putNextForm();
+        }
+    }
+
+    /** Load the draft of `props` in the form, which drops what the form holds. A form still loading goes at once,
+     * the one on screen back in its place until the next is there: rendered again with the app, it would load
+     * again. The form on screen stays for good when it shows that draft already. */
+    showForm(props) {
+        this.shownKey = this.formKey(props);
+        const isOnScreen = this.mountedForm?.key === this.shownKey;
+        this.form = this.mountedForm;
+        this.nextForm = isOnScreen ? this.mountedForm : this.formOf(props);
+        this.isFormLoading = !isOnScreen;
+        this.updateInert();
+    }
+
+    putNextForm() {
+        if (this.nextForm) {
+            Object.assign(this, { form: this.nextForm, nextForm: null, loadFailure: null });
             this.render();
         }
     }
 
-    /** The pane takes no input while a save runs or the next form loads. Set on the element at once: a render
-     * would wait on the form it loads. The browser moves the focus out of an inert element only at its next
-     * frame. */
+    onFormLoaded(form) {
+        this.mountedForm = form;
+        if (form.key === this.shownKey) {
+            this.isFormLoading = false;
+            this.updateInert();
+        }
+    }
+
+    /** Say the draft of `form` could not be opened: for a read refused, with `refusal`, the server's message or ""
+     * for none; with null, for any other failure, which Odoo shows. */
+    onFormLoadFailed(form, refusal) {
+        if (form !== this.form) {
+            return;
+        }
+        const deletedMessage = this.env._t("It may have been deleted, or you may no longer have access to it.");
+        Object.assign(this, {
+            form: null,
+            mountedForm: null,
+            loadFailure: { message: refusal === null ? "" : refusal || deletedMessage },
+        });
+        if (form.key === this.shownKey) {
+            this.isFormLoading = false;
+            this.updateInert();
+        }
+        this.render();
+    }
+
+    /** Once the form's changes are saved or discarded, show the draft that waits, if the pane is idle. */
+    onFormSettled() {
+        if (this.isDraftWaiting && this.isIdle && this.isClean) {
+            this.showForm(this.props);
+            this.putNextForm();
+        }
+    }
+
+    /** The pane takes no input while a save runs, the form's idle check runs or the next form loads. Set on the
+     * element at once: a render would wait on the form it loads. The browser moves the focus out of an inert element
+     * only at its next frame. */
     updateInert() {
         const rootEl = this.rootRef.el;
         if (!rootEl) {
             return;
         }
-        const isInert = Boolean(this.saving) || this.isFormLoading;
+        const isInert = Boolean(this.saving) || this.idleChecks > 0 || this.isFormLoading;
         if (isInert && rootEl.contains(document.activeElement)) {
             document.activeElement.blur();
         }
@@ -114,17 +264,23 @@ export class AiAssistantDraft extends Component {
         return `${draft.model},${draft.id},${version}`;
     }
 
-    formProps(draft) {
-        return {
-            type: "form",
-            resModel: draft.model,
-            resId: draft.id,
-            preventCreate: true,
-            display: { controlPanel: { "top-right": false, "bottom-right": false } },
-            saveRecord: (record) => this.runSave(() => record.save()),
-            onSave: () => this.onFormSettled(),
-            onDiscard: () => this.onFormSettled(),
+    formOf(props) {
+        const form = {
+            key: this.formKey(props),
+            props: {
+                type: "form",
+                resModel: props.draft.model,
+                resId: props.draft.id,
+                preventCreate: true,
+                display: { controlPanel: { "top-right": false, "bottom-right": false } },
+                saveRecord: (record) => this.runSave(() => record.save()),
+                onSave: () => this.onFormSettled(),
+                onDiscard: () => this.onFormSettled(),
+            },
+            onLoaded: () => this.onFormLoaded(form),
+            onLoadFailed: (refusal) => this.onFormLoadFailed(form, refusal),
         };
+        return form;
     }
 
     /** Apply the text typed in the form that its record does not hold yet, as Odoo's own pager does before it
@@ -145,10 +301,16 @@ export class AiAssistantDraft extends Component {
         return !results.includes(false);
     }
 
-    /** Run the save `write`, the pane inert from its start; once saved, the form shows the draft or answer a
-     * failed save kept from loading. A save asked while one runs, as a question sent while the draft saves for a
-     * reload, takes that one's outcome: the pane took no input since it started, and a second would write the
-     * record again and ask the user again. */
+    /** Run `write`, a save of the form's record, inside the pane's save that runs, which started it, or as a save
+     * of its own. */
+    saveRecord(write) {
+        return this.saving ? write() : this.runSave(write);
+    }
+
+    /** Run the save `write`, the pane inert from its start; once saved, the form shows the draft that waits, if the
+     * pane is idle. A save asked while one runs, as a question sent while Show saves the draft, takes that one's
+     * outcome: the pane took no input since it started, and a second would write the record again and ask the user
+     * again. */
     runSave(write) {
         if (!this.saving) {
             // Before the blur, whose change event would apply the typed text after the save reads the form's changes.
@@ -174,26 +336,69 @@ export class AiAssistantDraft extends Component {
         return isSaved;
     }
 }
-AiAssistantDraft.components = { View };
+AiAssistantDraft.components = { AiAssistantDraftForm };
 AiAssistantDraft.template = "ai_assistant.AiAssistantDraft";
 AiAssistantDraft.props = {
+    // The open conversation, whose draft the pane shows at once when it changes.
+    conversationId: Number,
     draft: Object,
     // Bumped on each answer of the conversation: the form loads the draft again.
     version: Number,
-    // Where the app calls save() before it shows another conversation or page, or asks a question.
+    // Where the app calls save() before it shows another conversation or page, asks a question or leaves.
     savers: CallbackRecorder,
 };
 
-/** A button of the draft pane's form, the one form whose env holds `aiAssistantDraftSave`, saves the record through
- * the pane, as the form's own Save does. */
+/** The draft pane's form, the one form whose env holds `aiAssistantDraftSave`. On screen, the pane knows it; a
+ * button saves the record through the pane, as the form's own Save does, and runs until its action has ended. */
 patch(FormController.prototype, "ai_assistant.draft_form", {
+    setup() {
+        this._super(...arguments);
+        const controllers = this.env.aiAssistantDraftControllers;
+        if (controllers) {
+            onMounted(() => controllers.add(this));
+            onWillUnmount(() => controllers.delete(this));
+        }
+    },
+
     beforeExecuteActionButton(clickParams) {
-        const runDraftSave = this.env.aiAssistantDraftSave;
-        // "save" goes through the pane's saveRecord already; "cancel" saves nothing.
-        if (!runDraftSave || ["save", "cancel"].includes(clickParams.special)) {
+        const saveDraft = this.env.aiAssistantDraftSave;
+        // "save" saves through the pane's saveRecord and "cancel" saves nothing; neither runs an action of its own.
+        if (!saveDraft || ["save", "cancel"].includes(clickParams.special)) {
             return this._super(clickParams);
         }
         const executeButton = this._super;
-        return runDraftSave(() => executeButton(clickParams));
+        this.isAiAssistantButtonRunning = true;
+        const saving = saveDraft(() => executeButton(clickParams));
+        // Odoo runs no action, nor afterExecuteActionButton, past a save that fails or throws.
+        return Promise.resolve(saving).then(
+            (isSaved) => {
+                this.isAiAssistantButtonRunning = isSaved !== false;
+                return isSaved;
+            },
+            (error) => {
+                this.isAiAssistantButtonRunning = false;
+                throw error;
+            }
+        );
+    },
+
+    afterExecuteActionButton(clickParams) {
+        if (this.env.aiAssistantDraftSave) {
+            this.isAiAssistantButtonRunning = false;
+        }
+        return this._super(clickParams);
+    },
+});
+
+/** The record of the draft pane's form saves through the pane, whoever asks: a statusbar click or a widget that
+ * saves at once would otherwise save it beside the pane's saves. */
+patch(Record.prototype, "ai_assistant.draft_record", {
+    save(...args) {
+        const saveDraft = this.model.root === this && this.model.env.aiAssistantDraftSave;
+        if (!saveDraft) {
+            return this._super(...args);
+        }
+        const saveRecord = this._super;
+        return saveDraft(() => saveRecord(...args));
     },
 });

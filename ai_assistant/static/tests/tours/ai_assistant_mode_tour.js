@@ -1,9 +1,13 @@
 /** @odoo-module */
 
-import { RPCError } from "@web/core/network/rpc_service";
+import { ConnectionLostError, RPCError } from "@web/core/network/rpc_service";
+import { registry } from "@web/core/registry";
 import { patch, unpatch } from "@web/core/utils/patch";
 import { FormController } from "@web/views/form/form_controller";
+import { View } from "@web/views/view";
 import tour from "web_tour.tour";
+
+import { Component, onWillStart } from "@odoo/owl";
 
 function isShown(selector) {
     const element = document.querySelector(selector);
@@ -13,6 +17,14 @@ function isShown(selector) {
 function checkNoSidewaysScroll() {
     if (document.documentElement.scrollWidth > window.innerWidth) {
         throw new Error("The page scrolls sideways.");
+    }
+}
+
+/** On a phone, fail unless the draft is on screen alone; `when` it could not be saved. */
+function checkDraftTakesTheScreen(when) {
+    const shown = [".o_ai_assistant_thread", ".o_ai_assistant_sidebar"].filter(isShown);
+    if (!isShown(".o_ai_assistant_draft") || shown.length) {
+        throw new Error(`A draft that cannot be saved ${when} is not shown alone: ${shown.join(", ")} shown.`);
     }
 }
 
@@ -29,26 +41,116 @@ const RETRIED_DRAFT = "AI Assistant Draft Retried";
 const TAKEN_DRAFT = "AI Assistant Draft Taken";
 const KEPT_DRAFT = "AI Assistant Draft Kept";
 const UNREADABLE_DRAFT = "AI Assistant Draft Unreadable";
-const TYPED_DRAFT = "AI Assistant Draft Typed";
-const RELOADED_DRAFT = "AI Assistant Draft Reloaded";
 const FIXED_DRAFT = "AI Assistant Draft Fixed";
 const PRESSED_DRAFT = "AI Assistant Draft Pressed";
+const PRESSED_AGAIN_DRAFT = "AI Assistant Draft Pressed Again";
+const STATUS_DRAFT = "AI Assistant Draft Status";
+const WIZARD_DRAFT = "AI Assistant Draft Wizard";
+const UNFROZEN_DRAFT = "AI Assistant Draft Unfrozen";
+const CHILD_CONTACT = "AI Assistant Draft Child";
+const RENAMED_CHILD = "AI Assistant Draft Child Renamed";
+const BROKEN_DRAFT = "AI Assistant Draft Broken";
+const FAILING_DRAFT = "AI Assistant Draft Failing";
+const THIRD_DRAFT = "AI Assistant Draft Third";
 const DRAFT_BUTTON = "action_ai_assistant_tour_button";
+const MISSING_TEMPLATE = "ai_assistant.mode_tour_missing_template";
+
+// The widget the contact form of the Owl-error test shows, whose template is missing.
+class MissingTemplateField extends Component {}
+MissingTemplateField.template = MISSING_TEMPLATE;
+registry.category("fields").add("ai_assistant_mode_tour_missing_template", MissingTemplateField);
+
+const PANE = ".o_ai_assistant_app .o_ai_assistant_draft";
+const BANNER = `${PANE} .o_ai_assistant_draft_waiting`;
+const NAME_INPUT = `${PANE} .o_field_widget[name=name] input`;
+
+/** Fail unless the pane's form holds the name `name`, and the pane has set up no form since `holdDraftLoad`. */
+function checkFormKept(name) {
+    const faults = [];
+    const shownName = document.querySelector(NAME_INPUT)?.value;
+    if (shownName !== name) {
+        faults.push(`its name is "${shownName}"`);
+    }
+    if (document.body.classList.contains("o_ai_assistant_tour_load_held")) {
+        faults.push("the pane loaded a draft");
+    }
+    if (faults.length) {
+        throw new Error(`The form under the banner: ${faults.join(", ")}.`);
+    }
+}
+
+let draftLoadHold = null;
+
+// A form the pane sets up while `holdDraftLoad` holds waits for releaseDraftLoad(), and so does one the app's render
+// sets up anew while the first loads.
+patch(View.prototype, "ai_assistant.mode_tour_view", {
+    setup() {
+        this._super(...arguments);
+        if (this.env.aiAssistantDraftSave && draftLoadHold) {
+            const { promise } = draftLoadHold;
+            document.body.classList.add("o_ai_assistant_tour_load_held");
+            onWillStart(() => promise);
+        }
+    },
+});
+
+/** Hold the forms the pane sets up from now on until releaseDraftLoad(); mark the body once one waits. */
+function holdDraftLoad() {
+    document.body.classList.remove("o_ai_assistant_tour_load_held");
+    let resolve = null;
+    const promise = new Promise((resolvePromise) => (resolve = resolvePromise));
+    draftLoadHold = { promise, resolve };
+}
+
+function releaseDraftLoad() {
+    const { resolve } = draftLoadHold;
+    draftLoadHold = null;
+    resolve();
+}
+
+/** Fail if the pane shows the banner of a draft that waits. */
+function checkNoBanner() {
+    if (document.querySelector(BANNER)) {
+        throw new Error("The pane shows the banner of a draft it has loaded.");
+    }
+}
+
+/** Keep from the console the next `count` errors whose arguments `isExpected`, which a tour fails on, and mark the
+ * body `marker` once the last has come. */
+function catchConsoleError(isExpected, marker, count = 1) {
+    const consoleError = console.error;
+    let left = count;
+    console.error = (...args) => {
+        if (isExpected(args)) {
+            if (--left === 0) {
+                console.error = consoleError;
+                document.body.classList.add(marker);
+            }
+            return;
+        }
+        consoleError(...args);
+    };
+}
 
 const xhrSend = XMLHttpRequest.prototype.send;
-let releaseDraftLoad = null;
 let releaseDraftSave = null;
+let releaseButtonMethod = null;
 const draftWrites = [];
 let isAskedWhileSaving = false;
 
 /** Tell the app, as a tool would, that the conversation's draft is the contact `name`; mark the body `marker`.
  * Read by search alone: a contact that cannot be read can be the draft. */
 async function setDraft(name, marker) {
+    const { orm } = odoo.__WOWL_DEBUG__.root.env.services;
+    const [draftId] = await orm.search("res.partner", [["name", "=", name]]);
+    return setDraftId(draftId, name, marker);
+}
+
+/** Tell the app that the conversation's draft is the contact `draftId`, which may be gone; mark the body
+ * `marker`. */
+async function setDraftId(draftId, name, marker) {
     const { orm, bus_service: bus } = odoo.__WOWL_DEBUG__.root.env.services;
-    const [[conversation], [draftId]] = await Promise.all([
-        orm.searchRead("ai.conversation", [["assistant_mode", "=", "test_drafting"]], ["id"]),
-        orm.search("res.partner", [["name", "=", name]]),
-    ]);
+    const [conversation] = await orm.searchRead("ai.conversation", [["assistant_mode", "=", "test_drafting"]], ["id"]);
     bus.trigger("notification", [
         {
             type: "ai_assistant/app_draft",
@@ -59,6 +161,46 @@ async function setDraft(name, marker) {
         },
     ]);
     document.body.classList.add(marker);
+}
+
+/** Mark the body `marker` once the next request whose body holds each of `parts` is answered. */
+function markAnswered(parts, marker) {
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+        if (typeof body === "string" && parts.every((part) => body.includes(part))) {
+            XMLHttpRequest.prototype.send = send;
+            this.addEventListener("loadend", () => document.body.classList.add(marker));
+        }
+        return send.call(this, body);
+    };
+}
+
+/** Tell the app an answer of another conversation came, which reads its lists again: the open conversation's draft
+ * comes back the same, in a new object. */
+function answerAnotherConversation() {
+    odoo.__WOWL_DEBUG__.root.env.services.bus_service.trigger("notification", [
+        {
+            type: "ai_assistant/app_answer",
+            payload: { conversation_id: 0, exchange_id: 0, message: { id: 0, is_refused: false } },
+        },
+    ]);
+}
+
+/** Hold the call of the draft form's button until releaseButtonMethod(); mark the body once it waits, and once it
+ * is answered. */
+function holdButtonMethod() {
+    const send = XMLHttpRequest.prototype.send;
+    const released = new Promise((resolve) => (releaseButtonMethod = resolve));
+    XMLHttpRequest.prototype.send = function (body) {
+        if (typeof body === "string" && body.includes(`"method":"${DRAFT_BUTTON}"`)) {
+            XMLHttpRequest.prototype.send = send;
+            document.body.classList.add("o_ai_assistant_tour_button_held");
+            this.addEventListener("loadend", () => document.body.classList.add("o_ai_assistant_tour_button_answered"));
+            released.then(() => send.call(this, body));
+            return;
+        }
+        return send.call(this, body);
+    };
 }
 
 /** Make the next save of a form throw, as one whose request fails outside the form's own save dialog. */
@@ -74,21 +216,47 @@ function breakNextDraftSave() {
     });
 }
 
-/** Hold the next read of a contact by a form set up from now on until releaseDraftLoad(); mark the body once it
- * waits. */
-function holdDraftLoad() {
+let draftLeaves = 0;
+
+/** Count in draftLeaves the leaves of a form from now on, each save the app or the pane asks of the draft's. */
+function countDraftLeaves() {
+    patch(FormController.prototype, "ai_assistant.mode_tour_counted_leave", {
+        beforeLeave() {
+            draftLeaves++;
+            return this._super(...arguments);
+        },
+    });
+}
+
+/** Whether the error the console gets is the lost connection's: the error service logs it, with no traceback, while
+ * it handles the legacy model's rejection, which holds the error under `message`. */
+function isConnectionLostLogged() {
+    const reason = window.event?.reason;
+    return Boolean(reason?.legacy && reason.message instanceof ConnectionLostError);
+}
+
+/** Make the next read of a contact fail as a lost connection does. */
+function loseConnectionOnNextDraftLoad() {
     const { services } = odoo.__WOWL_DEBUG__.root.env;
     const rpc = services.rpc;
-    const released = new Promise((resolve) => (releaseDraftLoad = resolve));
-    // A form's model takes the rpc service as it is when the form is set up.
     services.rpc = function (route, params, ...args) {
         if (params && params.model === "res.partner" && params.method === "read" && services.rpc !== rpc) {
             services.rpc = rpc;
-            document.body.classList.add("o_ai_assistant_tour_load_held");
-            return released.then(() => rpc.call(this, route, params, ...args));
+            return Promise.reject(new ConnectionLostError());
         }
         return rpc.call(this, route, params, ...args);
     };
+}
+
+/** Fail unless the pane shows no form and says, with no more, that the draft could not be opened. */
+function checkDraftNotOpenedNeutrally() {
+    if (document.querySelector(".o_ai_assistant_app .o_ai_assistant_draft .o_form_view")) {
+        throw new Error("A draft that could not be opened: the pane shows a form.");
+    }
+    const text = document.querySelector(".o_ai_assistant_app .o_ai_assistant_draft_error").textContent.trim();
+    if (text !== "This draft could not be opened.") {
+        throw new Error(`The pane says of a draft it could not open: ${text}`);
+    }
 }
 
 /** Hold the writes of a contact sent from now on until releaseDraftSave(), keeping their requests in draftWrites,
@@ -116,6 +284,20 @@ function holdDraftSave(marker = "o_ai_assistant_tour_save_held") {
         }
         return send.call(this, body);
     };
+}
+
+/** Fail unless the pane shows no form, and no dialog is open. */
+function checkDraftNotOpened() {
+    const faults = [];
+    if (document.querySelector(".o_ai_assistant_app .o_ai_assistant_draft .o_form_view")) {
+        faults.push("the pane shows a form");
+    }
+    if (document.querySelector(".modal")) {
+        faults.push("a dialog is open");
+    }
+    if (faults.length) {
+        throw new Error(`A draft that could not be opened: ${faults.join(", ")}.`);
+    }
 }
 
 /** Attach the file `name` to the question in the composer. */
@@ -179,12 +361,20 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
     {
         content: "A tool sets another draft while the form cannot be saved",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
-        run: () => setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set"),
+        run: () => {
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form, its name emptied, under the banner, and takes input",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting:contains("The assistant may have changed this draft.")`,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: () => checkFormKept(""),
     },
     {
         content: "Start a new chat, which cannot save the draft",
         trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
-        extra_trigger: "body.o_ai_assistant_tour_draft_set",
     },
     {
         content: "The app stays on the draft, which takes input, its name marked invalid",
@@ -214,9 +404,14 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
         run: () => releaseDraftSave(),
     },
     {
-        content: "Once saved, the pane shows the draft the tool set",
-        trigger: `.o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
-        run: () => {},
+        content: "Once saved, the draft the tool set loads",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => checkNoBanner(),
     },
     {
         content: "Empty the name of that draft",
@@ -226,22 +421,30 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
     {
         content: "A tool sets the first draft again while the form cannot be saved",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
-        run: () => setDraft(EDITED_DRAFT, "o_ai_assistant_tour_first_draft_set"),
+        run: () => {
+            holdDraftLoad();
+            return setDraft(EDITED_DRAFT, "o_ai_assistant_tour_first_draft_set");
+        },
     },
     {
-        content: "The form keeps its changes and takes input, its name marked invalid",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget.o_field_invalid[name=name] input",
+        content: "The form keeps its changes and takes input, under the banner",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
         extra_trigger: "body.o_ai_assistant_tour_first_draft_set",
-        run: () => {},
+        run: () => checkFormKept(""),
     },
     {
         content: "Discard the changes",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
     },
     {
-        content: "Once discarded, the pane shows the draft the tool set, as stored",
-        trigger: `.o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input:propValue("${EDITED_DRAFT}")`,
-        run: () => {},
+        content: "Once discarded, the draft the tool set loads",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it as stored, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${EDITED_DRAFT}")`,
+        run: () => checkNoBanner(),
     },
     {
         content: "A tool sets the other draft again",
@@ -277,11 +480,11 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
 tour.register("ai_assistant_mode_send_tour", { test: true }, [
     ...openedInTheMode,
     {
-        content: "Type in the draft's name, the field focused, and a tool sets the draft again, the load held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
+        content: "Type in the draft's name, the field focused, and a tool sets the draft again",
+        trigger: NAME_INPUT,
         run: () => {
             // Typed, not yet applied: an input event without the change event a blur or Enter would send.
-            const input = document.querySelector(".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input");
+            const input = document.querySelector(NAME_INPUT);
             input.focus();
             if (document.activeElement !== input) {
                 throw new Error("The draft's name takes no focus.");
@@ -293,20 +496,33 @@ tour.register("ai_assistant_mode_send_tour", { test: true }, [
         },
     },
     {
-        content: "While the reloaded form loads, the form on screen takes no input",
+        content: "The pane keeps the form, with the typed name, under the banner; Show it, the focus left in the name",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting .o_ai_assistant_draft_show`,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: () => {
+            checkFormKept(HELD_DRAFT);
+            if (!document.activeElement.matches(NAME_INPUT)) {
+                throw new Error("The draft's name lost the focus.");
+            }
+            // Clicked from here: a pointer would move the focus, and apply the typed name, before Show runs.
+            document.querySelector(`${BANNER} .o_ai_assistant_draft_show`).click();
+        },
+    },
+    {
+        content: "Once the typed name is saved, the draft loads, the form on screen taking no input",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form[inert] .o_field_widget[name=name] input",
         extra_trigger: "body.o_ai_assistant_tour_load_held",
         run: () => {
             if (document.activeElement.closest(".o_ai_assistant_draft_form")) {
-                throw new Error("The draft that reloads keeps the focus.");
+                throw new Error("The draft that loads keeps the focus.");
             }
             releaseDraftLoad();
         },
     },
     {
-        content: "Once loaded, the form takes input again, as saved",
+        content: "Once loaded, the form takes input again, as saved, with no banner",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${HELD_DRAFT}")`,
-        run: () => {},
+        run: () => checkNoBanner(),
     },
     {
         content: "Empty the draft's name, which it requires",
@@ -414,7 +630,6 @@ tour.register("ai_assistant_mode_send_while_saving_tour", { test: true }, [
     },
 ]);
 
-// The app renders nothing while the draft saves for a reload, the thread included: the requests tell.
 tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
     ...openedInTheMode,
     {
@@ -428,11 +643,17 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
         run: `text ${SENT_QUESTION}`,
     },
     {
-        content: "A tool sets the draft again, which saves the form, the save held",
+        content: "A tool sets the draft again",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
-        run: () => {
+        run: () => setDraft(DRAFT, "o_ai_assistant_tour_draft_set"),
+    },
+    {
+        content: "Show it, which saves the form first, the save held",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: (actions) => {
             holdDraftSave();
-            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set");
+            actions.click();
         },
     },
     {
@@ -450,12 +671,15 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
         trigger: '.o_form_error_dialog .btn:contains("Stay here")',
     },
     {
-        content: "The draft keeps its changes and takes input, the question unsent, the draft saved once",
+        content: "The draft keeps its changes and the banner and takes input, the question unsent, the draft saved once",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${TAKEN_DRAFT}")`,
         extra_trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: () => {
             const composer = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input").value;
             const faults = [];
+            if (!document.querySelector(BANNER)) {
+                faults.push("the banner is gone");
+            }
             if (document.querySelector(".modal")) {
                 faults.push("a dialog is open");
             }
@@ -469,7 +693,7 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
                 faults.push(`the composer holds "${composer}"`);
             }
             if (faults.length) {
-                throw new Error(`A question sent while the draft saved for a reload: ${faults.join(", ")}.`);
+                throw new Error(`A question sent while Show saved the draft: ${faults.join(", ")}.`);
             }
         },
     },
@@ -478,117 +702,9 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
     },
     {
-        content: "The draft shows as stored",
+        content: "The draft the tool set shows as stored, with no banner",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
-        run: () => {},
-    },
-]);
-
-tour.register("ai_assistant_mode_file_while_reloading_tour", { test: true }, [
-    ...openedInTheMode,
-    {
-        content: "Attach a file to a question",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_attach",
-        run: () => attachFile("parts.csv"),
-    },
-    {
-        content: "Edit the draft",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
-        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_file",
-        run: `text ${RELOADED_DRAFT}`,
-    },
-    {
-        content: "Write a question",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: `text ${SENT_QUESTION}`,
-    },
-    {
-        content: "A tool sets the draft again, which saves the form, the save held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
-        run: () => {
-            holdDraftSave();
-            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set");
-        },
-    },
-    {
-        content: "Send the question while the draft saves",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
-        extra_trigger: "body.o_ai_assistant_tour_save_held",
-    },
-    {
-        content: "Remove its file, which the app has not rendered as sent yet",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_file_remove:not([disabled])",
-    },
-    {
-        content: "The save goes on",
-        trigger: "body.o_ai_assistant_tour_save_held",
-        run: () => releaseDraftSave(),
-    },
-    {
-        content: "The question stays in the composer, unsent, its file gone",
-        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${RELOADED_DRAFT}")`,
-        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
-        run: () => {
-            const composer = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input").value;
-            const faults = [];
-            if (document.querySelector(".o_ai_assistant_app .o_ai_assistant_pending")) {
-                faults.push("the question was sent");
-            }
-            if (document.querySelector(".o_ai_assistant_app .o_ai_assistant_file")) {
-                faults.push("the composer shows a file");
-            }
-            if (composer !== SENT_QUESTION) {
-                faults.push(`the composer holds "${composer}"`);
-            }
-            if (faults.length) {
-                throw new Error(`A file removed while the draft saved for a reload: ${faults.join(", ")}.`);
-            }
-        },
-    },
-    {
-        content: "Edit the draft again",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
-        run: `text ${TYPED_DRAFT}`,
-    },
-    {
-        content: "A tool sets the draft again, the save held",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
-        run: () => {
-            holdDraftSave("o_ai_assistant_tour_save_held_again");
-            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set_again");
-        },
-    },
-    {
-        content: "Send the question, with no file, while the draft saves",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
-        extra_trigger: "body.o_ai_assistant_tour_save_held_again",
-    },
-    {
-        content: "Attach a file for the next question",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_attach",
-        run: () => attachFile("next.csv"),
-    },
-    {
-        content: "The save goes on",
-        trigger: "body.o_ai_assistant_tour_save_held_again",
-        run: () => releaseDraftSave(),
-    },
-    {
-        content: "The question is sent without a file, and the file attached since stays in the composer",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
-        run: () => {
-            const questions = [...document.querySelectorAll(".o_ai_assistant_app .o_ai_assistant_question")];
-            const faults = [];
-            if (questions[questions.length - 1].querySelector(".o_ai_assistant_question_file")) {
-                faults.push("the question went with a file");
-            }
-            if (document.querySelector(".o_ai_assistant_app .o_ai_assistant_file")?.textContent.trim() !== "next.csv") {
-                faults.push("the composer lost the file attached since");
-            }
-            if (faults.length) {
-                throw new Error(`A file attached while the draft saved for a reload: ${faults.join(", ")}.`);
-            }
-        },
+        run: () => checkNoBanner(),
     },
 ]);
 
@@ -613,20 +729,32 @@ tour.register("ai_assistant_mode_reload_while_sending_tour", { test: true }, [
         },
     },
     {
-        content: "While the draft saves, it takes no input; a tool sets the draft again, whose reload takes that save",
+        content: "While the draft saves, it takes no input; a tool sets the draft again",
         trigger: "body.o_ai_assistant_tour_save_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
-        run: () => setDraft(DRAFT, "o_ai_assistant_tour_draft_set"),
+        run: () => {
+            holdDraftLoad();
+            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set");
+        },
     },
     {
-        content: "The save goes on",
-        trigger: "body.o_ai_assistant_tour_draft_set .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
-        run: () => releaseDraftSave(),
+        content: "The draft waits under the banner while the save runs; the save goes on",
+        trigger: "body.o_ai_assistant_tour_draft_set .o_ai_assistant_app .o_ai_assistant_draft_form[inert] .o_ai_assistant_draft_waiting",
+        run: () => {
+            checkFormKept(SAVING_DRAFT);
+            releaseDraftSave();
+        },
     },
     {
-        content: "The question is sent, and the draft reloads as saved, saved once",
+        content: "Once saved, the draft the tool set loads",
+        trigger: "body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The question is sent, and the draft shows as saved, saved once, with no banner",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${SAVING_DRAFT}")`,
         extra_trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
         run: () => {
+            checkNoBanner();
             if (draftWrites.length !== 1) {
                 throw new Error(`The draft was saved ${draftWrites.length} times, not once.`);
             }
@@ -639,24 +767,23 @@ tour.register("ai_assistant_mode_reload_while_sending_tour", { test: true }, [
 tour.register("ai_assistant_mode_kept_draft_tour", { test: true }, [
     ...openedInTheMode,
     {
-        content: "Give the draft a name the server refuses",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
-        run: `text ${TAKEN_DRAFT}`,
-    },
-    {
-        content: "A tool sets the draft again, which saves the form",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
-        run: () => setDraft(DRAFT, "o_ai_assistant_tour_draft_set"),
-    },
-    {
-        content: "The server refuses it: stay on the draft",
-        trigger: '.o_form_error_dialog .btn:contains("Stay here")',
-        extra_trigger: "body.o_ai_assistant_tour_draft_set",
-    },
-    {
         content: "Name the draft",
-        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${TAKEN_DRAFT}")`,
+        trigger: NAME_INPUT,
         run: `text ${FIXED_DRAFT}`,
+    },
+    {
+        content: "A tool sets the draft again",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form, with its name, under the banner, and takes input",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: () => checkFormKept(FIXED_DRAFT),
     },
     {
         content: "Write a question",
@@ -664,11 +791,10 @@ tour.register("ai_assistant_mode_kept_draft_tour", { test: true }, [
         run: `text ${SENT_QUESTION}`,
     },
     {
-        content: "Send it, which saves the draft first, the save and the next load held",
+        content: "Send it, which saves the draft first, the save held",
         trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
         run: (actions) => {
             holdDraftSave();
-            holdDraftLoad();
             actions.click();
         },
     },
@@ -683,47 +809,33 @@ tour.register("ai_assistant_mode_kept_draft_tour", { test: true }, [
         },
     },
     {
-        content: "Once saved, the draft the tool set loads",
-        trigger: "body.o_ai_assistant_tour_load_held",
+        content: "Once saved, the draft the tool set loads, the pane taking no input meanwhile",
+        trigger: "body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
         run: () => releaseDraftLoad(),
     },
     {
-        content: "The pane shows it, as saved, and the question is sent",
+        content: "The pane shows it, as saved, with no banner, and the question is sent",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${FIXED_DRAFT}")`,
         extra_trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
-        run: () => {},
+        run: () => checkNoBanner(),
     },
 ]);
+
+const DRAFT_BUTTON_SELECTOR = `${PANE} .o_form_statusbar button[name=${DRAFT_BUTTON}]`;
 
 // The draft's form has a button the test adds to the contact's form.
 tour.register("ai_assistant_mode_button_tour", { test: true }, [
     ...openedInTheMode,
     {
-        content: "Give the draft a name the server refuses",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
-        run: `text ${TAKEN_DRAFT}`,
-    },
-    {
-        content: "A tool sets the draft again, which saves the form",
-        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
-        run: () => setDraft(DRAFT, "o_ai_assistant_tour_draft_set"),
-    },
-    {
-        content: "The server refuses it: stay on the draft",
-        trigger: '.o_form_error_dialog .btn:contains("Stay here")',
-        extra_trigger: "body.o_ai_assistant_tour_draft_set",
-    },
-    {
         content: "Name the draft",
-        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${TAKEN_DRAFT}")`,
+        trigger: NAME_INPUT,
         run: `text ${PRESSED_DRAFT}`,
     },
     {
-        content: "Press the form's button, which saves the draft first, the save and the next load held",
-        trigger: `.o_ai_assistant_app .o_ai_assistant_draft .o_form_statusbar button[name=${DRAFT_BUTTON}]`,
+        content: "Press the form's button, which saves the draft first, the save held",
+        trigger: DRAFT_BUTTON_SELECTOR,
         run: (actions) => {
             holdDraftSave();
-            holdDraftLoad();
             actions.click();
         },
     },
@@ -738,18 +850,607 @@ tour.register("ai_assistant_mode_button_tour", { test: true }, [
         },
     },
     {
+        content: "Once the button has run, the pane takes input again; name the draft again",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${PRESSED_DRAFT}")`,
+        extra_trigger: `${DRAFT_BUTTON_SELECTOR}:not([disabled])`,
+        run: `text ${PRESSED_AGAIN_DRAFT}`,
+    },
+    {
+        content: "Press the form's button again, its method held",
+        trigger: DRAFT_BUTTON_SELECTOR,
+        run: (actions) => {
+            holdButtonMethod();
+            actions.click();
+        },
+    },
+    {
+        content: "While the button's method runs, the pane takes input; a tool sets the draft again",
+        trigger: "body.o_ai_assistant_tour_button_held .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert])",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(PRESSED_AGAIN_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form under the banner; the button's method runs",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: () => {
+            checkFormKept(PRESSED_AGAIN_DRAFT);
+            markAnswered(['"model":"res.partner"', '"method":"read"'], "o_ai_assistant_tour_record_reloaded");
+            releaseButtonMethod();
+        },
+    },
+    {
+        content: "Its form reloads the record, the banner staying; Show the draft the tool set",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+        extra_trigger: `body.o_ai_assistant_tour_record_reloaded ${DRAFT_BUTTON_SELECTOR}:not([disabled])`,
+        run: (actions) => {
+            checkFormKept(PRESSED_AGAIN_DRAFT);
+            actions.click();
+        },
+    },
+    {
+        content: "Show loads it, the pane taking no input meanwhile",
+        trigger: "body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it and takes input again, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${PRESSED_AGAIN_DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+// The draft's form has a button the test adds to the contact's form, whose context fails to evaluate: Odoo calls no
+// afterExecuteActionButton for it.
+tour.register("ai_assistant_mode_button_broken_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Press the form's button, which fails before its action runs",
+        trigger: DRAFT_BUTTON_SELECTOR,
+        run: (actions) => {
+            catchConsoleError(
+                (args) => args.some((arg) => String(arg).includes("Invalid Function Call")),
+                "o_ai_assistant_tour_button_error_logged"
+            );
+            actions.click();
+        },
+    },
+    {
+        content: "Odoo shows the error",
+        trigger: ".o_dialog_error .o-default-button",
+        extra_trigger: "body.o_ai_assistant_tour_button_error_logged",
+    },
+    {
+        content: "The pane takes input; a tool sets another draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input",
+        extra_trigger: "body:not(:has(.modal))",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The button runs still for the pane: the draft waits under the banner; Show it",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting .o_ai_assistant_draft_show`,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: (actions) => {
+            checkFormKept(DRAFT);
+            actions.click();
+        },
+    },
+    {
+        content: "Show loads it",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner; a tool sets the first draft again",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => {
+            checkNoBanner();
+            holdDraftLoad();
+            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set_again");
+        },
+    },
+    {
+        content: "The new form runs no button: the pane, idle, loads the draft by itself",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        extra_trigger: "body.o_ai_assistant_tour_draft_set_again",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+const KEEP_BUTTON_SELECTOR = `${PANE} .o_form_statusbar button:contains("Keep")`;
+
+// The draft's form has two buttons the test adds to the contact's form: Press, which calls a method, and Keep, a
+// special="save" button.
+tour.register("ai_assistant_mode_button_save_fails_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Empty the draft's name, which it requires",
+        trigger: NAME_INPUT,
+        run: "remove_text",
+    },
+    {
+        content: "Press the form's button, which cannot save the draft",
+        trigger: DRAFT_BUTTON_SELECTOR,
+    },
+    {
+        content: "The draft's name is marked invalid, and the pane takes input; name the draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget.o_field_invalid[name=name] input",
+        run: `text ${FIXED_DRAFT}`,
+    },
+    {
+        content: "Save it",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
+        run: (actions) => {
+            markAnswered(['"model":"res.partner"', '"method":"write"'], "o_ai_assistant_tour_saved");
+            actions.click();
+        },
+    },
+    {
+        content: "Once saved, a tool sets another draft",
+        trigger: "body.o_ai_assistant_tour_saved .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert])",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The button whose save failed runs no more: the pane, idle, loads the draft by itself",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner; edit it",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: (actions) => {
+            checkNoBanner();
+            actions.text(`${OTHER_DRAFT} Edited`);
+        },
+    },
+    {
+        content: "A tool sets the first draft again",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(FIXED_DRAFT, "o_ai_assistant_tour_first_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form under the banner; press Keep, the form's own save button",
+        trigger: KEEP_BUTTON_SELECTOR,
+        extra_trigger: `body.o_ai_assistant_tour_first_draft_set ${BANNER}`,
+        run: (actions) => {
+            checkFormKept(`${OTHER_DRAFT} Edited`);
+            actions.click();
+        },
+    },
+    {
+        content: "Once Keep has saved the draft, the draft the tool set loads by itself",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${FIXED_DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+// The draft's form has a button the test adds to the contact's form, whose context fails to evaluate; the
+// conversation "Draft that." has OTHER_DRAFT as its draft.
+tour.register("ai_assistant_mode_switch_while_button_runs_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Press the form's button, which fails before its action runs and so runs still for the pane",
+        trigger: DRAFT_BUTTON_SELECTOR,
+        run: (actions) => {
+            catchConsoleError(
+                (args) => args.some((arg) => String(arg).includes("Invalid Function Call")),
+                "o_ai_assistant_tour_button_error_logged"
+            );
+            actions.click();
+        },
+    },
+    {
+        content: "Odoo shows the error",
+        trigger: ".o_dialog_error .o-default-button",
+        extra_trigger: "body.o_ai_assistant_tour_button_error_logged",
+    },
+    {
+        content: "Open the other conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft that.")',
+        extra_trigger: "body:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert])",
+        run: (actions) => {
+            countDraftLeaves();
+            actions.click();
+        },
+    },
+    {
+        content: "The pane shows that conversation's draft, with no banner, the form before left by the app's save alone",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft that.")',
+        run: () => {
+            checkNoBanner();
+            if (draftLeaves !== 1) {
+                throw new Error(`The draft's form was left ${draftLeaves} times on the way to another conversation.`);
+            }
+        },
+    },
+]);
+
+// The contact form of the test lists the contact's contacts in an editable list, CHILD_CONTACT among the draft's,
+// and shows its color.
+tour.register("ai_assistant_mode_typed_in_list_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Edit the draft's contact in its list",
+        trigger: `${PANE} .o_field_x2many_list .o_data_row .o_data_cell[name=name]:contains("${CHILD_CONTACT}")`,
+    },
+    {
+        content: "Type its name, the cell not left, and a tool sets another draft",
+        trigger: `${PANE} .o_data_row.o_selected_row .o_field_widget[name=name] input`,
+        run: () => {
+            // Typed, not yet applied: an input event without the change event a blur or Enter would send.
+            const input = document.querySelector(`${PANE} .o_data_row.o_selected_row .o_field_widget[name=name] input`);
+            input.value = RENAMED_CHILD;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form, with the typed name in the list, under the banner; Show it, the save held",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting .o_ai_assistant_draft_show`,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: (actions) => {
+            checkFormKept(DRAFT);
+            const typedName = document.querySelector(`${PANE} .o_data_row .o_field_widget[name=name] input`)?.value;
+            if (typedName !== RENAMED_CHILD) {
+                throw new Error(`The list of the form under the banner holds "${typedName}".`);
+            }
+            holdDraftSave();
+            actions.click();
+        },
+    },
+    {
+        content: "Show saves the draft with the typed name",
+        trigger: "body.o_ai_assistant_tour_save_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
+        run: () => {
+            if (draftWrites.length !== 1 || !draftWrites[0].includes(RENAMED_CHILD)) {
+                throw new Error(`Show's save went as ${draftWrites.join(", ")}.`);
+            }
+            releaseDraftSave();
+        },
+    },
+    {
+        content: "Then it loads the draft the tool set",
+        trigger: "body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner; type a color that is no number, and leave the field",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => {
+            checkNoBanner();
+            const input = document.querySelector(`${PANE} .o_field_widget[name=color] input`);
+            input.value = "red";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+        },
+    },
+    {
+        content: "The color is marked invalid; a tool sets the first draft again",
+        trigger: `${PANE} .o_field_widget.o_field_invalid[name=color] input`,
+        run: () => {
+            holdDraftLoad();
+            return setDraft(DRAFT, "o_ai_assistant_tour_first_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form, the color left invalid, under the banner",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        extra_trigger: "body.o_ai_assistant_tour_first_draft_set",
+        run: () => {
+            checkFormKept(OTHER_DRAFT);
+            const color = document.querySelector(`${PANE} .o_field_widget[name=color] input`).value;
+            if (color !== "red") {
+                throw new Error(`The color of the form under the banner is "${color}".`);
+            }
+        },
+    },
+    {
+        content: "Discard the changes",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
+    },
+    {
+        content: "Once discarded, the draft the tool set loads",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+// Two more conversations of the mode: "Draft that." on OTHER_DRAFT, "Draft the third." on THIRD_DRAFT.
+tour.register("ai_assistant_mode_reload_while_loading_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Open another conversation, the load of its draft held",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft that.")',
+        extra_trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        run: (actions) => {
+            holdDraftLoad();
+            actions.click();
+        },
+    },
+    {
+        content: "While it loads, the pane shows the draft before it; open a third conversation, its load held too",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft the third.")',
+        extra_trigger: `body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert] .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        run: (actions) => {
+            holdDraftLoad();
+            actions.click();
+        },
+    },
+    {
+        content: "While the third draft loads, the pane still shows the first one",
+        trigger: `body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert] .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft the third.")',
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "Then it shows the third draft; open the first conversation again, its load held",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft it.")',
+        extra_trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${THIRD_DRAFT}")`,
+        run: (actions) => {
+            holdDraftLoad();
+            actions.click();
+        },
+    },
+    {
+        content: "While the first draft loads, go back to the third conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft the third.")',
+        extra_trigger: `body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert] .o_field_widget[name=name] input:propValue("${THIRD_DRAFT}")`,
+    },
+    {
+        content: "The pane keeps the third draft on screen, and takes input",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${THIRD_DRAFT}")`,
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft the third.")',
+        run: () => {},
+    },
+]);
+
+// The draft's form has a button the test adds to the contact's form, which opens a wizard on the draft; the wizard's
+// Next opens a second one, whose form fails to render.
+tour.register("ai_assistant_mode_wizard_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Press the form's button, which opens a wizard",
+        trigger: DRAFT_BUTTON_SELECTOR,
+    },
+    {
+        content: "While the wizard is open, a tool sets the draft again",
+        trigger: ".o_form_view .o_field_widget[name=name] input",
+        extra_trigger: ".modal .o_form_view",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "Behind the wizard, the pane keeps its form under the banner",
+        trigger: BANNER,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set .modal .o_form_view",
+        in_modal: false,
+        run: () => checkFormKept(DRAFT),
+    },
+    {
+        content: "Rename the draft in the wizard",
+        trigger: ".o_form_view .o_field_widget[name=name] input",
+        run: `text ${WIZARD_DRAFT}`,
+    },
+    {
+        content: "Apply the wizard, which saves the draft and closes",
+        trigger: ".modal-footer button:contains(Apply)",
+    },
+    {
+        content: "Once the wizard is closed, the form reloads the record as the wizard left it, under the banner",
+        trigger: BANNER,
+        extra_trigger: `body:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${WIZARD_DRAFT}")`,
+        run: () => checkFormKept(WIZARD_DRAFT),
+    },
+    {
+        content: "Show the draft the tool set",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+    },
+    {
+        content: "Show loads it",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner; press the form's button again",
+        trigger: DRAFT_BUTTON_SELECTOR,
+        extra_trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${WIZARD_DRAFT}")`,
+        run: (actions) => {
+            checkNoBanner();
+            actions.click();
+        },
+    },
+    {
+        content: "In the wizard, go on to the next one, whose form fails to render",
+        trigger: ".modal-footer button:contains(Next)",
+        run: (actions) => {
+            // Odoo reports it twice: as the dialog's error, and as the button's action that failed.
+            catchConsoleError(
+                (args) => args.some((arg) => String(arg).includes(MISSING_TEMPLATE)),
+                "o_ai_assistant_tour_owl_error_logged",
+                2
+            );
+            actions.click();
+        },
+    },
+    {
+        content: "Odoo shows the error",
+        trigger: ".o_dialog_error .o-default-button",
+        extra_trigger: "body.o_ai_assistant_tour_owl_error_logged",
+        run: () => {
+            for (const button of document.querySelectorAll(".o_dialog_error .o-default-button")) {
+                button.click();
+            }
+        },
+    },
+    {
+        content: "The pane takes input: name the draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input",
+        extra_trigger: "body:not(:has(.modal))",
+        run: `text ${UNFROZEN_DRAFT}`,
+    },
+    {
+        content: "Save it",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
+        run: (actions) => {
+            markAnswered(['"model":"res.partner"', '"method":"write"'], "o_ai_assistant_tour_saved");
+            actions.click();
+        },
+    },
+    {
+        content: "The draft is saved, and the pane takes input",
+        trigger: "body.o_ai_assistant_tour_saved .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert])",
+        run: () => {},
+    },
+]);
+
+// The draft's form has a statusbar the test adds to the contact's form.
+tour.register("ai_assistant_mode_statusbar_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Name the draft",
+        trigger: NAME_INPUT,
+        run: `text ${STATUS_DRAFT}`,
+    },
+    {
+        content: "A tool sets the draft again",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form, with its name, under the banner",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: () => checkFormKept(STATUS_DRAFT),
+    },
+    {
+        content: "Pick a type in the statusbar, which saves the draft, the save held",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_draft .o_statusbar_status button[data-value="invoice"]',
+        run: (actions) => {
+            holdDraftSave();
+            actions.click();
+        },
+    },
+    {
+        content: "While the draft saves, with its name and type, it takes no input",
+        trigger: "body.o_ai_assistant_tour_save_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
+        run: () => {
+            if (draftWrites.length !== 1 || !draftWrites[0].includes(STATUS_DRAFT) || !draftWrites[0].includes('"type":"invoice"')) {
+                throw new Error(`The statusbar's save went as ${draftWrites.join(", ")}.`);
+            }
+            releaseDraftSave();
+        },
+    },
+    {
         content: "Once saved, the draft the tool set loads, the pane taking no input meanwhile",
         trigger: "body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
         run: () => releaseDraftLoad(),
     },
     {
-        content: "The pane shows it, as saved",
-        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${PRESSED_DRAFT}")`,
-        run: () => {},
+        content: "The pane shows it, as saved, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${STATUS_DRAFT}")`,
+        run: () => checkNoBanner(),
     },
 ]);
 
-// The error dialogs take both RPC errors; no console error remains.
+tour.register("ai_assistant_mode_dialog_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Add a contact to the draft: its form opens in a dialog",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o-kanban-button-new",
+    },
+    // A tour looks for a step's trigger inside the dialog while one is open.
+    {
+        content: "A tool sets another draft while the dialog is open",
+        trigger: ".o_form_view .o_field_widget[name=name] input",
+        extra_trigger: ".modal .o_form_view",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "Behind the dialog, the pane keeps its form under the banner",
+        trigger: BANNER,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set .modal .o_form_view",
+        in_modal: false,
+        run: () => checkFormKept(DRAFT),
+    },
+    {
+        content: "Name the contact",
+        trigger: ".o_form_view .o_field_widget[name=name] input",
+        run: `text ${CHILD_CONTACT}`,
+    },
+    {
+        content: "Save the contact into the draft, which closes the dialog",
+        trigger: ".o_form_button_save",
+    },
+    {
+        content: "The contact is in the form on screen, under the banner; Show the draft the tool set, the save held",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+        extra_trigger: `body:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_draft .o_kanban_record:contains("${CHILD_CONTACT}")`,
+        run: (actions) => {
+            checkFormKept(DRAFT);
+            holdDraftSave();
+            actions.click();
+        },
+    },
+    {
+        content: "Show saves the draft with its contact",
+        trigger: "body.o_ai_assistant_tour_save_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
+        run: () => {
+            if (draftWrites.length !== 1 || !draftWrites[0].includes(CHILD_CONTACT)) {
+                throw new Error(`Show's save went as ${draftWrites.join(", ")}.`);
+            }
+            releaseDraftSave();
+        },
+    },
+    {
+        content: "Then it loads the draft the tool set",
+        trigger: "body.o_ai_assistant_tour_load_held .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+// The error dialog takes the RPC error of the save; no console error remains.
 tour.register("ai_assistant_mode_draft_fails_tour", { test: true }, [
     ...openedInTheMode,
     {
@@ -758,39 +1459,47 @@ tour.register("ai_assistant_mode_draft_fails_tour", { test: true }, [
         run: `text ${KEPT_DRAFT}`,
     },
     {
-        content: "A tool sets another draft, whose reload's save throws",
+        content: "A tool sets another draft",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
-        run: () => {
+        run: () => setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set"),
+    },
+    {
+        content: "Show it, its save throwing",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: (actions) => {
             breakNextDraftSave();
-            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+            actions.click();
         },
     },
     {
         content: "Close the error of the save",
         trigger: ".o-default-button",
-        extra_trigger: 'body.o_ai_assistant_tour_draft_set .o_dialog_warning:contains("The save broke.")',
+        extra_trigger: '.o_dialog_warning:contains("The save broke.")',
     },
     {
-        content: "The draft takes input, with its changes",
+        content: "The draft keeps its changes and the banner, and takes input",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${KEPT_DRAFT}")`,
-        extra_trigger: "body:not(:has(.modal))",
+        extra_trigger: `body:not(:has(.modal)) ${BANNER}`,
         run: () => {},
     },
     {
-        content: "A tool sets a draft whose form fails to load, which saves the form first",
+        content: "A tool sets a draft whose form fails to load",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
         run: () => setDraft(UNREADABLE_DRAFT, "o_ai_assistant_tour_unreadable_draft_set"),
     },
     {
-        content: "Close the error of the load",
-        trigger: ".o-default-button",
-        extra_trigger: 'body.o_ai_assistant_tour_unreadable_draft_set .o_dialog_warning:contains("This draft cannot be read.")',
+        content: "Show it, which saves the form first",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+        extra_trigger: "body.o_ai_assistant_tour_unreadable_draft_set",
     },
     {
-        content: "The pane takes input, the draft it showed still on screen",
-        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${KEPT_DRAFT}")`,
-        extra_trigger: "body:not(:has(.modal))",
-        run: () => {},
+        content: "The pane says the draft could not be opened, with the server's message, in place of the form",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error:contains("This draft cannot be read.")',
+        run: () => {
+            checkDraftNotOpened();
+            checkNoBanner();
+        },
     },
     {
         content: "Start a new chat",
@@ -804,6 +1513,137 @@ tour.register("ai_assistant_mode_draft_fails_tour", { test: true }, [
                 throw new Error("A new chat shows the draft of another conversation.");
             }
         },
+    },
+]);
+
+// The contact form of the test shows, for the contact BROKEN_DRAFT alone, a field whose widget has no template.
+tour.register("ai_assistant_mode_owl_error_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "A tool sets a draft whose form fails to render",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
+        run: () => {
+            catchConsoleError(
+                (args) => args.some((arg) => String(arg).includes(MISSING_TEMPLATE)),
+                "o_ai_assistant_tour_owl_error_logged"
+            );
+            return setDraft(BROKEN_DRAFT, "o_ai_assistant_tour_broken_draft_set");
+        },
+    },
+    {
+        content: "Owl's error reaches the console and Odoo's error dialog; the pane says no more than that the draft could not be opened",
+        trigger: ".o_dialog_error .o-default-button",
+        extra_trigger: "body.o_ai_assistant_tour_owl_error_logged .o_ai_assistant_app .o_ai_assistant_draft_error",
+        run: (actions) => {
+            checkDraftNotOpenedNeutrally();
+            actions.click();
+        },
+    },
+    {
+        content: "The pane takes input",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error",
+        extra_trigger: "body:not(:has(.modal))",
+        run: () => {},
+    },
+]);
+
+// The server's read of the contact FAILING_DRAFT raises an error that is no refusal.
+tour.register("ai_assistant_mode_draft_load_errors_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "A tool sets a draft whose read raises a server error",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
+        run: () => setDraft(FAILING_DRAFT, "o_ai_assistant_tour_failing_draft_set"),
+    },
+    {
+        content: "The server error shows as Odoo shows it; the pane says no more than that the draft could not be opened",
+        trigger: ".o_dialog_error .o-default-button",
+        extra_trigger: "body.o_ai_assistant_tour_failing_draft_set .o_ai_assistant_app .o_ai_assistant_draft_error",
+        run: (actions) => {
+            checkDraftNotOpenedNeutrally();
+            actions.click();
+        },
+    },
+    {
+        content: "A tool sets a draft whose load loses the connection",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error",
+        extra_trigger: "body:not(:has(.modal))",
+        run: () => {
+            loseConnectionOnNextDraftLoad();
+            // Odoo's handler of a lost connection lets the error service log it.
+            catchConsoleError(isConnectionLostLogged, "o_ai_assistant_tour_lost_connection_logged");
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_lost_draft_set");
+        },
+    },
+    {
+        content: "Odoo says the connection is lost; the pane says no more than that the draft could not be opened",
+        trigger: '.o_notification:contains("Connection lost")',
+        extra_trigger: "body.o_ai_assistant_tour_lost_connection_logged.o_ai_assistant_tour_lost_draft_set .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error",
+        in_modal: false,
+        run: () => checkDraftNotOpenedNeutrally(),
+    },
+]);
+
+// The conversation's draft as stored is a contact the server refuses to read.
+tour.register("ai_assistant_mode_unopened_draft_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "The pane says the draft could not be opened, with the server's message, in place of the form",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error:contains("This draft cannot be read.")',
+        run: () => {
+            checkDraftNotOpened();
+            markAnswered(['"method":"app_conversations"'], "o_ai_assistant_tour_lists_read");
+            answerAnotherConversation();
+        },
+    },
+    {
+        content: "The app reads its lists again, the same draft in them, which it loads no second time",
+        trigger: "body.o_ai_assistant_tour_lists_read .o_ai_assistant_app .o_ai_assistant_draft_error",
+        run: () => setTimeout(() => document.body.classList.add("o_ai_assistant_tour_lists_shown"), 500),
+    },
+    {
+        content: "A tool sets the same draft again, which loads it again",
+        trigger: "body.o_ai_assistant_tour_lists_shown .o_ai_assistant_app .o_ai_assistant_draft_error",
+        run: () => {
+            markAnswered(['"model":"res.partner"', '"method":"read"'], "o_ai_assistant_tour_read_again");
+            return setDraft(UNREADABLE_DRAFT, "o_ai_assistant_tour_unreadable_draft_set");
+        },
+    },
+    {
+        content: "The pane says so again",
+        trigger: "body.o_ai_assistant_tour_read_again .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error",
+        run: () => checkDraftNotOpened(),
+    },
+    {
+        content: "A tool sets a draft that loads",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_error",
+        run: () => setDraft(OTHER_DRAFT, "o_ai_assistant_tour_other_draft_set"),
+    },
+    {
+        content: "The pane shows its form, which takes input",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        extra_trigger: "body.o_ai_assistant_tour_other_draft_set",
+        run: () => {
+            if (document.querySelector(".o_ai_assistant_app .o_ai_assistant_draft_error")) {
+                throw new Error("The pane says a draft it shows could not be opened.");
+            }
+        },
+    },
+    {
+        content: "The draft is deleted, then a tool sets it again, which loads it again",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input",
+        run: async () => {
+            const { orm } = odoo.__WOWL_DEBUG__.root.env.services;
+            const [draftId] = await orm.search("res.partner", [["name", "=", OTHER_DRAFT]]);
+            await orm.unlink("res.partner", [draftId]);
+            return setDraftId(draftId, OTHER_DRAFT, "o_ai_assistant_tour_deleted_draft_set");
+        },
+    },
+    {
+        content: "The pane says the draft could not be opened, with no error",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error:contains("It may have been deleted")',
+        extra_trigger: "body.o_ai_assistant_tour_deleted_draft_set",
+        run: () => checkDraftNotOpened(),
     },
 ]);
 
@@ -890,19 +1730,87 @@ tour.register("ai_assistant_mode_draft_phone_tour", { test: true }, [
     {
         content: "The draft takes the screen, its name to correct",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] input",
+        run: () => checkDraftTakesTheScreen("when a question is sent"),
+    },
+    {
+        content: "Go back to the chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_toggle .btn:not(.o_ai_assistant_show_draft)",
+    },
+    {
+        content: "Start a new chat, which cannot save the draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_thread .o_ai_assistant_question_input",
+    },
+    {
+        content: "The draft takes the screen again",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] input",
+        run: () => checkDraftTakesTheScreen("when a new chat starts"),
+    },
+    {
+        content: "Go back to the chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_toggle .btn:not(.o_ai_assistant_show_draft)",
+    },
+    {
+        content: "Go back to the list, which cannot save the draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_back",
+        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_thread .o_ai_assistant_question_input",
+    },
+    {
+        content: "The draft takes the screen again, in place of the list",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] input",
+        run: () => checkDraftTakesTheScreen("when the app goes back to the list"),
+    },
+    {
+        content: "Go back to the chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_toggle .btn:not(.o_ai_assistant_show_draft)",
+    },
+    {
+        content: "Leave the app through the web client, which cannot save the draft",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_thread .o_ai_assistant_question_input",
         run: () => {
-            if (!isShown(".o_ai_assistant_draft") || isShown(".o_ai_assistant_thread")) {
-                throw new Error("A draft that cannot be saved when a question is sent stays behind the chat.");
-            }
+            odoo.__WOWL_DEBUG__.root.env.services.action.doAction({
+                type: "ir.actions.act_window",
+                res_model: "res.partner",
+                views: [[false, "list"]],
+            });
         },
+    },
+    {
+        content: "The draft takes the screen again, in place of the chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_field_widget.o_field_invalid[name=name] input",
+        run: () => checkDraftTakesTheScreen("when the app is left"),
     },
     {
         content: "Discard the draft's changes",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
     },
     {
-        content: "The draft shows as stored",
+        content: "The draft shows as stored; edit it",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input:propValue("${DRAFT}")`,
-        run: () => {},
+        run: `text ${EDITED_DRAFT}`,
+    },
+    {
+        content: "A tool sets another draft over the changes",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft .o_field_widget[name=name] input:propValue("${EDITED_DRAFT}")`,
+        run: () => setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set"),
+    },
+    {
+        content: "The banner shows above the form, within the screen; Show the draft",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: (actions) => {
+            checkNoSidewaysScroll();
+            const { right } = document.querySelector(`${BANNER} .o_ai_assistant_draft_show`).getBoundingClientRect();
+            if (right > window.innerWidth) {
+                throw new Error("The banner's Show is past the right edge of the screen.");
+            }
+            checkFormKept(EDITED_DRAFT);
+            actions.click();
+        },
+    },
+    {
+        content: "Show saves the changes and shows the draft the tool set, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => checkNoBanner(),
     },
 ]);

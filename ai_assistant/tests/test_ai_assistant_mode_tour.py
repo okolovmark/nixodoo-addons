@@ -4,11 +4,13 @@ from urllib.parse import urlsplit
 
 from odoo.exceptions import MissingError, UserError
 from odoo.tests import HttpCase, new_test_user, tagged
+from odoo.tools import mute_logger
 
 from .test_ai_assistant_modes import MODE
 
 # Kept in step with ai_assistant_mode_tour.js.
 DRAFT = "AI Assistant Draft Acme"
+EDITED_DRAFT = "AI Assistant Draft Edited"
 OTHER_DRAFT = "AI Assistant Draft Beta"
 SENT_DRAFT = "AI Assistant Draft Sent"
 SENT_QUESTION = "Price the draft."
@@ -18,10 +20,18 @@ RETRIED_DRAFT = "AI Assistant Draft Retried"
 TAKEN_DRAFT = "AI Assistant Draft Taken"
 KEPT_DRAFT = "AI Assistant Draft Kept"
 UNREADABLE_DRAFT = "AI Assistant Draft Unreadable"
-TYPED_DRAFT = "AI Assistant Draft Typed"
 FIXED_DRAFT = "AI Assistant Draft Fixed"
 PRESSED_DRAFT = "AI Assistant Draft Pressed"
+PRESSED_AGAIN_DRAFT = "AI Assistant Draft Pressed Again"
+STATUS_DRAFT = "AI Assistant Draft Status"
+UNFROZEN_DRAFT = "AI Assistant Draft Unfrozen"
+CHILD_CONTACT = "AI Assistant Draft Child"
+RENAMED_CHILD = "AI Assistant Draft Child Renamed"
+BROKEN_DRAFT = "AI Assistant Draft Broken"
+FAILING_DRAFT = "AI Assistant Draft Failing"
+THIRD_DRAFT = "AI Assistant Draft Third"
 DRAFT_BUTTON = "action_ai_assistant_tour_button"
+NEXT_BUTTON = "action_ai_assistant_tour_next"
 
 
 class ModeTourCase(HttpCase):
@@ -85,15 +95,69 @@ class ModeTourCase(HttpCase):
         with patch.object(partner_cls, "write", refuse_taken_name):
             yield
 
+    @contextmanager
+    def _refusing_to_read(self, partner, error_cls=MissingError):
+        """Yield the list of the reads of `partner`, each raising `error_cls`."""
+        partner_cls = type(self.env["res.partner"])
+        read = partner_cls.read
+        refused_reads = []
+
+        def refuse_partner(records, *args, **kwargs):
+            if partner.id in records.ids:
+                refused_reads.append(records.ids)
+                raise error_cls("This draft cannot be read.")
+            return read(records, *args, **kwargs)
+
+        with patch.object(partner_cls, "read", refuse_partner):
+            yield refused_reads
+
+    def _add_conversation(self, draft, question):
+        conversation = (
+            self.env["ai.conversation"]
+            .sudo()
+            .create(
+                {
+                    "assistant": "app",
+                    "user_id": self.owner.id,
+                    "assistant_mode": MODE.key,
+                    "draft_model": "res.partner",
+                    "draft_id": draft.id,
+                }
+            )
+        )
+        self.env["ai.assistant.exchange"].sudo().create(
+            {
+                "kind": "app",
+                "user_id": self.owner.id,
+                "conversation_id": conversation.id,
+                "assistant_mode": MODE.key,
+                "state": "answered",
+                "question": question,
+                "answer": "Drafted.",
+            }
+        )
+
+    def _add_to_contact_form_header(self, arch):
+        self.env["ir.ui.view"].create(
+            {
+                "name": "res.partner.form.ai_assistant_tour_header",
+                "model": "res.partner",
+                "inherit_id": self.env.ref("base.view_partner_form").id,
+                "arch": f'<xpath expr="//sheet" position="before"><header>{arch}</header></xpath>',
+            }
+        )
+
 
 @tagged("post_install", "-at_install")
 class TestAiAssistantModeTour(ModeTourCase):
-    def test_the_draft_shows_beside_the_thread_and_is_saved_before_the_app_leaves_it(self):
+    def test_the_draft_shows_beside_the_thread_is_saved_before_the_app_leaves_it_and_waits_under_a_banner_when_dirty(
+        self,
+    ):
         self._start_tour("ai_assistant_mode_draft_tour")
         self.assertEqual(self.draft.name, "AI Assistant Draft Edited")
         self.assertEqual(self.other_draft.name, f"{OTHER_DRAFT} Edited", "the draft a tool set once the form saved")
 
-    def test_a_question_is_sent_once_the_draft_is_saved_and_a_reloading_draft_takes_no_input(self):
+    def test_show_saves_the_typed_draft_then_loads_the_one_set_meanwhile_taking_no_input_and_a_question_is_sent(self):
         self._start_tour("ai_assistant_mode_send_tour")
         self.assertEqual(self.draft.name, SENT_DRAFT, "saved when the question was sent")
         self.assertEqual(
@@ -109,7 +173,7 @@ class TestAiAssistantModeTour(ModeTourCase):
         self.assertEqual(sent.attachment_id.name, "parts.csv", "with the file attached when sent")
         self.assertFalse(Exchange.search_count([("question", "=", NEXT_QUESTION)]), "written after it was sent")
 
-    def test_a_question_sent_while_the_draft_saves_for_a_reload_waits_for_that_save_and_saves_it_no_second_time(self):
+    def test_a_question_sent_while_show_saves_waits_for_that_save_and_a_failed_one_keeps_the_form_and_the_banner(self):
         with self._refusing_taken_name():
             self._start_tour("ai_assistant_mode_send_while_reloading_tour")
         self.assertEqual(self.draft.name, DRAFT)
@@ -118,66 +182,220 @@ class TestAiAssistantModeTour(ModeTourCase):
             "a question whose draft could not be saved is not sent",
         )
 
-    def test_a_file_removed_while_the_draft_saves_for_a_reload_stops_the_question_and_one_attached_stays(self):
-        self._start_tour("ai_assistant_mode_file_while_reloading_tour")
-        self.assertEqual(self.draft.name, TYPED_DRAFT)
-        sent = self.env["ai.assistant.exchange"].search([("question", "=", SENT_QUESTION)])
-        self.assertEqual(len(sent), 1, "not sent while its file was removed, sent once without it")
-        self.assertFalse(sent.attachment_id, "sent without the file attached after it was sent")
-
-    def test_a_reload_while_a_question_is_sent_takes_that_question_s_save_the_draft_taking_no_input_meanwhile(self):
+    def test_a_draft_set_while_a_question_s_save_runs_waits_then_loads_once_that_save_has_settled(self):
         self._start_tour("ai_assistant_mode_reload_while_sending_tour")
         self.assertEqual(self.draft.name, SAVING_DRAFT, "saved once, by the question's save")
         self.assertEqual(
             self.env["ai.assistant.exchange"].search_count([("question", "=", SENT_QUESTION)]), 1, "sent once"
         )
 
-    def test_once_a_save_succeeds_the_draft_shows_the_draft_a_failed_save_kept_and_takes_no_input_meanwhile(self):
-        with self._refusing_taken_name():
-            self._start_tour("ai_assistant_mode_kept_draft_tour")
+    def test_once_a_question_s_save_succeeds_the_draft_waiting_under_the_banner_loads_taking_no_input_meanwhile(self):
+        self._start_tour("ai_assistant_mode_kept_draft_tour")
         self.assertEqual(self.draft.name, FIXED_DRAFT, "saved when the question was sent")
         self.assertEqual(
             self.env["ai.assistant.exchange"].search_count([("question", "=", SENT_QUESTION)]), 1, "sent once"
         )
 
-    def test_a_button_of_the_draft_saves_it_as_the_pane_s_saves_do_taking_no_input_until_the_kept_draft_shows(self):
+    def test_a_button_of_the_draft_saves_it_as_the_pane_s_saves_do_and_a_draft_set_while_its_action_runs_waits(self):
         partner_cls = type(self.env["res.partner"])
         pressed_names = []
-        with (
-            self._refusing_taken_name(),
-            patch.object(
-                partner_cls, DRAFT_BUTTON, lambda records: pressed_names.extend(records.mapped("name")), create=True
-            ),
+        with patch.object(
+            partner_cls, DRAFT_BUTTON, lambda records: pressed_names.extend(records.mapped("name")), create=True
         ):
-            self.env["ir.ui.view"].create(
-                {
-                    "name": "res.partner.form.ai_assistant_tour_button",
-                    "model": "res.partner",
-                    "inherit_id": self.env.ref("base.view_partner_form").id,
-                    "arch": f"""
-                        <xpath expr="//sheet" position="before">
-                            <header><button name="{DRAFT_BUTTON}" type="object" string="Press"/></header>
+            self._add_to_contact_form_header(f'<button name="{DRAFT_BUTTON}" type="object" string="Press"/>')
+            self._start_tour("ai_assistant_mode_button_tour")
+        self.assertEqual(self.draft.name, PRESSED_AGAIN_DRAFT, "saved by the button")
+        self.assertEqual(
+            pressed_names, [PRESSED_DRAFT, PRESSED_AGAIN_DRAFT], "the button ran once a press, on the draft as saved"
+        )
+
+    def test_a_button_failing_before_its_action_runs_leaves_the_pane_taking_input_and_a_draft_set_then_waits(self):
+        pressed_names = []
+        with patch.object(
+            type(self.env["res.partner"]),
+            DRAFT_BUTTON,
+            lambda records: pressed_names.extend(records.mapped("name")),
+            create=True,
+        ):
+            self._add_to_contact_form_header(
+                f"""<button name="{DRAFT_BUTTON}" type="object" string="Press"
+                            context="{{'ai_assistant_tour': context_today().nope()}}"/>"""
+            )
+            self._start_tour("ai_assistant_mode_button_broken_tour")
+        self.assertFalse(pressed_names, "the button's method never ran")
+
+    def test_a_failed_save_of_a_button_ends_it_and_a_save_button_of_the_form_loads_the_draft_that_waits(self):
+        pressed_names = []
+        with patch.object(
+            type(self.env["res.partner"]),
+            DRAFT_BUTTON,
+            lambda records: pressed_names.extend(records.mapped("name")),
+            create=True,
+        ):
+            self._add_to_contact_form_header(
+                f'<button name="{DRAFT_BUTTON}" type="object" string="Press"/><button special="save" string="Keep"/>'
+            )
+            self._start_tour("ai_assistant_mode_button_save_fails_tour")
+        self.assertFalse(pressed_names, "the button's method never ran")
+        self.assertEqual(self.draft.name, FIXED_DRAFT, "saved by the form's Save")
+        self.assertEqual(self.other_draft.name, f"{OTHER_DRAFT} Edited", "saved by the form's Keep")
+
+    def test_another_conversation_opened_while_a_button_of_the_draft_runs_shows_its_draft_the_app_s_save_alone(self):
+        self._add_conversation(self.other_draft, "Draft that.")
+        with patch.object(type(self.env["res.partner"]), DRAFT_BUTTON, lambda records: None, create=True):
+            self._add_to_contact_form_header(
+                f"""<button name="{DRAFT_BUTTON}" type="object" string="Press"
+                            context="{{'ai_assistant_tour': context_today().nope()}}"/>"""
+            )
+            self._start_tour("ai_assistant_mode_switch_while_button_runs_tour")
+
+    def test_text_typed_in_a_list_of_the_draft_or_a_value_left_invalid_keeps_a_draft_set_meanwhile_waiting(self):
+        self.env["res.partner"].create({"name": CHILD_CONTACT, "parent_id": self.draft.id})
+        self.env["ir.ui.view"].create(
+            {
+                "name": "res.partner.form.ai_assistant_tour_list",
+                "model": "res.partner",
+                "inherit_id": self.env.ref("base.view_partner_form").id,
+                "arch": """
+                    <data>
+                        <xpath expr="//field[@name='child_ids']" position="attributes">
+                            <attribute name="mode">tree</attribute>
                         </xpath>
-                    """,
+                        <xpath expr="//field[@name='child_ids']" position="inside">
+                            <tree editable="bottom"><field name="name"/></tree>
+                        </xpath>
+                        <xpath expr="//sheet" position="inside">
+                            <field name="color"/>
+                        </xpath>
+                    </data>
+                """,
+            }
+        )
+        self._start_tour("ai_assistant_mode_typed_in_list_tour")
+        self.assertEqual(self.draft.child_ids.mapped("name"), [RENAMED_CHILD], "saved by Show")
+
+    def test_a_form_on_screen_stays_until_the_next_is_there_however_often_the_pane_reloads_meanwhile(self):
+        third = self.env["res.partner"].create({"name": THIRD_DRAFT})
+        for question, draft in (("Draft that.", self.other_draft), ("Draft the third.", third)):
+            conversation = (
+                self.env["ai.conversation"]
+                .sudo()
+                .create(
+                    {
+                        "assistant": "app",
+                        "user_id": self.owner.id,
+                        "assistant_mode": MODE.key,
+                        "draft_model": "res.partner",
+                        "draft_id": draft.id,
+                    }
+                )
+            )
+            self.env["ai.assistant.exchange"].sudo().create(
+                {
+                    "kind": "app",
+                    "user_id": self.owner.id,
+                    "conversation_id": conversation.id,
+                    "assistant_mode": MODE.key,
+                    "state": "answered",
+                    "question": question,
+                    "answer": "Drafted.",
                 }
             )
-            self._start_tour("ai_assistant_mode_button_tour")
-        self.assertEqual(self.draft.name, PRESSED_DRAFT, "saved by the button")
-        self.assertEqual(pressed_names, [PRESSED_DRAFT], "the button ran once, on the draft as saved")
+        self._start_tour("ai_assistant_mode_reload_while_loading_tour")
 
-    def test_a_reload_whose_save_throws_or_whose_draft_fails_to_load_leaves_the_pane_taking_input(self):
+    def test_a_draft_set_while_a_wizard_of_the_draft_is_open_waits_and_a_second_wizard_failing_freezes_no_pane(self):
+        views = {}
+
+        def opening(view_key):
+            return lambda records: {
+                "type": "ir.actions.act_window",
+                "res_model": "res.partner",
+                "res_id": records.id,
+                "views": [[views[view_key].id, "form"]],
+                "target": "new",
+            }
+
         partner_cls = type(self.env["res.partner"])
-        read = partner_cls.read
+        with (
+            patch.object(partner_cls, DRAFT_BUTTON, opening("wizard"), create=True),
+            patch.object(partner_cls, NEXT_BUTTON, opening("broken"), create=True),
+        ):
+            # Created once the buttons' methods exist: the view checks them.
+            views["wizard"], views["broken"] = self.env["ir.ui.view"].create(
+                [
+                    {
+                        "name": "res.partner.form.ai_assistant_tour_wizard",
+                        "model": "res.partner",
+                        "type": "form",
+                        "priority": 99,
+                        "arch": f"""
+                            <form>
+                                <field name="name"/>
+                                <footer>
+                                    <button string="Apply" special="save" class="btn-primary"/>
+                                    <button name="{NEXT_BUTTON}" type="object" string="Next"/>
+                                </footer>
+                            </form>
+                        """,
+                    },
+                    {
+                        "name": "res.partner.form.ai_assistant_tour_broken_wizard",
+                        "model": "res.partner",
+                        "type": "form",
+                        "priority": 99,
+                        "arch": '<form><field name="display_name" widget="ai_assistant_mode_tour_missing_template"/></form>',
+                    },
+                ]
+            )
+            self._add_to_contact_form_header(f'<button name="{DRAFT_BUTTON}" type="object" string="Press"/>')
+            self._start_tour("ai_assistant_mode_wizard_tour")
+        self.assertEqual(self.draft.name, UNFROZEN_DRAFT, "saved from the pane after the second wizard failed")
+
+    def test_a_statusbar_click_saves_the_draft_as_the_pane_s_saves_do_and_then_loads_the_draft_set_meanwhile(self):
+        self._add_to_contact_form_header("""<field name="type" widget="statusbar" options="{'clickable': '1'}"/>""")
+        self._start_tour("ai_assistant_mode_statusbar_tour")
+        self.assertEqual((self.draft.name, self.draft.type), (STATUS_DRAFT, "invoice"), "saved by the statusbar")
+
+    def test_a_draft_set_while_a_dialog_of_the_draft_s_form_is_open_waits_and_the_dialog_s_save_lands_on_the_form(self):
+        self._start_tour("ai_assistant_mode_dialog_tour")
+        self.assertEqual(self.draft.child_ids.mapped("name"), [CHILD_CONTACT], "the dialog's contact saved")
+
+    def test_show_whose_save_throws_keeps_the_draft_and_one_whose_draft_fails_to_load_says_so_in_the_pane(self):
         unreadable = self.env["res.partner"].create({"name": UNREADABLE_DRAFT})
-
-        def refuse_unreadable(records, *args, **kwargs):
-            if unreadable.id in records.ids:
-                raise MissingError("This draft cannot be read.")
-            return read(records, *args, **kwargs)
-
-        with patch.object(partner_cls, "read", refuse_unreadable):
+        with self._refusing_to_read(unreadable):
             self._start_tour("ai_assistant_mode_draft_fails_tour")
-        self.assertEqual(self.draft.name, KEPT_DRAFT, "saved by the reload whose draft failed to load")
+        self.assertEqual(self.draft.name, KEPT_DRAFT, "saved by Show before the draft that failed to load")
+
+    def test_a_draft_that_cannot_be_opened_is_said_so_and_loaded_again_only_for_another_draft_or_version(self):
+        unreadable = self.env["res.partner"].create({"name": UNREADABLE_DRAFT})
+        self.conversation.sudo().draft_id = unreadable.id
+        with self._refusing_to_read(unreadable) as refused_reads:
+            self._start_tour("ai_assistant_mode_unopened_draft_tour")
+        self.assertEqual(len(refused_reads), 2, "loaded when opened and when set again, not when the app renders")
+        self.assertFalse(self.other_draft.exists(), "the draft the tour deleted under the pane")
+
+    def test_an_owl_error_in_the_draft_s_form_reaches_the_console_and_the_pane_says_no_more_than_unopened(self):
+        self.env["res.partner"].create({"name": BROKEN_DRAFT})
+        self.env["ir.ui.view"].create(
+            {
+                "name": "res.partner.form.ai_assistant_tour_missing_template",
+                "model": "res.partner",
+                "inherit_id": self.env.ref("base.view_partner_form").id,
+                "arch": f"""
+                    <xpath expr="//sheet" position="inside">
+                        <field name="display_name" widget="ai_assistant_mode_tour_missing_template"
+                               attrs="{{'invisible': [('name', '!=', '{BROKEN_DRAFT}')]}}"/>
+                    </xpath>
+                """,
+            }
+        )
+        self._start_tour("ai_assistant_mode_owl_error_tour")
+
+    @mute_logger("odoo.http")
+    def test_a_draft_load_failing_on_a_server_error_or_a_lost_connection_is_shown_by_odoo_the_pane_saying_no_more(self):
+        failing = self.env["res.partner"].create({"name": FAILING_DRAFT})
+        with self._refusing_to_read(failing, KeyError):
+            self._start_tour("ai_assistant_mode_draft_load_errors_tour")
 
     def test_retry_saves_the_draft_first_and_a_draft_that_cannot_be_saved_keeps_the_question_unasked(self):
         self.exchange.state = "unavailable"
@@ -195,9 +413,10 @@ class TestAiAssistantModePhoneTour(ModeTourCase):
     browser_size = "375x667"
     touch_enabled = True
 
-    def test_a_phone_shows_the_thread_and_the_draft_in_turn(self):
+    def test_a_phone_shows_the_thread_and_the_draft_in_turn_and_the_banner_within_the_screen(self):
         self._start_tour("ai_assistant_mode_draft_phone_tour")
         self.assertFalse(
             self.env["ai.assistant.exchange"].search_count([("question", "=", SENT_QUESTION)]),
             "a question whose draft cannot be saved is not sent",
         )
+        self.assertEqual(self.draft.name, EDITED_DRAFT, "saved by Show before the draft the tool set")

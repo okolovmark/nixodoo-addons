@@ -8,7 +8,7 @@ import { registry } from "@web/core/registry";
 import { useBus, useService } from "@web/core/utils/hooks";
 import { Layout } from "@web/search/layout";
 import { getDefaultConfig } from "@web/views/view";
-import { CallbackRecorder } from "@web/webclient/actions/action_hook";
+import { CallbackRecorder, useSetupAction } from "@web/webclient/actions/action_hook";
 
 import { AiAssistantDraft } from "@ai_assistant/components/ai_assistant_draft/ai_assistant_draft";
 import {
@@ -61,6 +61,7 @@ export class AiAssistantApp extends Component {
             isDraftShown: false,
             draftVersion: 0,
         });
+        useSetupAction({ beforeLeave: () => this.saveDraft() });
         onWillStart(async () => {
             const [mode] = await Promise.all([
                 this.orm.call("ai.conversation", "app_mode", [], { mode: this.modeKey }),
@@ -144,18 +145,14 @@ export class AiAssistantApp extends Component {
         }
     }
 
-    /** Save the open draft's changes; false when they could not be saved: the caller stays on the draft. */
+    /** Save the open draft's changes before the app leaves it or a question is sent; false when they could not be
+     * saved: the caller stays on the draft, which is shown, on a phone in place of the thread or the list, with the
+     * field to correct. */
     async saveDraft() {
         const results = await Promise.all(this.draftSavers.callbacks.map((save) => save()));
-        return !results.includes(false);
-    }
-
-    /** Save the open draft before a question is sent or retried; one that cannot be saved is shown, on a phone in
-     * place of the thread, with the field to correct. */
-    async saveDraftBeforeAsking() {
-        const isSaved = await this.saveDraft();
+        const isSaved = !results.includes(false);
         if (!isSaved) {
-            this.state.isDraftShown = true;
+            Object.assign(this.state, { isListShown: false, isDraftShown: true });
         }
         return isSaved;
     }
