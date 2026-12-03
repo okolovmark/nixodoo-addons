@@ -136,8 +136,8 @@ AI_DENY_LIST_FIELDS = (
 VAT_FREE_FIELDS = ()
 # Rows that belong to another record, by the pairs of paths naming that record's
 # model and id: a denied record's chatter, mails, texts, followers, activities,
-# attachments and ratings stay out too, and so do the ratings of a record under
-# a denied one.
+# attachments, ratings and tier reviews stay out too, and so do the ratings of a
+# record under a denied one.
 DENY_ROW_PATHS = {
     "mail.message": (("model", "res_id"),),
     "mail.mail": (("model", "res_id"),),
@@ -150,6 +150,7 @@ DENY_ROW_PATHS = {
     "ir.attachment": (("res_model", "res_id"),),
     "calendar.event": (("res_model", "res_id"),),
     "rating.rating": (("res_model", "res_id"), ("parent_res_model", "parent_res_id")),
+    "tier.review": (("model", "res_id"),),
 }
 # A message's link previews: kept only for the messages shown (`_shown_preview_message_ids`).
 LINK_PREVIEW_MODEL = "mail.link.preview"
@@ -1429,8 +1430,8 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _request_models(self):
         """The models of employee requests whose reason is private: their attachments, those in their chatter
-        and their mails, which print the reason, stay out; notes, tracked changes and comments without a file
-        stay in."""
+        and their mails, which print the reason, and their tier reviews, whose comments often give it, stay out;
+        notes, tracked changes and comments without a file stay in."""
         return ()
 
     @api.model
@@ -1759,8 +1760,8 @@ class AiAssistantTools(models.AbstractModel):
         that belongs to a denied record or a private address, no mail of a request and nothing on it, no row of a
         private address's own, no tracking of a denied field, of a denied model's, of an employee's cost or of one
         the employee may not read, no attachment that holds a denied field, is a request's, names a model that does
-        not exist or hangs on a message left out or on a request's, no link preview but of a message shown
-        (`_shown_preview_message_ids`)."""
+        not exist or hangs on a message left out or on a request's, no tier review of a request, no link preview
+        but of a message shown (`_shown_preview_message_ids`)."""
         if model_name == "res.partner":
             return [("id", "not in", self._private_address_ids())]
         domains = []
@@ -1801,6 +1802,9 @@ class AiAssistantTools(models.AbstractModel):
             domains.append([(PARTNER_ROW_LINKS[model_name], "not in", self._private_address_ids())])
         if model_name == "mail.tracking.value":
             domains.append(self._hidden_tracking_domain())
+        if model_name == "tier.review":
+            # Every employee may read every tier review: a request's stay out (`_request_models`).
+            domains.append([("model", "not in", self._request_models())])
         if model_name == "ir.attachment":
             domains += [
                 self._denied_field_attachment_domain(),

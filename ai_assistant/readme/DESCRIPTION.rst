@@ -91,6 +91,11 @@ AI Assistant's own two modes. In a mode:
   conversation stays in the mode it was started in; the composer reads *Ask*
   and the mode's name; *My reports* is there only when the mode has the AI
   report tools;
+* a new chat of a mode with an intro shows the mode's label, the intro and,
+  when the mode has them, its steps numbered, *Try:* with a button per
+  example question and its link, which opens in a new tab. An example button
+  puts its question in the composer and sends nothing. A new chat of a mode
+  without an intro shows the chat icon and the mode's name only;
 * a user needs the *AI Assistant* group and the mode's group to open, read,
   rate, ask or retry; the answer job checks both again. A question whose
   asker lost the mode, or whose mode is no longer installed, is refused, and
@@ -447,9 +452,11 @@ is seen by everyone who can see the record, not only by the asker.
   of an ``hr_*`` module.
 * **Employee requests**, the models ``ai.assistant.tools._request_models``
   names (none here): readable, but none of their attachments, those posted
-  in their chatter included, and none of their mails, which print the
-  reason. Notes, tracked changes and comments without a file stay readable;
-  their reason fields go on the deny list with them.
+  in their chatter included, none of their mails, which print the reason,
+  and none of their tier reviews (``base_tier_validation``), which every
+  employee may read and whose comments often give the reason. Notes,
+  tracked changes and comments without a file stay readable; their reason
+  fields go on the deny list with them.
 * **Private addresses**: contacts of type *Private*, employees' home
   addresses that are not a user's own contact, and every contact under
   either. They are left out of every read; a link to one reads *a private
@@ -573,13 +580,14 @@ is seen by everyone who can see the record, not only by the asker.
   such a text is refused while a row the call reads holds one.
 * **Rows of a denied record** or a private address: its messages, their
   SMS, its mails, tracking values, notifications, reactions, followers,
-  activities, attachments, calendar events and ratings, and the ratings of
-  a record under it (a task's under its project). Also left out: the
-  tracked changes of a denied field, of any field of a denied model on
-  whichever record Odoo logs them (a bank account's number on its holder's
-  chatter), or of a field the employee may not read, and attachments that
-  hold a denied binary field or whose ``res_model`` names no model; a link
-  to a refused attachment reads *an attachment on the AI deny list*.
+  activities, attachments, calendar events, ratings and tier reviews, and
+  the ratings of a record under it (a task's under its project). Also left
+  out: the tracked changes of a denied field, of any field of a denied
+  model on whichever record Odoo logs them (a bank account's number on its
+  holder's chatter), or of a field the employee may not read, and
+  attachments that hold a denied binary field or whose ``res_model`` names
+  no model; a link to a refused attachment reads *an attachment on the AI
+  deny list*.
 * **Message text**: a message loses its text, which then matches no
   filter, when it carries a refused attachment, when its body links to a
   record of a denied model (the note Odoo leaves on a contact when one of
@@ -895,8 +903,8 @@ What an organisation changes is in methods its module overrides, calling
   model), ``_module_docs_modules`` and ``_docs_floor_module_names``;
 * ``ai.assistant.engine``: ``_system_prompt_parts`` (the organisation, the
   paragraph on models that are not installed, whom to ask),
-  ``_default_claude_key_env`` (see Configuration) and ``_assistant_modes``
-  (see How to add a mode);
+  ``_default_claude_key_env`` (see Configuration), ``_assistant_modes`` and
+  ``_assistant_mode_link`` (see How to add a mode);
 * ``ai.assistant.exchange``: ``_incident_recipients``.
 
 The shipped words name no organisation: *our* Odoo, *an administrator*,
@@ -922,6 +930,9 @@ which returns the modes by key: ``super()``'s and an ``AssistantMode``
                 max_file_bytes=10 * 1024 * 1024,
                 settings_prefix="my_module",
                 fallback=False,
+                intro=_("What the mode does, in one line."),
+                steps=(_("Attach the file."), _("Check the draft.")),
+                examples=(_("An example question"),),
             ),
         }
 
@@ -943,6 +954,17 @@ which returns the modes by key: ``super()``'s and an ``AssistantMode``
   settings, on its breaker.
 * ``fallback`` (on): when off, only the first model is asked, and an
   unanswered question may be retried.
+* ``intro``: one line on what the mode does, which a new chat of the mode
+  shows with ``steps``, numbered, and ``examples``, the questions an
+  employee picks into the composer. Without an intro a new chat shows the
+  mode's name only.
+
+``ai.assistant.engine._assistant_mode_link(assistant_mode)``, overridden
+calling ``super()``, gives a mode with an intro a link under it:
+``{"label": ..., "url": ...}``, or False for none, which the base returns.
+It is called each time the app asks for the mode, as the employee. The url
+goes into the link as given: a relative Odoo link or an https URL built by
+code, never one taken from data a user can edit.
 
 The tools model has three methods:
 

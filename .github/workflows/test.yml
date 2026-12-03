@@ -63,7 +63,7 @@ jobs:
   test-deny-list-extras:
     runs-on: ubuntu-22.04
     container: ghcr.io/oca/oca-ci/py3.10-odoo16.0:latest
-    name: test the AI deny list with Odoo 16.0's Philippine localization, live chat, mailing lists and surveys
+    name: test the AI deny list with Odoo 16.0's Philippine localization, live chat, mailing lists, surveys and tier validation
     services:
       postgres:
         image: postgres:12
@@ -76,7 +76,7 @@ jobs:
     env:
       OCA_ENABLE_CHECKLOG_ODOO: "1"
       DENY_LIST_TESTS: >-
-        /ai_assistant:TestAiDenyList,/ai_assistant:TestAiDenyListSecretsAndReviews,/ai_assistant:TestAiDenyListMessageTexts,/ai_assistant:TestAiDenyListRecordTexts,/ai_assistant:TestAiDenyListNames
+        /ai_assistant:TestAiDenyList,/ai_assistant:TestAiDenyListSecretsAndReviews,/ai_assistant:TestAiDenyListMessageTexts,/ai_assistant:TestAiDenyListRecordTexts,/ai_assistant:TestAiDenyListNames,/ai_assistant:TestAiDenyListTierReviews
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,12 +98,13 @@ jobs:
         run: psql -c "CREATE EXTENSION IF NOT EXISTS unaccent"
       # ai_assistant's deny list reads l10n_ph's branch code, a copy of the VAT number, the texts im_livechat and
       # mail_group copy from a message, im_livechat's report of the channels, a survey's background URL, and through
-      # l10n_ph's account the products' codes and the analytic distributions; its tests of them skip without them.
-      - name: Install the Philippine localization, live chat, mailing lists and surveys
+      # l10n_ph's account the products' codes and the analytic distributions, and base_tier_validation's tier reviews;
+      # its tests of them skip without them.
+      - name: Install the Philippine localization, live chat, mailing lists, surveys and tier validation
         if: steps.addons.outputs.found == 'true'
         shell: bash
         run: |
-          unbuffer "$(which odoo)" -d "$PGDATABASE" -i l10n_ph,im_livechat,mail_group,survey \
+          unbuffer "$(which odoo)" -d "$PGDATABASE" -i l10n_ph,im_livechat,mail_group,survey,base_tier_validation \
             --http-interface=127.0.0.1 --stop-after-init | oca_checklog_odoo
       - name: Run the AI deny list tests
         if: steps.addons.outputs.found == 'true'
@@ -124,7 +125,10 @@ jobs:
             test_a_name_built_from_a_denied_internal_reference_shows_the_record_s_own_name \
             test_a_name_built_from_a_denied_code_is_masked_whole_where_its_own_name_shows_the_code \
             test_a_name_built_from_a_denied_code_shows_the_own_name_with_its_url_tokens_redacted \
-            test_a_link_to_a_template_compared_with_a_name_is_refused_where_its_variants_code_is_denied; do
+            test_a_link_to_a_template_compared_with_a_name_is_refused_where_its_variants_code_is_denied \
+            test_the_reviews_of_a_denied_record_or_a_request_stay_out \
+            test_a_filter_through_the_reviews_matches_no_hidden_review \
+            test_without_request_models_only_the_denied_record_s_reviews_stay_out; do
             grep -q "Starting .*\.$test " deny-list-tests.log || { echo "::error::$test did not run"; exit 1; }
             if grep -q "skipped .*\.$test " deny-list-tests.log; then echo "::error::$test was skipped"; exit 1; fi
           done

@@ -54,6 +54,16 @@ const FAILING_DRAFT = "AI Assistant Draft Failing";
 const THIRD_DRAFT = "AI Assistant Draft Third";
 const DRAFT_BUTTON = "action_ai_assistant_tour_button";
 const MISSING_TEMPLATE = "ai_assistant.mode_tour_missing_template";
+// Kept in step with MODE and MODE_LINK of test_ai_assistant_modes.py.
+const INTRO = "Turn a parts file into a draft to review.";
+const STEPS = ["Attach the parts file.", "Check the draft beside the chat.", "Press Confirm when it is right."];
+// The first wraps on a phone.
+const EXAMPLES = [
+    "Draft the parts of this file and say which of them the catalogue does not hold yet",
+    "The screw is M3, not M4",
+];
+const LINK = { label: "How test drafting works", url: "/web#model=res.partner&view_type=list" };
+const GENERAL_LINE = "Ask about your data or how Odoo works here.";
 
 // The widget the contact form of the Owl-error test shows, whose template is missing.
 class MissingTemplateField extends Component {}
@@ -319,6 +329,16 @@ const openedInTheMode = [
         content: "The conversation of the mode is open",
         trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("Draft it.")',
         run: () => {},
+    },
+    {
+        content: "The conversation shows its messages, not the mode's intro",
+        // Its answer may be one the AI Assistant could not give (the Retry tour): the question is the message to wait for.
+        trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("Draft it.")',
+        run: () => {
+            if (document.querySelector(".o_ai_assistant_app :is(.o_ai_assistant_intro, .o_ai_assistant_example)")) {
+                throw new Error("A conversation with messages shows the mode's intro or examples.");
+            }
+        },
     },
     {
         content: "The composer takes a file, and the mode has no My reports",
@@ -625,6 +645,113 @@ tour.register("ai_assistant_mode_send_while_saving_tour", { test: true }, [
             }
             if (faults.length) {
                 throw new Error(`A question sent while the draft saved: ${faults.join(", ")}.`);
+            }
+        },
+    },
+]);
+
+function checkTexts(selector, expected) {
+    const texts = [...document.querySelectorAll(`.o_ai_assistant_app .o_ai_assistant_intro ${selector}`)].map(
+        (element) => element.textContent.trim()
+    );
+    if (JSON.stringify(texts) !== JSON.stringify(expected)) {
+        throw new Error(`The intro shows ${JSON.stringify(texts)} as ${selector}, not ${JSON.stringify(expected)}.`);
+    }
+}
+
+function checkIntro() {
+    checkTexts(".o_ai_assistant_intro_text", [INTRO]);
+    checkTexts("ol li", STEPS);
+    checkTexts(".o_ai_assistant_try", ["Try:"]);
+    checkTexts(".o_ai_assistant_example", EXAMPLES);
+    checkTexts(".o_ai_assistant_mode_link", [LINK.label]);
+    const link = document.querySelector(".o_ai_assistant_app .o_ai_assistant_mode_link");
+    if (link.getAttribute("href") !== LINK.url || link.target !== "_blank" || link.rel !== "noopener") {
+        throw new Error("The link does not open the mode's page in a new tab.");
+    }
+    const thread = document.querySelector(".o_ai_assistant_app .o_ai_assistant_thread");
+    if (thread.textContent.includes(GENERAL_LINE) || thread.querySelector(".o_ai_assistant_empty .fa-comments-o")) {
+        throw new Error("A mode with an intro shows the app's own empty chat.");
+    }
+    checkNoSidewaysScroll();
+    // The tour's own tooltip, beside its trigger, may reach past the edge: only the intro's elements count.
+    const messages = thread.querySelector(".o_ai_assistant_messages");
+    const right = messages.getBoundingClientRect().left + messages.clientWidth;
+    const intro = messages.querySelector(".o_ai_assistant_intro");
+    const wideElements = [intro, ...intro.querySelectorAll("*")].filter(
+        (element) =>
+            !element.closest(".o_tooltip") &&
+            (element.getBoundingClientRect().right > right + 0.5 || element.scrollWidth > element.clientWidth + 1)
+    );
+    if (wideElements.length) {
+        const classes = wideElements.map((element) => element.className).join(", ");
+        throw new Error(`The intro reaches past the chat's edge: ${classes}.`);
+    }
+}
+
+function checkExampleInComposerOnly() {
+    const input = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input");
+    if (document.activeElement !== input) {
+        throw new Error("The composer is not focused after an example was picked.");
+    }
+    if (
+        !document.querySelector(".o_ai_assistant_app .o_ai_assistant_intro") ||
+        document.querySelector(".o_ai_assistant_app .o_ai_assistant_question")
+    ) {
+        throw new Error("Picking an example sent it.");
+    }
+}
+
+const pickAnExample = [
+    {
+        content: "Pick an example",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_example:contains("${EXAMPLES[1]}")`,
+        run: (actions) => {
+            const input = document.querySelector(".o_ai_assistant_app .o_ai_assistant_question_input");
+            // A desktop focuses the composer as the chat opens: blurred, only the pick can focus it again.
+            document.activeElement.blur();
+            if (document.activeElement === input) {
+                throw new Error("The composer kept the focus before an example was picked.");
+            }
+            actions.click();
+            // The tour notices no change of a textarea's value: a class on the body wakes it once one is there.
+            const markFilled = () =>
+                input.value
+                    ? document.body.classList.add("o_ai_assistant_tour_example_picked")
+                    : requestAnimationFrame(markFilled);
+            requestAnimationFrame(markFilled);
+        },
+    },
+    {
+        content: "The example is in the composer, focused and not sent",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_question_input:propValue("${EXAMPLES[1]}")`,
+        extra_trigger: "body.o_ai_assistant_tour_example_picked",
+        run: checkExampleInComposerOnly,
+    },
+];
+
+tour.register("ai_assistant_mode_intro_tour", { test: true }, [
+    {
+        content: "A new chat beside the list introduces the mode",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_intro .o_ai_assistant_intro_label:contains("Test drafting")',
+        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_sidebar",
+        run: checkIntro,
+    },
+    ...pickAnExample,
+]);
+
+tour.register("ai_assistant_mode_plain_tour", { test: true }, [
+    {
+        content: "A new chat in a mode without an intro shows the icon and the mode's name alone",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_empty .o_ai_assistant_mode_name:contains("Test plain")',
+        run: () => {
+            const empty = document.querySelector(".o_ai_assistant_app .o_ai_assistant_empty");
+            if (!empty.querySelector(".fa-comments-o") || empty.textContent.trim() !== "Test plain") {
+                throw new Error("The empty chat shows more than the icon and the mode's name.");
+            }
+            const introParts = ".o_ai_assistant_intro, .o_ai_assistant_steps, .o_ai_assistant_example";
+            if (document.querySelector(`.o_ai_assistant_app :is(${introParts})`)) {
+                throw new Error("A mode without an intro shows steps or examples.");
             }
         },
     },
@@ -1683,6 +1810,20 @@ tour.register("ai_assistant_mode_retry_tour", { test: true }, [
         trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
         run: () => {},
     },
+]);
+
+tour.register("ai_assistant_mode_intro_phone_tour", { test: true }, [
+    {
+        content: "A phone opens on the list: start a new chat",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_sidebar",
+    },
+    {
+        content: "The new chat introduces the mode, with no sideways scroll",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_intro .o_ai_assistant_intro_label:contains("Test drafting")',
+        run: checkIntro,
+    },
+    ...pickAnExample,
 ]);
 
 tour.register("ai_assistant_mode_draft_phone_tour", { test: true }, [
