@@ -1,11 +1,15 @@
 /** @odoo-module */
 
+import { formatDate } from "@web/core/l10n/dates";
 import { ConnectionLostError, RPCError } from "@web/core/network/rpc_service";
 import { registry } from "@web/core/registry";
 import { patch, unpatch } from "@web/core/utils/patch";
+import { Record } from "@web/views/basic_relational_model";
 import { FormController } from "@web/views/form/form_controller";
 import { View } from "@web/views/view";
 import tour from "web_tour.tour";
+
+import { AiAssistantDraft } from "@ai_assistant/components/ai_assistant_draft/ai_assistant_draft";
 
 import { Component, onWillStart } from "@odoo/owl";
 
@@ -52,6 +56,10 @@ const RENAMED_CHILD = "AI Assistant Draft Child Renamed";
 const BROKEN_DRAFT = "AI Assistant Draft Broken";
 const FAILING_DRAFT = "AI Assistant Draft Failing";
 const THIRD_DRAFT = "AI Assistant Draft Third";
+const RETRY_TYPED_DRAFT = "AI Assistant Draft Typed On Retry";
+const SEND_TYPED_DRAFT = "AI Assistant Draft Typed On Send";
+const NEW_CHAT_TYPED_DRAFT = "AI Assistant Draft Typed On New Chat";
+const REFUSED_EMAIL = "refused.draft@example.com";
 const DRAFT_BUTTON = "action_ai_assistant_tour_button";
 const MISSING_TEMPLATE = "ai_assistant.mode_tour_missing_template";
 // Kept in step with MODE and MODE_LINK of test_ai_assistant_modes.py.
@@ -73,6 +81,11 @@ registry.category("fields").add("ai_assistant_mode_tour_missing_template", Missi
 const PANE = ".o_ai_assistant_app .o_ai_assistant_draft";
 const BANNER = `${PANE} .o_ai_assistant_draft_waiting`;
 const NAME_INPUT = `${PANE} .o_field_widget[name=name] input`;
+const EMAIL_INPUT = `${PANE} .o_field_widget[name=email] input`;
+const DATE_INPUT = `${PANE} .o_field_widget[name=date] input`;
+const TYPED_EMAIL = "typed.draft@example.com";
+const TYPED_DATE = "12/01/2026";
+const SAVED_DATE = "2026-12-01";
 
 /** Fail unless the pane's form holds the name `name`, and the pane has set up no form since `holdDraftLoad`. */
 function checkFormKept(name) {
@@ -118,6 +131,16 @@ function releaseDraftLoad() {
     resolve();
 }
 
+// The draft pane set up last, whose state a tour reads.
+let draftPane = null;
+
+patch(AiAssistantDraft.prototype, "ai_assistant.mode_tour_draft", {
+    setup() {
+        this._super(...arguments);
+        draftPane = this;
+    },
+});
+
 /** Fail if the pane shows the banner of a draft that waits. */
 function checkNoBanner() {
     if (document.querySelector(BANNER)) {
@@ -145,6 +168,8 @@ function catchConsoleError(isExpected, marker, count = 1) {
 const xhrSend = XMLHttpRequest.prototype.send;
 let releaseDraftSave = null;
 let releaseButtonMethod = null;
+let releaseOnchange = null;
+let releaseAsk = null;
 const draftWrites = [];
 let isAskedWhileSaving = false;
 
@@ -196,21 +221,28 @@ function answerAnotherConversation() {
     ]);
 }
 
-/** Hold the call of the draft form's button until releaseButtonMethod(); mark the body once it waits, and once it
- * is answered. */
-function holdButtonMethod() {
+/** Hold the next call of the method `method` until the returned function is called; mark the body
+ * o_ai_assistant_tour_<name>_held once it waits, and o_ai_assistant_tour_<name>_answered once it is answered. */
+function holdMethodCall(method, name) {
     const send = XMLHttpRequest.prototype.send;
-    const released = new Promise((resolve) => (releaseButtonMethod = resolve));
+    let release = null;
+    const released = new Promise((resolve) => (release = resolve));
     XMLHttpRequest.prototype.send = function (body) {
-        if (typeof body === "string" && body.includes(`"method":"${DRAFT_BUTTON}"`)) {
+        if (typeof body === "string" && body.includes(`"method":"${method}"`)) {
             XMLHttpRequest.prototype.send = send;
-            document.body.classList.add("o_ai_assistant_tour_button_held");
-            this.addEventListener("loadend", () => document.body.classList.add("o_ai_assistant_tour_button_answered"));
+            document.body.classList.add(`o_ai_assistant_tour_${name}_held`);
+            this.addEventListener("loadend", () => document.body.classList.add(`o_ai_assistant_tour_${name}_answered`));
             released.then(() => send.call(this, body));
             return;
         }
         return send.call(this, body);
     };
+    return release;
+}
+
+/** Hold the call of the draft form's button until releaseButtonMethod(). */
+function holdButtonMethod() {
+    releaseButtonMethod = holdMethodCall(DRAFT_BUTTON, "button");
 }
 
 /** Make the next save of a form throw, as one whose request fails outside the form's own save dialog. */
@@ -224,6 +256,37 @@ function breakNextDraftSave() {
             throw error;
         },
     });
+}
+
+/** Make the next record's apply of what is typed in its form fail with an Error, as a field's broken code would. */
+function breakNextInputApply() {
+    patch(Record.prototype, "ai_assistant.mode_tour_broken_input", {
+        askChanges() {
+            unpatch(Record.prototype, "ai_assistant.mode_tour_broken_input");
+            return Promise.reject(new Error("The input broke."));
+        },
+    });
+}
+
+/** Fail unless the app shows the conversation `name`, its draft named `draftName`, and not the question `asked`
+ * that was sent from another. */
+function checkStayedOn(name, draftName, asked) {
+    const faults = [];
+    const title = document.querySelector(".o_ai_assistant_app .o_ai_assistant_title").textContent.trim();
+    if (title !== name) {
+        faults.push(`it shows "${title}"`);
+    }
+    const shownDraftName = document.querySelector(NAME_INPUT)?.value;
+    if (shownDraftName !== draftName) {
+        faults.push(`its draft is named "${shownDraftName}"`);
+    }
+    const questions = [...document.querySelectorAll(".o_ai_assistant_app .o_ai_assistant_question")];
+    if (questions.some((question) => question.textContent.trim() === asked)) {
+        faults.push(`its thread shows "${asked}"`);
+    }
+    if (faults.length) {
+        throw new Error(`The conversation opened while a question was asked: ${faults.join(", ")}.`);
+    }
 }
 
 let draftLeaves = 0;
@@ -1215,6 +1278,186 @@ tour.register("ai_assistant_mode_switch_while_button_runs_tour", { test: true },
     },
 ]);
 
+// The draft's form has two header buttons the test adds to the contact's form: Press, which calls a method, and
+// Drop, a special="cancel" button.
+tour.register("ai_assistant_mode_cancel_button_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Press the form's button, its method held",
+        trigger: DRAFT_BUTTON_SELECTOR,
+        run: (actions) => {
+            holdButtonMethod();
+            actions.click();
+        },
+    },
+    {
+        content: "While the button's method runs, a tool sets another draft",
+        trigger: "body.o_ai_assistant_tour_button_held .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert])",
+        run: () => {
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form under the banner; the button's method runs",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: () => {
+            markAnswered(['"model":"res.partner"', '"method":"read"'], "o_ai_assistant_tour_record_reloaded");
+            releaseButtonMethod();
+        },
+    },
+    {
+        content: "Once its form has reloaded the record, the clean form stays under the banner; press Drop",
+        trigger: `${PANE} .o_form_statusbar button:contains("Drop")`,
+        extra_trigger: `body.o_ai_assistant_tour_record_reloaded ${DRAFT_BUTTON_SELECTOR}:not([disabled])`,
+        run: (actions) => {
+            checkFormKept(DRAFT);
+            actions.click();
+        },
+    },
+    {
+        content: "Drop saves nothing and, as Discard, loads the draft that waits",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+// The conversation "Draft that." has OTHER_DRAFT as its draft, and the answer of "Draft it." may be retried.
+tour.register("ai_assistant_mode_switch_while_asking_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Retry the question, the request held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_retry:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_retry", "retry");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is asked again, open the other conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft that.")',
+        extra_trigger: "body.o_ai_assistant_tour_retry_held",
+    },
+    {
+        content: "Type in its draft",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft that.")',
+        run: `text ${RETRY_TYPED_DRAFT}`,
+    },
+    {
+        content: "The question is asked again",
+        trigger: `${NAME_INPUT}:propValue("${RETRY_TYPED_DRAFT}")`,
+        run: () => {
+            markAnswered(['"method":"app_conversations"'], "o_ai_assistant_tour_retry_listed");
+            releaseAsk();
+        },
+    },
+    {
+        content: "The app stays on the conversation opened, with its own messages and what was typed in its draft",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation.active:contains("Draft that.")',
+        extra_trigger: "body.o_ai_assistant_tour_retry_listed",
+        run: () => checkStayedOn("Draft that.", RETRY_TYPED_DRAFT, "Draft it."),
+    },
+    {
+        content: "Write a question there",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        run: `text ${SENT_QUESTION}`,
+    },
+    {
+        content: "Send it, which saves the draft first, the question's request held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, open the first conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft it.")',
+        extra_trigger: "body.o_ai_assistant_tour_ask_held",
+    },
+    {
+        content: "Type in its draft",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft it.")',
+        run: `text ${SEND_TYPED_DRAFT}`,
+    },
+    {
+        content: "The question is sent",
+        trigger: `${NAME_INPUT}:propValue("${SEND_TYPED_DRAFT}")`,
+        run: () => {
+            markAnswered(['"method":"app_conversations"'], "o_ai_assistant_tour_ask_listed");
+            releaseAsk();
+        },
+    },
+    {
+        content: "The app stays on the conversation opened, with its own messages and what was typed in its draft",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation.active:contains("Draft it.")',
+        extra_trigger: "body.o_ai_assistant_tour_ask_listed",
+        run: () => checkStayedOn("Draft it.", SEND_TYPED_DRAFT, SENT_QUESTION),
+    },
+    {
+        content: "Start a new chat, which saves the draft first",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+    },
+    {
+        content: "Write its first question",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
+        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("New chat")',
+        run: `text ${NEXT_QUESTION}`,
+    },
+    {
+        content: "Send it, the request held",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_send:not([disabled])",
+        run: (actions) => {
+            releaseAsk = holdMethodCall("app_ask", "first_ask");
+            actions.click();
+        },
+    },
+    {
+        content: "While it is sent, open the other conversation",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Draft that.")',
+        extra_trigger: "body.o_ai_assistant_tour_first_ask_held",
+    },
+    {
+        content: "Its draft was saved when the question before was sent; type in it",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${RETRY_TYPED_DRAFT}")`,
+        extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft that.")',
+        run: `text ${NEW_CHAT_TYPED_DRAFT}`,
+    },
+    {
+        content: "The new chat's question is sent",
+        trigger: `${NAME_INPUT}:propValue("${NEW_CHAT_TYPED_DRAFT}")`,
+        run: () => {
+            markAnswered(['"method":"app_conversations"'], "o_ai_assistant_tour_first_ask_listed");
+            releaseAsk();
+        },
+    },
+    {
+        content: "The app stays on the conversation opened, with what was typed in its draft, and lists the new one",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_conversation button:contains("${NEXT_QUESTION}")`,
+        extra_trigger:
+            'body.o_ai_assistant_tour_first_ask_listed .o_ai_assistant_conversation.active:contains("Draft that.")',
+        run: () => checkStayedOn("Draft that.", NEW_CHAT_TYPED_DRAFT, NEXT_QUESTION),
+    },
+    {
+        content: "Open the new one, which saves the draft first",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_conversation button:contains("${NEXT_QUESTION}")`,
+    },
+    {
+        content: "It shows its question",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_question:contains("${NEXT_QUESTION}")`,
+        extra_trigger: `.o_ai_assistant_conversation.active:contains("${NEXT_QUESTION}")`,
+        run: () => {},
+    },
+]);
+
 // The contact form of the test lists the contact's contacts in an editable list, CHILD_CONTACT among the draft's,
 // and shows its color.
 tour.register("ai_assistant_mode_typed_in_list_tour", { test: true }, [
@@ -1305,8 +1548,271 @@ tour.register("ai_assistant_mode_typed_in_list_tour", { test: true }, [
         run: () => releaseDraftLoad(),
     },
     {
+        content: "The pane shows it, with no banner; type a color that is no number, not applied, and a tool sets the other draft again",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        run: () => {
+            checkNoBanner();
+            const input = document.querySelector(`${PANE} .o_field_widget[name=color] input`);
+            input.value = "blue";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_other_draft_set_again");
+        },
+    },
+    {
+        content: "The pane keeps the form, the typed color marked invalid, under the banner",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        extra_trigger: `body.o_ai_assistant_tour_other_draft_set_again ${PANE} .o_field_widget.o_field_invalid[name=color]`,
+        run: () => {
+            checkFormKept(DRAFT);
+            const color = document.querySelector(`${PANE} .o_field_widget[name=color] input`).value;
+            if (color !== "blue") {
+                throw new Error(`The color of the form under the banner is "${color}".`);
+            }
+        },
+    },
+    {
+        content: "Discard the changes",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
+    },
+    {
+        content: "Once discarded, the draft the tool set loads",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+// The contact form's email has an onchange.
+tour.register("ai_assistant_mode_overlapping_checks_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Type the draft's email and apply it, the field focused, its onchange held",
+        trigger: EMAIL_INPUT,
+        run: () => {
+            const input = document.querySelector(EMAIL_INPUT);
+            input.focus();
+            releaseOnchange = holdMethodCall("onchange", "onchange");
+            input.value = TYPED_EMAIL;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+        },
+    },
+    {
+        content: "While the onchange runs, a tool sets another draft",
+        trigger: "body.o_ai_assistant_tour_onchange_held",
+        run: () => {
+            if (!document.activeElement.matches(EMAIL_INPUT)) {
+                throw new Error("The draft's email lost the focus.");
+            }
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The pane waits for the onchange, taking no input; a tool sets the draft again, and the app checks again",
+        trigger: "body.o_ai_assistant_tour_draft_set .o_ai_assistant_app .o_ai_assistant_draft_form[inert]",
+        run: () => setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set_again"),
+    },
+    {
+        content: "Once the app has rendered it, the onchange answers",
+        trigger: "body.o_ai_assistant_tour_draft_set_again",
+        run: () => requestAnimationFrame(() => requestAnimationFrame(() => releaseOnchange())),
+    },
+    {
+        content: "The pane keeps the form, with the email, under the banner, the focus back in the email",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        extra_trigger: "body.o_ai_assistant_tour_onchange_answered",
+        run: () => {
+            checkFormKept(DRAFT);
+            const email = document.querySelector(EMAIL_INPUT).value;
+            if (email !== TYPED_EMAIL) {
+                throw new Error(`The email of the form under the banner is "${email}".`);
+            }
+            if (!document.activeElement.matches(EMAIL_INPUT)) {
+                throw new Error(`The focus is on ${document.activeElement.outerHTML.slice(0, 80)}, not the email.`);
+            }
+            if (draftPane.focusedBeforeChecks) {
+                throw new Error("The pane holds the field focused before its checks once they are over.");
+            }
+        },
+    },
+    {
+        content: "Discard the changes",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
+    },
+    {
+        content: "Once discarded, the draft the tool set loads",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+// The server's onchange refuses REFUSED_EMAIL.
+tour.register("ai_assistant_mode_onchange_fails_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Type an email the onchange refuses, not applied, and a tool sets another draft",
+        trigger: EMAIL_INPUT,
+        run: () => {
+            const input = document.querySelector(EMAIL_INPUT);
+            input.focus();
+            input.value = REFUSED_EMAIL;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "Odoo shows the onchange's refusal, in one dialog; close it",
+        trigger: ".o-default-button",
+        extra_trigger: '.o_dialog_warning:contains("This email is refused.")',
+        run: (actions) => {
+            const dialogCount = document.querySelectorAll(".modal").length;
+            if (dialogCount !== 1) {
+                throw new Error(`The refused onchange shows ${dialogCount} dialogs.`);
+            }
+            actions.click();
+        },
+    },
+    {
+        content: "The pane keeps the form under the banner, and takes input; Show it",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+        extra_trigger:
+            "body.o_ai_assistant_tour_draft_set:not(:has(.modal)) .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert])",
+        run: (actions) => {
+            checkFormKept(DRAFT);
+            actions.click();
+        },
+    },
+    {
+        content: "Show saves the form, then loads the draft the tool set",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner and no dialog",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        extra_trigger: "body:not(:has(.modal))",
+        run: () => checkNoBanner(),
+    },
+]);
+
+// The contact form of the test shows the contact's date.
+tour.register("ai_assistant_mode_typed_date_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "Type a date, not applied, and a tool sets another draft",
+        trigger: DATE_INPUT,
+        run: () => {
+            const input = document.querySelector(DATE_INPUT);
+            input.focus();
+            input.value = TYPED_DATE;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form, with the typed date, under the banner",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
+        extra_trigger: "body.o_ai_assistant_tour_draft_set",
+        run: () => {
+            checkFormKept(DRAFT);
+            const typedDate = document.querySelector(DATE_INPUT).value;
+            if (typedDate !== TYPED_DATE) {
+                throw new Error(`The date of the form under the banner is "${typedDate}".`);
+            }
+        },
+    },
+    {
+        content: "Discard the changes",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_cancel",
+    },
+    {
+        content: "Once discarded, the draft the tool set loads",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner; type a date in it as a user does, and a tool sets the first draft again",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
+        run: () => {
+            checkNoBanner();
+            // Typed through the browser's editing, as keys are: the field applies it once the focus leaves it.
+            const input = document.querySelector(DATE_INPUT);
+            input.focus();
+            input.select();
+            document.execCommand("insertText", false, formatDate(luxon.DateTime.fromISO(SAVED_DATE)));
+            holdDraftLoad();
+            return setDraft(DRAFT, "o_ai_assistant_tour_first_draft_set");
+        },
+    },
+    {
+        content: "The pane keeps the form, with the typed date, under the banner; Show it",
+        trigger: `${BANNER} .o_ai_assistant_draft_show`,
+        extra_trigger:
+            "body.o_ai_assistant_tour_first_draft_set .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert])",
+        run: (actions) => {
+            checkFormKept(OTHER_DRAFT);
+            const typedDate = document.querySelector(DATE_INPUT).value;
+            if (typedDate !== formatDate(luxon.DateTime.fromISO(SAVED_DATE))) {
+                throw new Error(`The date of the form under the banner is "${typedDate}".`);
+            }
+            actions.click();
+        },
+    },
+    {
+        content: "Show saves the date, then loads the draft the tool set",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        run: () => releaseDraftLoad(),
+    },
+    {
         content: "The pane shows it, with no banner",
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
+        run: () => checkNoBanner(),
+    },
+]);
+
+// A field's code fails as the pane applies what is typed in the draft's form.
+tour.register("ai_assistant_mode_input_error_tour", { test: true }, [
+    ...openedInTheMode,
+    {
+        content: "A tool sets another draft, the apply of the form's input failing with an Error",
+        trigger: NAME_INPUT,
+        run: () => {
+            catchConsoleError(
+                (args) => args.some((arg) => String(arg).includes("The input broke.")),
+                "o_ai_assistant_tour_input_error_logged"
+            );
+            breakNextInputApply();
+            holdDraftLoad();
+            return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_draft_set");
+        },
+    },
+    {
+        content: "Odoo shows the error",
+        trigger: ".o_dialog_error .o-default-button",
+        extra_trigger: "body.o_ai_assistant_tour_input_error_logged",
+    },
+    {
+        content: "The form holding no change, the pane loads the draft",
+        trigger: "body.o_ai_assistant_tour_load_held",
+        extra_trigger: "body.o_ai_assistant_tour_draft_set:not(:has(.modal))",
+        run: () => releaseDraftLoad(),
+    },
+    {
+        content: "The pane shows it, with no banner",
+        trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
         run: () => checkNoBanner(),
     },
 ]);

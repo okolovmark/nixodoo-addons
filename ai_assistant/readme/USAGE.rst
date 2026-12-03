@@ -51,12 +51,12 @@ until it shows again. When the assistant changes the draft while you have
 unsaved changes, a dialog is open or a button of the form is still at
 work, your form stays as it is under *The assistant may have changed this
 draft.*: *Show* saves your changes and shows the new draft, and so does
-your own *Save*; *Discard* shows it too. A draft that cannot be opened, deleted or
-refused by the server, says so in place of its form; one that fails to
-load otherwise, as on a lost connection, says only that it could not be
-opened, beside Odoo's own message. In a mode that asks a single model,
-*Retry* under your latest question, when the model did not answer it, asks
-it again with its file.
+your own *Save*; *Discard* shows it too. A draft that cannot be opened,
+deleted or refused by the server, says so in place of its form; one that
+fails to load otherwise, as on a lost connection, says only that it could
+not be opened, beside Odoo's own message. In a mode that asks a single
+model, *Retry* under your latest question, when the model did not answer
+it, asks it again with its file.
 
 **A new answer to your question.** When an administrator has the AI
 Assistant answer one of your questions again, you are notified in your

@@ -89,7 +89,8 @@ AiAssistantDraftForm.props = { viewProps: Object, onLoaded: Function, onLoadFail
  * When the assistant changes the draft, the pane loads it only while idle and
  * clean: no save running, no dialog open in the page, no button of the form
  * whose action still runs, and the record neither dirty nor holding a value
- * left invalid once the form has applied what is typed in it, taking no input
+ * left invalid once the form has applied what is typed in it, nor a field
+ * holding text it could not apply, as a date typed, taking no input
  * meanwhile. Otherwise the form stays, taking input, under a banner whose Show
  * saves it and loads the draft; a save that fails keeps both. The employee's
  * own Save or Discard loads the draft too. A button runs from its press until
@@ -108,6 +109,7 @@ export class AiAssistantDraft extends Component {
         this.controllers = new Set();
         this.saving = null;
         this.idleChecks = 0;
+        this.focusedBeforeChecks = null;
         useCallbackRecorder(this.props.savers, () => this.save());
         useSubEnv({
             config: getDefaultConfig(),
@@ -158,27 +160,43 @@ export class AiAssistantDraft extends Component {
     }
 
     /** Load the draft of `props` if the pane is idle and the form clean once it has applied what is typed in it and
-     * the changes its model still applies. The pane takes no input meanwhile, and gives the focus back to the field
-     * that had it when the form stays. */
+     * the changes its model still applies, no field left holding text it could not apply. The pane takes no input
+     * meanwhile and, when the form stays, gives the focus back to the field that had it before the first check:
+     * checks overlap, as the app renders again while one waits. A commit that fails, as an onchange that raises,
+     * leaves the record dirty: Odoo shows the failure, the banner the draft. */
     async showFormIfClean(props) {
         if (!this.isIdle) {
             return;
         }
-        const focusedEl = document.activeElement;
+        if (!this.idleChecks) {
+            this.focusedBeforeChecks = document.activeElement;
+        }
         const inputApplied = Promise.all([...this.controllers].map(({ model }) => model.root.askChanges()));
         this.idleChecks++;
         this.updateInert();
         try {
-            await inputApplied;
-            if (this.isIdle && this.isClean) {
+            await inputApplied.catch((error) => {
+                // Past the render, as Odoo shows the failure of a commit: thrown here, it would drop the app's render.
+                // The legacy model rejects with no Error, its failure shown by its own handler.
+                if (error instanceof Error) {
+                    Promise.reject(error);
+                }
+            });
+            // A date typed and not applied: its field takes no part in askChanges(), only in the form's dirty flag.
+            const holdsTypedText = [...this.controllers].some(({ state }) => state.fieldIsDirty);
+            if (this.isIdle && this.isClean && !holdsTypedText) {
                 this.showForm(props);
             }
         } finally {
             this.idleChecks--;
             this.updateInert();
             const rootEl = this.rootRef.el;
+            const focusedEl = this.focusedBeforeChecks;
             if (rootEl && !rootEl.inert && rootEl.contains(focusedEl) && document.activeElement === document.body) {
                 focusedEl.focus();
+            }
+            if (!this.idleChecks) {
+                this.focusedBeforeChecks = null;
             }
         }
     }

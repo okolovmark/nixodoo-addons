@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import date
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -33,6 +34,11 @@ RENAMED_CHILD = "AI Assistant Draft Child Renamed"
 BROKEN_DRAFT = "AI Assistant Draft Broken"
 FAILING_DRAFT = "AI Assistant Draft Failing"
 THIRD_DRAFT = "AI Assistant Draft Third"
+RETRY_TYPED_DRAFT = "AI Assistant Draft Typed On Retry"
+SEND_TYPED_DRAFT = "AI Assistant Draft Typed On Send"
+NEW_CHAT_TYPED_DRAFT = "AI Assistant Draft Typed On New Chat"
+SAVED_DATE = date(2026, 12, 1)
+REFUSED_EMAIL = "refused.draft@example.com"
 DRAFT_BUTTON = "action_ai_assistant_tour_button"
 NEXT_BUTTON = "action_ai_assistant_tour_next"
 PLAIN_MODE = replace(MODE, key="test_plain", label="Test plain", intro="", steps=(), examples=())
@@ -253,6 +259,28 @@ class TestAiAssistantModeTour(ModeTourCase):
             )
             self._start_tour("ai_assistant_mode_switch_while_button_runs_tour")
 
+    def test_a_cancel_button_of_the_draft_saves_nothing_and_loads_the_draft_waiting_under_the_banner(self):
+        with patch.object(type(self.env["res.partner"]), DRAFT_BUTTON, lambda records: None, create=True):
+            self._add_to_contact_form_header(
+                f'<button name="{DRAFT_BUTTON}" type="object" string="Press"/><button special="cancel" string="Drop"/>'
+            )
+            self._start_tour("ai_assistant_mode_cancel_button_tour")
+
+    def test_a_question_asked_before_another_conversation_is_opened_leaves_the_employee_there_with_its_draft(self):
+        self.exchange.state = "unavailable"
+        self._add_conversation(self.other_draft, "Draft that.")
+        self._start_tour("ai_assistant_mode_switch_while_asking_tour")
+        Exchange = self.env["ai.assistant.exchange"]
+        self.assertEqual(Exchange.search_count([("retry_of_id", "=", self.exchange.id)]), 1, "asked again once")
+        self.assertEqual(
+            Exchange.search([("question", "=", SENT_QUESTION)]).conversation_id.draft_id,
+            self.other_draft.id,
+            "sent from the conversation of the other draft",
+        )
+        self.assertEqual(Exchange.search_count([("question", "=", NEXT_QUESTION)]), 1, "the new chat's question")
+        self.assertEqual(self.draft.name, SEND_TYPED_DRAFT, "saved when the new chat was started")
+        self.assertEqual(self.other_draft.name, NEW_CHAT_TYPED_DRAFT, "saved when the new chat's conversation opened")
+
     def test_text_typed_in_a_list_of_the_draft_or_a_value_left_invalid_keeps_a_draft_set_meanwhile_waiting(self):
         self.env["res.partner"].create({"name": CHILD_CONTACT, "parent_id": self.draft.id})
         self.env["ir.ui.view"].create(
@@ -278,33 +306,41 @@ class TestAiAssistantModeTour(ModeTourCase):
         self._start_tour("ai_assistant_mode_typed_in_list_tour")
         self.assertEqual(self.draft.child_ids.mapped("name"), [RENAMED_CHILD], "saved by Show")
 
+    def test_drafts_set_while_the_form_s_onchange_runs_give_the_focus_back_to_its_field_once_the_form_stays(self):
+        self._start_tour("ai_assistant_mode_overlapping_checks_tour")
+
+    def test_an_onchange_failing_as_the_pane_applies_the_typed_text_is_shown_once_and_the_draft_set_waits(self):
+        partner_cls = type(self.env["res.partner"])
+        onchange = partner_cls.onchange
+
+        def refuse_email(records, values, field_name, field_onchange):
+            if values.get("email") == REFUSED_EMAIL:
+                raise UserError("This email is refused.")
+            return onchange(records, values, field_name, field_onchange)
+
+        with patch.object(partner_cls, "onchange", refuse_email):
+            self._start_tour("ai_assistant_mode_onchange_fails_tour")
+
+    def test_a_date_typed_in_the_draft_not_yet_applied_keeps_a_draft_set_meanwhile_waiting_and_show_saves_one(self):
+        self.env["ir.ui.view"].create(
+            {
+                "name": "res.partner.form.ai_assistant_tour_date",
+                "model": "res.partner",
+                "inherit_id": self.env.ref("base.view_partner_form").id,
+                "arch": """<xpath expr="//field[@name='email']" position="after"><field name="date"/></xpath>""",
+            }
+        )
+        self._start_tour("ai_assistant_mode_typed_date_tour")
+        self.assertFalse(self.draft.date, "discarded")
+        self.assertEqual(self.other_draft.date, SAVED_DATE, "saved by Show")
+
+    def test_a_field_failing_as_the_pane_applies_the_input_is_shown_by_odoo_and_the_clean_draft_loads(self):
+        self._start_tour("ai_assistant_mode_input_error_tour")
+
     def test_a_form_on_screen_stays_until_the_next_is_there_however_often_the_pane_reloads_meanwhile(self):
         third = self.env["res.partner"].create({"name": THIRD_DRAFT})
         for question, draft in (("Draft that.", self.other_draft), ("Draft the third.", third)):
-            conversation = (
-                self.env["ai.conversation"]
-                .sudo()
-                .create(
-                    {
-                        "assistant": "app",
-                        "user_id": self.owner.id,
-                        "assistant_mode": MODE.key,
-                        "draft_model": "res.partner",
-                        "draft_id": draft.id,
-                    }
-                )
-            )
-            self.env["ai.assistant.exchange"].sudo().create(
-                {
-                    "kind": "app",
-                    "user_id": self.owner.id,
-                    "conversation_id": conversation.id,
-                    "assistant_mode": MODE.key,
-                    "state": "answered",
-                    "question": question,
-                    "answer": "Drafted.",
-                }
-            )
+            self._add_conversation(draft, question)
         self._start_tour("ai_assistant_mode_reload_while_loading_tour")
 
     def test_a_draft_set_while_a_wizard_of_the_draft_is_open_waits_and_a_second_wizard_failing_freezes_no_pane(self):
