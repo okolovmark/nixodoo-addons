@@ -274,7 +274,7 @@ tour.register("ai_assistant_app_older_tour", { test: true }, [
     },
 ]);
 
-/** Check that the panel is a dialog labelled by its title, an h2 right after the form's h1 among the shown headings. */
+/** Check that the panel is a modal dialog labelled by its title, an h2 right after the form's h1 among the shown headings. */
 function checkPanelTitle() {
     const panel = document.querySelector(".o_ai_assistant_panel");
     const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(
@@ -284,12 +284,13 @@ function checkPanelTitle() {
     const labelId = panel.getAttribute("aria-labelledby");
     if (
         panel.getAttribute("role") !== "dialog" ||
+        panel.getAttribute("aria-modal") !== "true" ||
         !title ||
         document.getElementById(labelId) !== title ||
         document.querySelectorAll(`[id="${labelId}"]`).length !== 1 ||
         title.textContent.trim() !== "AI Assistant"
     ) {
-        throw new Error(`The panel is not a dialog labelled by its title (${labelId}).`);
+        throw new Error(`The panel is not a modal dialog labelled by its title (${labelId}).`);
     }
     const screenHeading = headings[headings.indexOf(title) - 1];
     if (screenHeading?.tagName !== "H1" || !screenHeading.closest(".o_form_view") || title.tagName !== "H2") {
