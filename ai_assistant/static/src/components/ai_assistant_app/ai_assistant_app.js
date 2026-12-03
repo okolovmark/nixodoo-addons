@@ -72,6 +72,8 @@ export class AiAssistantApp extends Component {
             draftVersion: 0,
             ...pick(this.props.state || {}, ...LOCAL_STATE_KEYS),
         });
+        // While the employee is on the way off the chat on screen, its draft being saved or its conversation deleted.
+        this.isLeaving = false;
         useSetupAction({
             beforeLeave: (options) => this.saveDraft(options),
             getLocalState: () => pick(this.state, ...LOCAL_STATE_KEYS),
@@ -185,16 +187,30 @@ export class AiAssistantApp extends Component {
         return formatDateTime(deserializeDateTime(value));
     }
 
-    async newChat() {
-        if (await this.saveDraft()) {
-            this.showChat(false);
+    newChat() {
+        return this.openConversation(false);
+    }
+
+    openConversation(conversationId) {
+        return this.leaveChat(() => this.showChat(conversationId));
+    }
+
+    /** Save the draft, then `leave` the chat on screen for another one. The employee is on their way meanwhile: a
+     * question failing then is said so, as its text stays in the composer the next chat shares. */
+    async leaveChat(leave) {
+        this.isLeaving = true;
+        try {
+            if (await this.saveDraft()) {
+                leave();
+            }
+        } finally {
+            this.isLeaving = false;
         }
     }
 
-    async openConversation(conversationId) {
-        if (await this.saveDraft()) {
-            this.showChat(conversationId);
-        }
+    /** Whether the employee is still on the visit `visit` of the chat and not on their way elsewhere. */
+    isOnVisit(visit) {
+        return this.state.visit === visit && !this.isLeaving;
     }
 
     /** Show the conversation `conversationId`, false for a new chat, as a new visit. */
@@ -278,9 +294,15 @@ export class AiAssistantApp extends Component {
             body: _t("Delete this conversation? Its questions and answers are deleted for good."),
             confirmLabel: _t("Delete"),
             confirm: async () => {
-                await this.orm.unlink("ai.conversation", [conversation.id]);
-                if (conversation.id === this.state.conversationId) {
-                    Object.assign(this.state, { conversationId: false, visit: this.state.visit + 1 });
+                const isOpen = conversation.id === this.state.conversationId;
+                this.isLeaving = isOpen;
+                try {
+                    await this.orm.unlink("ai.conversation", [conversation.id]);
+                    if (isOpen) {
+                        Object.assign(this.state, { conversationId: false, visit: this.state.visit + 1 });
+                    }
+                } finally {
+                    this.isLeaving = false;
                 }
                 await this.loadConversations();
             },

@@ -400,6 +400,11 @@ patch(FormController.prototype, {
     afterExecuteActionButton(clickParams) {
         if (this.env.aiAssistantDraftSave) {
             this.isAiAssistantButtonRunning = false;
+            // Odoo calls onDiscard before a cancel button reloads the record, while it still holds the changes: the
+            // pane looks again once they are gone.
+            if (clickParams.special === "cancel" && this.props.onDiscard) {
+                this.props.onDiscard(this.model.root);
+            }
         }
         return super.afterExecuteActionButton(clickParams);
     },
