@@ -38,18 +38,22 @@ size is refused when you pick it, and the file stays with the question
 while it is sent. When its tools keep a draft, the draft's form shows
 beside the chat; on a phone, switch between them with *Chat* and *Draft*.
 Edit the draft there: your changes are saved before you send or retry a
-question, before the app reloads the draft and before you leave it. When
-they cannot be saved you stay on the draft to correct or discard them, and
-a question you send or retry stays unsent; on a phone the draft takes the
-screen. Where the server refuses the save, *Discard changes* in its dialog
-sends the question against the draft as stored; closing the dialog is *Stay
-here*. Once your changes are saved or discarded, the draft shows as it is
-stored now. While your changes are saved, by the app, by you or before a
-button of the form runs, the draft takes no input, and when it then
-reloads, none until it shows again; one that fails to load leaves the draft
-before it to edit. In a mode that asks a single model, *Retry* under your
-latest question, when the model did not answer it, asks it again with its
-file.
+question and before you leave the draft. When they cannot be saved you
+stay on the draft to correct or discard them, and a question you send or
+retry stays unsent; on a phone the draft takes the screen. Where the server
+refuses the save, *Discard changes* in its dialog sends the question against
+the draft as stored; closing the dialog is *Stay here*. While your changes
+are saved, by the app, by you or by Odoo as you leave the browser tab, the
+draft takes no input, and when it then reloads, none until it shows again.
+When the assistant changes the draft while you have unsaved changes, a
+dialog is open or a button of the form is still at work, your form stays
+as it is under *The assistant may have changed this draft.*: *Show* saves
+your changes and shows the new draft, and so does your own *Save*;
+*Discard* shows it too. A draft that cannot be opened, deleted or refused by the
+server, says so in place of its form; one that fails to load otherwise, as
+on a lost connection, says only that it could not be opened, beside Odoo's
+own message. In a mode that asks a single model, *Retry* under your latest
+question, when the model did not answer it, asks it again with its file.
 
 **A new answer to your question.** When an administrator has the AI
 Assistant answer one of your questions again, you are notified in Odoo
