@@ -314,7 +314,7 @@ describe("in a mode, on desktop", () => {
         expect.verifySteps([]);
     });
 
-    test("a file removed while it is read stops the send, and the question stays in the composer", async () => {
+    test("while a question is sent its file cannot be removed, and goes with it", async () => {
         serveAsk();
         const readAsDataURL = FileReader.prototype.readAsDataURL;
         let finishRead;
@@ -328,13 +328,16 @@ describe("in a mode, on desktop", () => {
         await contains(COMPOSER).edit("Draft the parts.");
         await contains(".o_ai_assistant_send").click();
         expect(".o_ai_assistant_send").not.toBeEnabled();
+        expect(".o_ai_assistant_file_remove").not.toBeEnabled();
 
-        await contains(".o_ai_assistant_file_remove").click();
         finishRead();
-        await waitFor(".o_ai_assistant_send:enabled");
-        expect.verifySteps([]);
-        expect(COMPOSER).toHaveValue("Draft the parts.");
-        expect(".o_ai_assistant_file").toHaveCount(0);
+        await expect.waitForSteps([
+            {
+                question: "Draft the parts.",
+                mode: MODE.key,
+                attachment: { name: "parts.csv", data: btoa(PARTS_CSV) },
+            },
+        ]);
     });
 
     test("Retry shows on an answer that may be retried only, and asks its question again", async () => {

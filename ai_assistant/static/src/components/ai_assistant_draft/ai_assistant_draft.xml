@@ -2,7 +2,7 @@
 <templates xml:space="preserve">
 
     <t t-name="ai_assistant.AiAssistantDraft">
-        <div class="o_ai_assistant_draft_form d-flex flex-column flex-grow-1 min-w-0">
+        <div t-ref="this.rootRef" class="o_ai_assistant_draft_form d-flex flex-column flex-grow-1 min-w-0">
             <View t-props="this.form().props" t-key="this.form().key"/>
         </div>
     </t>

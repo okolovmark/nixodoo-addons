@@ -157,6 +157,16 @@ export class AiAssistantApp extends Component {
         return !results.includes(false);
     }
 
+    /** Save the open draft before a question is sent or retried; one that cannot be saved is shown, on a phone in
+     * place of the thread, with the field to correct. */
+    async saveDraftBeforeAsking() {
+        const isSaved = await this.saveDraft();
+        if (!isSaved) {
+            this.state.isDraftShown = true;
+        }
+        return isSaved;
+    }
+
     get title() {
         if (this.state.page === "reports") {
             return _t("My reports");

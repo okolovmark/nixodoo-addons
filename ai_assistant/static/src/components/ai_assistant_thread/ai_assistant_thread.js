@@ -41,6 +41,9 @@ export class AiAssistantThread extends Component {
         mode: t.object().optional(),
         onAsked: t.function(),
         onOpenReport: t.function(),
+        // Saves the mode's draft before a question is sent or retried, whose tools read it as stored; false keeps
+        // the question unasked.
+        beforeSend: t.function().optional(),
     });
     messagesRef = signal.ref();
     composerRef = signal.ref();
@@ -196,10 +199,9 @@ export class AiAssistantThread extends Component {
         this.state.fileName = "";
     }
 
-    /** The chosen file as app_ask takes it: null without one, false when it was removed or replaced while it
-     * was read, which stops the send. */
-    async fileAttachment() {
-        const file = this.file;
+    /** The file chosen when the question was sent, as app_ask takes it: null without one, false when it was
+     * removed or replaced since, while the draft was saved or the file read, which stops the send. */
+    async fileAttachment(file) {
         if (!file) {
             return null;
         }
@@ -224,25 +226,35 @@ export class AiAssistantThread extends Component {
             return;
         }
         this.state.isSending = true;
+        // The question goes as it was when sent: the composer stays editable while the draft saves.
+        const question = this.state.draft;
+        const file = this.file;
+        const kwargs = {
+            conversation_id: this.props.conversationId || false,
+            screen: this.props.screen,
+            allowed_company_ids: user.context.allowed_company_ids,
+        };
+        if (this.modeKey) {
+            kwargs.mode = this.modeKey;
+        }
         try {
-            const kwargs = {
-                conversation_id: this.props.conversationId || false,
-                screen: this.props.screen,
-                allowed_company_ids: user.context.allowed_company_ids,
-            };
-            if (this.modeKey) {
-                kwargs.mode = this.modeKey;
+            if (this.props.beforeSend && !(await this.props.beforeSend())) {
+                return;
             }
-            const attachment = await this.fileAttachment();
+            const attachment = await this.fileAttachment(file);
             if (attachment === false) {
                 return;
             }
             if (attachment) {
                 kwargs.attachment = attachment;
             }
-            const result = await this.orm.call("ai.conversation", "app_ask", [this.state.draft], kwargs);
-            this.state.draft = "";
-            this.removeFile();
+            const result = await this.orm.call("ai.conversation", "app_ask", [question], kwargs);
+            if (this.state.draft === question) {
+                this.state.draft = "";
+            }
+            if (this.file === file) {
+                this.removeFile();
+            }
             if (result.conversation.id === this.props.conversationId) {
                 this.showMessage(result.message);
             } else {
@@ -266,11 +278,12 @@ export class AiAssistantThread extends Component {
             return;
         }
         this.state.isSending = true;
+        const conversationId = this.props.conversationId;
         try {
-            const result = await this.orm.call("ai.conversation", "app_retry", [
-                [this.props.conversationId],
-                message.id,
-            ]);
+            if (this.props.beforeSend && !(await this.props.beforeSend())) {
+                return;
+            }
+            const result = await this.orm.call("ai.conversation", "app_retry", [[conversationId], message.id]);
             message.can_retry = false;
             this.showMessage(result.message);
             this.props.onAsked(result.conversation);

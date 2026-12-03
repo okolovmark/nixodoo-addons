@@ -81,6 +81,7 @@
                                 type="button"
                                 title="Remove the file"
                                 aria-label="Remove the file"
+                                t-att-disabled="this.state.isSending"
                                 t-on-click="this.removeFile">
                             <i class="oi" data-icon="close" aria-hidden="true"/>
                         </button>
