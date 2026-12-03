@@ -398,6 +398,18 @@ class TestAiAssistantModes(ModeCase):
         self.assertIn(f"&mode={MODE.key}&", in_mode._app_url())
         self.assertEqual(in_mode.with_user(self.employee).app_open_action()["params"]["mode"], MODE.key)
 
+    def test_the_app_opened_on_a_conversation_of_a_mode_is_named_by_the_mode_s_label(self):
+        plain, _exchange, _trap = self._app_ask()
+        in_mode, _exchange, _trap = self._mode_ask()
+        in_gone_mode, _exchange, _trap = self._mode_ask()
+        in_gone_mode.sudo().assistant_mode = "gone_mode"
+        names = [
+            conversation.with_user(self.employee).app_open_action()["name"]
+            for conversation in (in_mode, plain, in_gone_mode)
+        ]
+        app_label = self.env["ai.assistant.engine"]._assistant_modes()["app"].label
+        self.assertEqual(names, [MODE.label, app_label, app_label])
+
     def test_an_unanswered_question_of_a_mode_without_fallback_is_retried(self):
         conversation, exchange, trap = self._mode_ask(attachment=csv_file())
         with self._claude(api_timeout()) as claude:
