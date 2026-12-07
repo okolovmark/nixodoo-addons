@@ -10,8 +10,9 @@ class ProjectTaskRecurrence(models.Model):
     def _create_next_occurrences(self, occurrences_from):
         """Core creates each next occurrence, its sub-tasks included, in the
         first stage of its project, or in the stage of the task it repeats when
-        the project lists none. Neither stage rule checks that creation: a
-        refusal would take the closing of the task it repeats with it.
+        the project lists none. None of the three stage rules checks that
+        creation: a refusal would take the closing of the task it repeats with
+        it.
 
         The tasks repeated carry the key too: core pairs them with their
         occurrences in _resolve_copied_dependencies, whose override in this
@@ -27,9 +28,10 @@ class ProjectTaskRecurrence(models.Model):
     @api.model
     def _create_next_occurrences_values(self, recurrence_by_task):
         """The values of an occurrence are those of a copy of the task it
-        repeats, without the Resolution and the pull requests that copy takes
-        when it keeps the stage of its task: the occurrence is new work, in
-        whatever stage it starts.
+        repeats, without the Resolution, the pull requests and the Actual Hours
+        that copy takes when it keeps the stage of its task: the occurrence is
+        new work, in whatever stage it starts. It keeps the Estimate and the
+        Estimate Coefficient that estimate applied, or its absence.
 
         It takes the checklist items and the test cases of its task from zero,
         as a task created from a template does, and no question row: core's

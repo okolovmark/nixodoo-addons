@@ -1,4 +1,5 @@
 import math
+import statistics
 from collections import Counter, defaultdict
 
 from markupsafe import escape
@@ -28,6 +29,9 @@ ESTIMATE_RULE_FIELDS = ("task_type", "allocated_hours")
 
 # The largest estimate in hours of each size.
 SIZE_BANDS = ((2, "xs"), (6, "s"), (12, "m"), (32, "l"), (60, "xl"), (float("inf"), "xxl"))
+# The fewest similar closed tasks a coefficient is taken from, and the most, the newest.
+ESTIMATE_COEFFICIENT_MIN_TASKS = 5
+ESTIMATE_COEFFICIENT_MAX_TASKS = 30
 
 
 def get_size(hours):
@@ -108,6 +112,15 @@ class ProjectTask(models.Model):
         help="Follows the estimate in hours: XS up to 2 hours, S up to 6, M up to 12, L up to 32,"
         " XL up to 60, XXL above. Empty while the task has no estimate.",
     )
+    actual_hours = fields.Float(
+        copy=False,
+        tracking=True,
+        help="Focused hours the task took to done, waits on other people not counted.",
+    )
+    estimate_coefficient = fields.Float(
+        help="The factor the estimate multiplied the anchor price by; empty (zero) for an estimate not priced"
+        " from the anchors. A new Estimate written without it empties it.",
+    )
     checklist_item_ids = fields.One2many(
         "project.task.checklist.item", "task_id", string="Checklist", groups="project.group_project_user"
     )
@@ -151,6 +164,11 @@ class ProjectTask(models.Model):
         compute="_compute_is_estimate_required",
         compute_sudo=True,
         help="The task sits in a stage its AI-driven project lists in Stages Requiring a Type and an Estimate.",
+    )
+    is_actual_hours_required = fields.Boolean(
+        compute="_compute_is_actual_hours_required",
+        compute_sudo=True,
+        help="The task sits in a stage its AI-driven project lists in Stages Requiring Actual Hours.",
     )
     resolution = fields.Selection(
         [
@@ -326,6 +344,18 @@ class ProjectTask(models.Model):
         for record in self:
             record.is_estimate_required = record in required_tasks
 
+    @api.depends(
+        "stage_id",
+        "project_id.is_ai_driven",
+        "project_id.actual_hours_required_states",
+        "has_template_ancestor",
+        "has_project_template",
+    )
+    def _compute_is_actual_hours_required(self):
+        required_tasks = self._filter_actual_hours_rule_tasks()
+        for record in self:
+            record.is_actual_hours_required = record in required_tasks
+
     # message_ids clears only the count cached within a transaction: an open form shows a new note on reload
     @api.depends("message_ids")
     @api.depends_context("uid", "allowed_company_ids")
@@ -357,6 +387,35 @@ class ProjectTask(models.Model):
                 )
             )
 
+    @api.constrains("actual_hours")
+    def _check_actual_hours_is_a_number(self):
+        tasks = self.filtered(lambda record: not (math.isfinite(record.actual_hours) and record.actual_hours >= 0))
+        if tasks:
+            name_field = "name" if is_task_creation(self.env) else "display_name"
+            raise ValidationError(
+                self.env._(
+                    "Actual Hours are a finite number of hours, zero or more: a negative value, NaN and"
+                    " infinity are refused.\nTasks: %s",
+                    ", ".join(tasks.mapped(name_field)),
+                )
+            )
+
+    @api.constrains("estimate_coefficient")
+    def _check_estimate_coefficient_is_a_number(self):
+        """Zero is the empty coefficient; a NaN or an infinity would end in the median of get_estimate_coefficient."""
+        tasks = self.filtered(
+            lambda record: not (math.isfinite(record.estimate_coefficient) and record.estimate_coefficient >= 0)
+        )
+        if tasks:
+            name_field = "name" if is_task_creation(self.env) else "display_name"
+            raise ValidationError(
+                self.env._(
+                    "The Estimate Coefficient is a finite number, zero or more (zero leaves it empty): a"
+                    " negative value, NaN and infinity are refused.\nTasks: %s",
+                    ", ".join(tasks.mapped(name_field)),
+                )
+            )
+
     @api.model_create_multi
     def create(self, vals_list):
         vals_list, new_items_per_task = self._split_checklist_item_creations(vals_list)
@@ -372,6 +431,7 @@ class ProjectTask(models.Model):
             # A refusal undoes the create and the key it gave: name the tasks by their name.
             tasks._apply_closing_rule(name_field="name")
             tasks._apply_estimate_rule(name_field="name")
+            tasks._apply_actual_hours_rule(name_field="name")
         # The caller's env: an override may return the tasks in sudo, past the item's access rights.
         tasks.with_env(self.env)._create_checklist_items(new_items_per_task)
         return tasks
@@ -382,14 +442,21 @@ class ProjectTask(models.Model):
         former_modules = self._get_former_modules(vals)
         movable_ai_driven_tasks = self._get_portal_movable_ai_driven_tasks(vals)
         readable_movable_tasks = self._get_readable_tasks(movable_ai_driven_tasks)
+        reestimated_tasks = self._filter_reestimated_by(vals)
+        former_coefficients = self._get_former_coefficients(vals)
         result = super().write(vals)
         self._check_portal_estimate_rule_fields([vals] * len(self))
         self._check_portal_estimate_rule_moves(movable_ai_driven_tasks, readable_movable_tasks)
-        self._restore_given_estimates([vals] * len(self))
+        self._restore_given_estimates([vals] * len(self), former_coefficients)
         self._check_modules_installed(self._get_added_modules(former_modules))
+        if reestimated_tasks:
+            # The coefficient alone: this write reruns no stage rule. Sudo: a portal user who gives
+            # an Estimate on a task of an AI-driven project may not write the coefficient.
+            reestimated_tasks.sudo().write({"estimate_coefficient": 0})
         moved_tasks = self._filter_moved_from(former_projects_and_stages)
         moved_tasks._apply_closing_rule()
         moved_tasks._apply_estimate_rule()
+        moved_tasks._apply_actual_hours_rule()
         return result
 
     @api.ondelete(at_uninstall=False)
@@ -525,9 +592,10 @@ class ProjectTask(models.Model):
 
     def _add_closing_values(self, vals):
         """Complete the values of a copy that keeps the stage of its source, as
-        a duplicate does unless told another stage: it also takes the Resolution
-        and the pull requests that let the source into that stage, unless the
-        values set them. Without them the closing rule refuses the copy.
+        a duplicate does unless told another stage: it also takes the
+        Resolution, the pull requests and the Actual Hours that let the source
+        into that stage, unless the values set them. Without them the closing
+        rule and the actual hours rule refuse the copy.
 
         A source without a stage hands nothing over: the values of its copy
         hold an empty stage too, which is no stage kept.
@@ -536,18 +604,20 @@ class ProjectTask(models.Model):
         if self._is_stage_kept_in(vals):
             vals.setdefault("resolution", self.resolution)
             vals.setdefault("pull_request_ids", [Command.set(self.pull_request_ids.ids)])
+            vals.setdefault("actual_hours", self.actual_hours)
 
     @api.model
     def _remove_closing_values(self, vals):
-        """Drop the Resolution and the pull requests from the values of a task
-        that is new work, as the next occurrence of a recurring task is, in
-        whatever stage it starts and whatever put them there.
+        """Drop the Resolution, the pull requests and the Actual Hours from the
+        values of a task that is new work, as the next occurrence of a recurring
+        task is, in whatever stage it starts and whatever put them there.
         """
         vals.pop("resolution", None)
         vals.pop("pull_request_ids", None)
+        vals.pop("actual_hours", None)
 
     def _clear_closing_values(self):
-        self.write({"resolution": False, "pull_request_ids": [Command.clear()]})
+        self.write({"resolution": False, "pull_request_ids": [Command.clear()], "actual_hours": 0})
 
     def _is_stage_kept_in(self, vals):
         return bool(self.stage_id) and vals.get("stage_id") == self.stage_id.id
@@ -747,15 +817,45 @@ class ProjectTask(models.Model):
             )
         ]
 
-    def _restore_given_estimates(self, vals_list):
+    def _restore_given_estimates(self, vals_list, former_coefficients=None):
         """Give each task back the Estimate its values set where the inverse of
         display_name, run after the stored fields, changed it: hr_timesheet reads
         one from a title such as "Fix 2h". An Estimate of zero is none given.
+
+        The write of the title's hours empties the Estimate Coefficient, as a
+        write of the Estimate without one. It goes back: with an Estimate given
+        back, the one the values set, else former_coefficients[task id], the
+        task's before the write (_get_former_coefficients), else the one it
+        holds now; with the title's hours kept, the one the values set, if
+        any, as it came with them. Sudo: a portal user who gives an Estimate
+        neither reads nor writes it.
         """
+        coefficient_field = self._fields["estimate_coefficient"]
         for task, vals in zip(self, vals_list):
+            if "display_name" not in vals:
+                continue
             given_hours = vals.get("allocated_hours")
-            if "display_name" in vals and given_hours and task.allocated_hours != given_hours:
+            if given_hours and task.allocated_hours != given_hours:
+                given_coefficient = vals.get(
+                    "estimate_coefficient",
+                    (former_coefficients or {}).get(task.id, task.sudo().estimate_coefficient),
+                )
                 task.allocated_hours = given_hours
+            elif "estimate_coefficient" in vals:
+                given_coefficient = vals["estimate_coefficient"]
+            else:
+                continue
+            given_coefficient = coefficient_field.convert_to_cache(given_coefficient, task)
+            if task.sudo().estimate_coefficient != given_coefficient:
+                task.sudo().estimate_coefficient = given_coefficient
+
+    def _get_former_coefficients(self, vals):
+        """Return {task id: Estimate Coefficient} before a write of vals that
+        _restore_given_estimates may undo the title's hours of.
+        """
+        if "display_name" not in vals or not vals.get("allocated_hours"):
+            return {}
+        return {task.id: task.estimate_coefficient for task in self.sudo()}
 
     def _get_former_projects_and_stages(self, vals):
         """Return {task id: (project, stage)} for the tasks vals may move to
@@ -797,6 +897,22 @@ class ProjectTask(models.Model):
             lambda record: record.id in former_projects_and_stages
             and (record.project_id, record.stage_id) != former_projects_and_stages[record.id]
         )
+
+    def _filter_reestimated_by(self, vals):
+        """Return the tasks with an Estimate Coefficient whose Estimate vals
+        changes without setting it: the coefficient priced the former Estimate.
+        The new Estimate is compared by equality with the stored one, as the
+        field stores it. Read in sudo: a portal user who gives an Estimate may
+        not read the coefficient.
+        """
+        if "allocated_hours" not in vals or "estimate_coefficient" in vals:
+            return self.browse()
+        allocated_hours_field = self._fields["allocated_hours"]
+        reestimated_tasks = self.sudo().filtered(
+            lambda record: record.estimate_coefficient
+            and record.allocated_hours != allocated_hours_field.convert_to_cache(vals["allocated_hours"], record)
+        )
+        return self.browse(reestimated_tasks.ids)
 
     def _get_former_modules(self, vals):
         if "module_ids" not in vals:
@@ -907,6 +1023,106 @@ class ProjectTask(models.Model):
                 self.filtered(lambda record: not record.allocated_hours > 0),
             ),
         ]
+
+    def _apply_actual_hours_rule(self, name_field="display_name"):
+        """Run on tasks that just entered a stage. Sudo: a user can write a
+        task of a project they cannot read.
+        """
+        self.sudo()._filter_actual_hours_rule_tasks()._check_actual_hours(name_field)
+
+    def _filter_actual_hours_rule_tasks(self):
+        return self._filter_rule_tasks().filtered(
+            lambda record: record.stage_id in record.project_id.actual_hours_required_states
+        )
+
+    def _check_actual_hours(self, name_field="display_name"):
+        # not above zero: a NaN stored by SQL is neither above nor below it
+        tasks = self.filtered(lambda record: not record.actual_hours > 0)
+        if tasks:
+            raise ValidationError(
+                self.env._(
+                    "Enter Actual Hours above zero: a task enters this stage only with them.\nTasks: %s",
+                    ", ".join(tasks.mapped(name_field)),
+                )
+            )
+
+    @api.model
+    def get_estimate_coefficient(self, tag_ids, task_type, user_ids):
+        """Return the coefficient an estimate of a task with these tag ids and
+        task type, done by these user ids, applies to its anchor price: the
+        median, over their newest closed tasks with Actual Hours, an Estimate
+        and an Estimate Coefficient, of the actual hours over the anchor price
+        each estimate came from (the Estimate divided by its Estimate
+        Coefficient). A task without a coefficient was not priced from the
+        anchors, and one closed as No change did not do the work priced: neither
+        counts. Closed is Odoo's Done or Cancelled state; the newest are those
+        of the latest stage update, which Odoo also sets on a change of state.
+
+        The tasks come from the first level with enough of them: 1 every tag
+        and the type, 2 a tag and the type, 3 the type, 4 any. Without enough
+        at any level the coefficient is 1.0 and the level False.
+
+        Runs as the caller, access rules applied: a task they cannot read is
+        not counted, and an internal user who reads none gets 1.0. A portal
+        user is refused, as core refuses them a search on fields they cannot
+        read.
+
+        Returns {"coefficient", "count", "level", "task_keys"}: the number of
+        the tasks used, and their keys (else names), newest first.
+        """
+        # SQL can store NaN and infinity past the constraints; PostgreSQL sorts NaN above
+        # Infinity, so the < inf terms leave both out before they take a slot of the limit
+        base_domain = [
+            # explicit: a caller's active_test=False would count archived tasks
+            ("active", "=", True),
+            ("is_closed", "=", True),
+            ("user_ids", "in", user_ids),
+            ("actual_hours", ">", 0),
+            ("actual_hours", "<", math.inf),
+            ("allocated_hours", ">", 0),
+            ("allocated_hours", "<", math.inf),
+            ("estimate_coefficient", ">", 0),
+            ("estimate_coefficient", "<", math.inf),
+            # != keeps the tasks without a Resolution: the ORM adds OR resolution IS NULL
+            ("resolution", "!=", "no_change"),
+            # a task converted into a template keeps its state and its hours, but is no work done
+            ("has_template_ancestor", "=", False),
+            ("has_project_template", "=", False),
+        ]
+        tasks = self.browse()
+        for level, level_domain in self._get_estimate_coefficient_levels(tag_ids, task_type):
+            tasks = self.search(
+                base_domain + level_domain,
+                order="date_last_stage_update desc, id desc",
+                limit=ESTIMATE_COEFFICIENT_MAX_TASKS,
+            )
+            if len(tasks) >= ESTIMATE_COEFFICIENT_MIN_TASKS:
+                task_coefficients = [
+                    task.actual_hours * task.estimate_coefficient / task.allocated_hours for task in tasks
+                ]
+                return tasks._get_estimate_coefficient_values(statistics.median(task_coefficients), level)
+        return tasks._get_estimate_coefficient_values(1.0, False)
+
+    @api.model
+    def _get_estimate_coefficient_levels(self, tag_ids, task_type):
+        """Return [(level, domain)], the narrowest first."""
+        levels = []
+        if tag_ids and task_type:
+            every_tag_domain = [("tag_ids", "in", [tag_id]) for tag_id in tag_ids]
+            levels.append((1, every_tag_domain + [("task_type", "=", task_type)]))
+            levels.append((2, [("tag_ids", "in", tag_ids), ("task_type", "=", task_type)]))
+        if task_type:
+            levels.append((3, [("task_type", "=", task_type)]))
+        levels.append((4, []))
+        return levels
+
+    def _get_estimate_coefficient_values(self, coefficient, level):
+        return {
+            "coefficient": coefficient,
+            "count": len(self),
+            "level": level,
+            "task_keys": [task.key or task.display_name for task in self],
+        }
 
     @api.model
     def _get_task_fname(self):
