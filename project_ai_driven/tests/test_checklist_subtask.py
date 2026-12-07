@@ -22,8 +22,24 @@ NO_PROJECT_REFUSAL = (
     " can convert it into a sub-task."
 )
 NO_PROJECT_ACCESS_REFUSAL = (
-    "On a task of a project you have no access to, only the assignee of a checklist item"
+    "On a task of the project %s, which you have no access to, only the assignee of a checklist item"
     " can convert it into a sub-task."
+)
+NO_PROJECTS_ACCESS_REFUSAL = (
+    "On a task of the projects %s, which you have no access to, only the assignee of a checklist item"
+    " can convert it into a sub-task."
+)
+NO_TASK_CREATION = (
+    "You may not create tasks in the project %s, so you cannot convert its checklist items into sub-tasks."
+)
+NO_TASK_CREATION_IN_PROJECTS = (
+    "You may not create tasks in the projects %s, so you cannot convert their checklist items into sub-tasks."
+)
+NO_SUBTASK_CREATION = (
+    "You may not create sub-tasks of the task %s, so you cannot convert its checklist items into sub-tasks."
+)
+NO_SUBTASK_CREATION_OF_TASKS = (
+    "You may not create sub-tasks of the tasks %s, so you cannot convert their checklist items into sub-tasks."
 )
 CONVERT_CONFIRMATION = "Convert this item into a sub-task of the task? The item is deleted."
 
@@ -63,12 +79,12 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
             },
         )
 
-    def _create_task_of_team_project(self, privacy_visibility):
+    def _create_task_of_team_project(self, privacy_visibility, project_name="Team Project"):
         """A task assigned to the developer and the reviewer, neither of them a
         team member of its project.
         """
         project = self.env["project.project"].create(
-            {"name": "Team Project", "privacy_visibility": privacy_visibility, "user_id": self.user_lead.id},
+            {"name": project_name, "privacy_visibility": privacy_visibility, "user_id": self.user_lead.id},
         )
         return self.env["project.task"].create(
             {
@@ -89,6 +105,18 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
         )
         self._create_stage("Other Company Backlog", 1, project=project)
         return self.env["project.task"].create({"name": "Other Company Task", "project_id": project.id})
+
+    def _permit_task_access(self, name, domain, operation):
+        """A permission another module adds to project.task for project users."""
+        return self.env["ir.access"].create(
+            {
+                "name": name,
+                "model_id": self.env["ir.model"]._get_id("project.task"),
+                "group_id": self.env.ref("project.group_project_user").id,
+                "operation": operation,
+                "domain": domain,
+            },
+        )
 
     def _subtasks(self, task):
         return self.env["project.task"].search([("parent_id", "=", task.id)])
@@ -360,7 +388,7 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
                 item = self._new_item(task_id=task.id)
                 self.assertFalse(item.with_user(self.reviewer).can_convert, "no button for the reviewer")
                 with unittest.TestCase.assertRaisesRegex(
-                    self, UserError, "^%s$" % re.escape(NO_PROJECT_ACCESS_REFUSAL)
+                    self, UserError, "^%s$" % re.escape(NO_PROJECT_ACCESS_REFUSAL % "Team Project")
                 ):
                     item.with_user(self.reviewer).action_convert_to_subtask()
                 self.assertLeftInPlace(item, task)
@@ -388,6 +416,191 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
         subtask = self._subtasks(task)
         self.assertRecordValues(subtask, [{"project_id": task.project_id.id, "user_ids": self.user_dev.ids}])
         self.assertNoteLinks(task, "Write the migration", subtask, self.reviewer)
+
+    def test_items_of_several_projects_the_reviewer_cannot_read_are_refused_naming_each_project(self):
+        first_task = self._create_task_of_team_project("followers")
+        second_task = self._create_task_of_team_project("followers", project_name="Second Team Project")
+        items = self._new_item(task_id=first_task.id) | self._new_item(task_id=second_task.id)
+        refusal = NO_PROJECTS_ACCESS_REFUSAL % "Team Project, Second Team Project"
+        with unittest.TestCase.assertRaisesRegex(self, UserError, "^%s$" % re.escape(refusal)):
+            items.with_user(self.reviewer).action_convert_to_subtask()
+        for item, task in zip(items, (first_task, second_task)):
+            self.assertLeftInPlace(item, task)
+
+    def test_a_task_access_another_module_adds_lets_a_reviewer_outside_a_team_project_convert(self):
+        task = self._create_task_of_team_project("followers")
+        self._permit_task_access("Tasks a module opens", "[('project_id', '=', %d)]" % task.project_id.id, "cr")
+        item = self._new_item(task_id=task.id)
+        self.assertTrue(item.with_user(self.reviewer).can_convert)
+        item.with_user(self.reviewer).action_convert_to_subtask()
+        self.assertFalse(item.exists())
+        self.assertRecordValues(
+            self._subtasks(task), [{"project_id": task.project_id.id, "user_ids": self.user_dev.ids}]
+        )
+
+    def test_a_task_access_opening_the_tasks_to_read_only_leaves_the_reviewer_refused(self):
+        task = self._create_task_of_team_project("followers")
+        self._permit_task_access("Tasks a module opens", "[('project_id', '=', %d)]" % task.project_id.id, "r")
+        item = self._new_item(task_id=task.id)
+        self.assertFalse(item.with_user(self.reviewer).can_convert, "no button")
+        refusal = NO_PROJECT_ACCESS_REFUSAL % "Team Project"
+        with unittest.TestCase.assertRaisesRegex(self, UserError, "^%s$" % re.escape(refusal)):
+            item.with_user(self.reviewer).action_convert_to_subtask()
+        self.assertLeftInPlace(item, task)
+
+    def test_a_task_access_opening_task_creation_only_lets_the_reviewer_convert_as_a_follower_of_the_subtask(self):
+        # Odoo 20 subscribes the creator of a task before anything reads it: a follower reads it
+        task = self._create_task_of_team_project("followers")
+        self._permit_task_access("Tasks a module opens", "[('project_id', '=', %d)]" % task.project_id.id, "c")
+        item = self._new_item(task_id=task.id)
+        self.assertTrue(item.with_user(self.reviewer).can_convert)
+        item.with_user(self.reviewer).action_convert_to_subtask_open()
+        self.assertFalse(item.exists())
+        subtask = self._subtasks(task)
+        self.assertIn(self.reviewer.partner_id, subtask.message_partner_ids)
+        self.assertTrue(subtask.with_user(self.reviewer).has_access("read"))
+
+    def test_a_task_access_on_the_current_company_is_evaluated_for_the_companies_selected(self):
+        other_company = self.env["res.company"].create({"name": "Other Company"})
+        self.reviewer.company_ids = [Command.link(other_company.id)]
+        task = self._create_task_of_team_project("followers")
+        task.project_id.company_id = self.env.company
+        self._permit_task_access(
+            "Tasks a module opens",
+            "[('project_id', '=', %d), ('company_id', '=', company_id)]" % task.project_id.id,
+            "cr",
+        )
+        item = self._new_item(task_id=task.id).with_user(self.reviewer)
+        main_company_first, other_company_first = (
+            (self.env.company | other_company).ids,
+            (other_company | self.env.company).ids,
+        )
+        self.assertTrue(item.with_context(allowed_company_ids=main_company_first).can_convert)
+        self.assertFalse(
+            item.with_context(allowed_company_ids=other_company_first).can_convert,
+            "the access is that of the current company",
+        )
+
+    def test_a_task_access_searching_a_hierarchy_of_companies_is_followed(self):
+        task = self._create_task_of_team_project("followers")
+        task.project_id.company_id = self.env.company
+        other_company = self.env["res.company"].create({"name": "Other Company"})
+        access = self._permit_task_access(
+            "Tasks a module opens", "[('company_id', 'child_of', [%d])]" % other_company.id, "cr"
+        )
+        item = self._new_item(task_id=task.id)
+        self.assertFalse(item.with_user(self.reviewer).can_convert, "not a task of that company")
+        access.domain = "[('company_id', 'child_of', company_ids)]"
+        self.assertTrue(item.with_user(self.reviewer).can_convert)
+        item.with_user(self.reviewer).action_convert_to_subtask()
+        self.assertEqual(self._subtasks(task).user_ids, self.user_dev)
+
+    def test_a_task_access_placing_tasks_under_a_task_is_followed_for_its_sub_tasks(self):
+        task = self._create_task_of_team_project("followers")
+        other_task = self._create_task_of_team_project("followers", project_name="Other Team Project")
+        item = self._new_item(task_id=task.id)
+        for domain, can_convert in (
+            ("[('id', 'child_of', [%d])]" % other_task.id, False),
+            ("[('id', 'parent_of', [%d])]" % task.id, False),
+            ("[('parent_id', 'child_of', [%d])]" % task.id, True),
+            ("[('id', 'child_of', [%d])]" % task.id, True),
+        ):
+            with self.subTest(domain=domain):
+                access = self._permit_task_access("Tasks under a task", domain, "cr")
+                self.assertEqual(item.with_user(self.reviewer).can_convert, can_convert)
+                access.unlink()
+        self._permit_task_access("Tasks under a task", "[('id', 'child_of', [%d])]" % task.id, "cr")
+        item.with_user(self.reviewer).action_convert_to_subtask()
+        self.assertEqual(self._subtasks(task).user_ids, self.user_dev)
+
+    def test_a_task_access_on_the_creator_lets_the_reviewer_create_the_subtask(self):
+        task = self._create_task_of_team_project("followers")
+        self._permit_task_access("Tasks a module opens", "[('create_uid', '=', user.id)]", "cr")
+        item = self._new_item(task_id=task.id)
+        self.assertTrue(item.with_user(self.reviewer).can_convert)
+        item.with_user(self.reviewer).action_convert_to_subtask()
+        self.assertEqual(self._subtasks(task).create_uid, self.reviewer)
+
+    def test_a_restriction_another_module_adds_refuses_the_assignee_before_anything_is_created(self):
+        other_project = self.env["project.project"].create({"name": "Other Project", "type_ids": [Command.clear()]})
+        other_task = self.env["project.task"].create({"name": "Other Task", "project_id": other_project.id})
+        self._restrict_task_access(
+            "No task created in these projects",
+            "[('project_id', 'not in', %s)]" % [self.project.id, other_project.id],
+            "c",
+        )
+        item, other_item = self._new_item(), self._new_item(task_id=other_task.id)
+        self.assertFalse(item.with_user(self.user_dev).can_convert, "no button for its assignee")
+        cases = (
+            (item, NO_TASK_CREATION % "AI-driven Project"),
+            (item | other_item, NO_TASK_CREATION_IN_PROJECTS % "AI-driven Project, Other Project"),
+        )
+        for items, refusal in cases:
+            with self.subTest(refusal=refusal):
+                with unittest.TestCase.assertRaisesRegex(self, UserError, "^%s$" % re.escape(refusal)):
+                    items.with_user(self.user_dev).action_convert_to_subtask()
+                self.assertLeftInPlace(item, self.task)
+                self.assertLeftInPlace(other_item, other_task)
+
+    def test_a_restriction_on_reading_the_subtask_refuses_the_conversion(self):
+        self._restrict_task_access("No sub-task read", "[('parent_id', '=', False)]", "r")
+        item = self._new_item()
+        self.assertFalse(item.with_user(self.user_dev).can_convert, "no button for its assignee")
+        refusal = NO_TASK_CREATION % "AI-driven Project"
+        with unittest.TestCase.assertRaisesRegex(self, UserError, "^%s$" % re.escape(refusal)):
+            item.with_user(self.user_dev).action_convert_to_subtask()
+        self.assertLeftInPlace(item, self.task)
+
+    def test_a_user_without_the_right_to_create_tasks_is_refused_the_conversion(self):
+        self._restrict_task_access("No task created", "[(0, '=', 1)]", "c")
+        item = self._new_item()
+        self.assertFalse(item.with_user(self.user_dev).can_convert, "no button for its assignee")
+        refusal = NO_TASK_CREATION % "AI-driven Project"
+        with unittest.TestCase.assertRaisesRegex(self, UserError, "^%s$" % re.escape(refusal)):
+            item.with_user(self.user_dev).action_convert_to_subtask()
+        self.assertLeftInPlace(item, self.task)
+
+    def test_a_restriction_on_templates_without_project_is_refused_naming_the_templates(self):
+        self._restrict_task_access("No template created", "[('is_template', '=', False)]", "c")
+        first_template = self._create_template_without_project()
+        second_template = self._create_template_without_project()
+        second_template.name = "Second Template without Project"
+        first_item = self._new_item(task_id=first_template.id)
+        second_item = self._new_item(task_id=second_template.id)
+        self.assertFalse(first_item.with_user(self.user_dev).can_convert, "no button for its assignee")
+        cases = (
+            (first_item, NO_SUBTASK_CREATION % "Template without Project"),
+            (
+                first_item | second_item,
+                NO_SUBTASK_CREATION_OF_TASKS % "Template without Project, Second Template without Project",
+            ),
+        )
+        for items, refusal in cases:
+            with self.subTest(refusal=refusal):
+                with unittest.TestCase.assertRaisesRegex(self, UserError, "^%s$" % re.escape(refusal)):
+                    items.with_user(self.user_dev).action_convert_to_subtask()
+                self.assertLeftInPlace(first_item, first_template)
+                self.assertLeftInPlace(second_item, second_template)
+
+    def test_a_conversion_in_sudo_takes_no_access_of_the_user_to_tasks(self):
+        # as core's create in sudo: an integration converting for the reviewer
+        task = self._create_task_of_team_project("followers")
+        item = self._new_item(task_id=task.id)
+        as_reviewer_in_sudo = item.with_user(self.reviewer).sudo()
+        self.assertTrue(as_reviewer_in_sudo.can_convert)
+        as_reviewer_in_sudo.action_convert_to_subtask()
+        self.assertFalse(item.exists())
+        self.assertEqual(self._subtasks(task).user_ids, self.user_dev)
+
+    def test_computing_the_right_to_convert_in_an_onchange_adds_no_subtask_to_the_task(self):
+        item = self._new_item()
+        as_assignee = self.task.with_user(self.user_dev)
+        task_in_onchange = as_assignee.new(
+            {"checklist_item_ids": [Command.update(item.id, {"name": "Renamed in the form"})]}, origin=as_assignee
+        )
+        self.assertTrue(task_in_onchange.checklist_item_ids.can_convert)
+        self.assertFalse(task_in_onchange.child_ids)
+        self.assertFalse(as_assignee.child_ids)
 
     def test_the_subtask_takes_no_default_of_the_calling_view(self):
         self.project.allow_milestones = True
