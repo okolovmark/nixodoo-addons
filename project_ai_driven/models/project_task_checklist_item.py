@@ -301,10 +301,25 @@ class ProjectTaskChecklistItem(models.Model):
         task_model = self.env["project.task"]
         create_domain = self._resolve_subtask_hierarchy(task_model._access_domain("create"))
         read_domain = self._resolve_subtask_hierarchy(task_model._access_domain("read"))
-        return self.filtered(
-            lambda record: not record._new_subtask().filtered_domain(create_domain)
-            or not record._new_subtask(followed=True).filtered_domain(read_domain)
-        )
+        # the defaults core gives a new task that new() does not: state is computed, and its compute sets none
+        defaults = task_model.with_context(clean_context(self.env.context)).default_get(["state"])
+        # each domain evaluated once over the sub-tasks of every item: a condition may need a query
+        new_subtasks = [
+            (record._new_subtask(defaults), record._new_subtask(defaults, followed=True)) for record in self
+        ]
+        # in the environment of the new sub-tasks, which holds their values
+        no_subtask = new_subtasks[0][0].browse()
+        created_subtasks = no_subtask.concat(created for created, _followed in new_subtasks)
+        followed_subtasks = no_subtask.concat(followed for _created, followed in new_subtasks)
+        creatable_subtasks = created_subtasks.filtered_domain(create_domain)
+        readable_subtasks = followed_subtasks.filtered_domain(read_domain)
+        refused_items = {
+            record
+            for record, (created, followed) in zip(self, new_subtasks)
+            if created not in creatable_subtasks or followed not in readable_subtasks
+        }
+        # filtered, not browse: an onchange's items are new records
+        return self.filtered(lambda record: record in refused_items)
 
     @api.model
     def _resolve_subtask_hierarchy(self, task_domain):
@@ -325,10 +340,10 @@ class ProjectTaskChecklistItem(models.Model):
 
         return task_domain.map_conditions(resolve)
 
-    def _new_subtask(self, followed=False):
+    def _new_subtask(self, defaults, followed=False):
         """The sub-task of the item, not saved, as core holds it when it checks
-        an access: its values as _convert_to_subtasks gives them, its creator,
-        and the company core computes from its project or its parent;
+        an access: defaults, its values as _convert_to_subtasks gives them, its
+        creator, and the company core computes from its project or its parent;
         followed, the followers it has once created. The parent saved, as an
         onchange's task would list the sub-task among its children. In sudo,
         so that only the access domains evaluated on it judge the user.
@@ -336,6 +351,7 @@ class ProjectTaskChecklistItem(models.Model):
         self.ensure_one()
         parent = self.task_id._origin.sudo()
         values = {
+            **defaults,
             **self._get_subtask_values(),
             "parent_id": parent.id,
             "project_id": parent.project_id.id,

@@ -542,6 +542,21 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
                 self.assertLeftInPlace(item, self.task)
                 self.assertLeftInPlace(other_item, other_task)
 
+    def test_a_restriction_on_the_state_of_a_new_task_lets_the_conversion_through(self):
+        """Core creates the sub-task In Progress, a default new() leaves unset: the rule reads it so."""
+        self._restrict_task_access("Open tasks only", "[('state', '=', '01_in_progress')]", "c")
+        item = self._new_item()
+        self.assertTrue(item.with_user(self.user_dev).can_convert)
+        item.with_user(self.user_dev).action_convert_to_subtask()
+        self.assertEqual(self._subtasks(self.task).state, "01_in_progress")
+
+    def test_items_read_together_are_judged_each_by_its_own_subtask(self):
+        other_project = self.env["project.project"].create({"name": "Other Project", "type_ids": [Command.clear()]})
+        other_task = self.env["project.task"].create({"name": "Other Task", "project_id": other_project.id})
+        self._restrict_task_access("No task created there", "[('project_id', '!=', %d)]" % other_project.id, "c")
+        items = self._new_item() | self._new_item(task_id=other_task.id)
+        self.assertEqual(items.with_user(self.user_dev).mapped("can_convert"), [True, False])
+
     def test_a_restriction_on_reading_the_subtask_refuses_the_conversion(self):
         self._restrict_task_access("No sub-task read", "[('parent_id', '=', False)]", "r")
         item = self._new_item()
