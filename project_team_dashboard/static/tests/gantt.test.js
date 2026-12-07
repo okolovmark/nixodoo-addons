@@ -803,6 +803,24 @@ describe("GanttView", () => {
         expect(getComputedStyle(tooltip).borderTopStyle).toBe("none");
     });
 
+    test("an overdue bar that overlaps another keeps its solid outline, the other one is dashed", async () => {
+        serveGanttData([], () => {
+            const payload = makePayload();
+            // Alice's overdue design runs into her build
+            payload.tasks[0].planned_date_end = "2026-11-20 17:00:00";
+            return payload;
+        });
+        await mountGantt();
+        const overdue = queryOne(".o_gantt_timeline .vis-item[data-id='ut_7_1']");
+        const build = queryOne(".o_gantt_timeline .vis-item[data-id='ut_7_2']");
+        expect(overdue).toHaveClass(["gantt-overdue", "gantt-overlap"]);
+        expect(build).toHaveClass("gantt-overlap");
+        expect(build).not.toHaveClass("gantt-overdue");
+        expect(getComputedStyle(overdue).borderStyle).toBe("solid");
+        expect(getComputedStyle(build).borderStyle).toBe("dashed");
+        expect(getComputedStyle(overdue).borderColor).toBe(getComputedStyle(build).borderColor);
+    });
+
     test("a bar with its progress label is as high as a bar without", async () => {
         serveGanttData([], () => {
             const payload = makePayload();
