@@ -1,7 +1,7 @@
 * On a project, switch on **AI-driven Project** (*Settings* tab, *Tasks
   Management*) to show the Technical Solution, Pull Requests and Sessions
-  tabs and the Resolution on its tasks, and to hide the core priority star
-  on them.
+  tabs, the Resolution and Actual Hours on its tasks, and to hide the core
+  priority star on them.
 * Below it, a system administrator (``base.group_system``) switches on
   **Develops This Odoo** on the one AI-driven project whose tasks change
   this Odoo database: its tasks show their Modules. The setting is shown to
@@ -18,6 +18,10 @@
   task enters only with a task type and an estimate above zero hours. Only
   stages of the project can be picked. Leave it empty to switch the estimate
   rule off.
+* Below that, **Stages Requiring Actual Hours** lists the stages a task
+  enters only with Actual Hours above zero; timesheet hours do not count.
+  Only stages of the project can be picked. Leave it empty to switch the
+  actual hours rule off.
 * What creates a task straight into a stage of that second list without
   both values is refused there: an email to the alias of the project, which
   gives neither value; a sales order line that creates a task, which gives
@@ -27,6 +31,11 @@
   A copy that keeps the stage of its source, a plain Duplicate or the
   duplication of a project, takes the type and the estimate of its source,
   so it is refused only where its source sits in such a stage without them.
+* The same holds for the third list: an email to the alias, a sales order
+  line and the kanban quick create give no Actual Hours, so they are refused
+  in its stages. A copy that keeps the stage of its source takes its Actual
+  Hours, so it is refused only where its source sits in such a stage
+  without them.
 * Checklist items, question rows, session rows and test cases are managed
   by users with the **User** access of *Project* (Settings > Users, the
   *Access Rights* tab of a user). Such a user reads the lines of the tasks

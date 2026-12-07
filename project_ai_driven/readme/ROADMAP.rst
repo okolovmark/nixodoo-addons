@@ -7,28 +7,32 @@
   added to the task only once it is installed in the database.
 * Deleting a module from the module list, which Odoo refuses for a module
   installed or about to be, takes it off every task that held it.
-* The closing rule and the estimate rule are checked on the tasks of a write
-  that names their stage or their project, but for a sub-task given a parent
+* The three stage rules are checked on the tasks of a write that names
+  their stage or their project, but for a sub-task given a parent
   with the project and the stage that follow from it. A stage recomputed
   for another reason is not checked, as for a sub-task whose parent changes
   project or that gets another parent.
 * A module that writes a task's new project on its own, before the other
-  values of the same write, runs both rules before the Resolution, the task
-  type and the estimate of that write arrive. Setting them in an earlier
-  write avoids it.
-* Neither rule is run when a stage gets marked or a project gets flagged,
-  nor on the next occurrence of a recurring task, so a task can sit in a
-  marked stage without what the stage requires: a Resolution, a pull
-  request, a task type or an estimate. Such a task cannot be duplicated, and
-  it stops the duplication of its project, until it gets it.
-* The next occurrence of a recurring task is exempt from both rules by a
+  values of the same write, runs the rules before the Resolution, the task
+  type, the estimate and the Actual Hours of that write arrive. Setting them
+  in an earlier write avoids it.
+* No rule is run when a stage gets marked or a project gets flagged, nor on
+  the next occurrence of a recurring task, so a task can sit in a marked
+  stage without what the stage requires: a Resolution, a pull request, a
+  task type, an estimate or Actual Hours. Such a task cannot be duplicated,
+  and it stops the duplication of its project, until it gets it.
+* A duplicated project copies its closed tasks with their Actual Hours, and
+  each copy gets the time of the copy as its last stage update: the copies
+  count again in ``get_estimate_coefficient``, as the most recently closed
+  tasks of their assignees, while they are among the newest 30.
+* The next occurrence of a recurring task is exempt from the rules by a
   key in the context of its creation: a task that an automation of an
   administrator, run on creation, creates inside that creation is exempt
   too.
 * A checklist item is not converted into a sub-task while the first unfolded
-  stage of its AI-driven project is marked for either rule: the sub-task
-  enters that stage without a Resolution, a task type or an estimate. The
-  item stays. An item of a template converts.
+  stage of its AI-driven project is marked for a stage rule: the sub-task
+  enters that stage without a Resolution, a task type, an estimate or
+  Actual Hours. The item stays. An item of a template converts.
 * The priority star is hidden on the views the description lists. The
   portal keeps it: the project sharing views, the task list and the task
   page.
@@ -43,7 +47,7 @@
   nothing.
 * Leaving template status is not a change of stage: a task template undone,
   and the tasks of a project template turned back into a project, keep
-  their stage unchecked by either rule.
+  their stage unchecked by the rules.
 * A sub-task that sits in a marked stage without what the stage requires
   stops a project template being made from its project, as it stops the
   duplication of the project: core creates its copy in that project first.

@@ -60,6 +60,10 @@ On the task form, which opens on Description:
 * **Task Type** and **Estimate** (AI-driven projects): set both before
   moving the task to a stage that requires them. The refusal names what is
   missing.
+* **Actual Hours** (AI-driven projects), after the Estimate: the focused
+  hours the task took to done, in hours and minutes, waits on other people
+  left out. Fill them before moving the task to a stage that requires them;
+  logged timesheets do not fill them.
 
 In the kanban view of an AI-driven project, the quick create of a column
 shows **Task Type** and **Estimate** after the assignees. In a column whose
@@ -121,6 +125,26 @@ link adds a second pull request to the task. The estimate is written to
 ``allocated_hours`` and the type to ``task_type``; a ``tshirt_estimate``
 sent with them is ignored. The estimate is a finite number: a NaN or an
 infinity is refused, in any project.
+
+A tool that estimates a task calls ``get_estimate_coefficient`` on
+``project.task`` with the ids of the task's tags, its ``task_type`` and the
+ids of the users who will do it, then writes the anchor price times the
+returned ``coefficient`` to ``allocated_hours`` and that coefficient to
+``estimate_coefficient``, in one write. Over XML-RPC, for a task tagged 3 and
+7, of type Feature, for user 12::
+
+    models.execute_kw(
+        db, uid, password, "project.task", "get_estimate_coefficient",
+        [[3, 7], "feature", [12]],
+    )
+    # {"coefficient": 1.4, "count": 30, "level": 2,
+    #  "task_keys": ["PROJ-41", "PROJ-38", ...]}
+
+``[]`` and ``False`` stand for no tags and no type. An Estimate typed by
+hand, or written without ``estimate_coefficient``, leaves the coefficient
+empty: such a task does not count in the next coefficient. When the task is
+done, the tool writes its focused hours to ``actual_hours``, in the write
+that moves it to a stage that requires them or before it.
 
 A tool that records the modules of a task over RPC, as a project user, first
 reads ``develops_this_odoo`` on the task and goes on only when it is

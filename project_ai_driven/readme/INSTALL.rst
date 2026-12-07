@@ -168,3 +168,15 @@ The update to 20.0.2.22.0 has no migration and writes nothing on existing
 records. From it the kanban card of a task names the completion of its test
 cases *Test cases*, no longer *Your Test cases*: the figure counts every
 case of the task, whoever reads it.
+
+The update to 20.0.2.29.0 has no migration and writes no task. It adds
+**Actual Hours** (``actual_hours``) and the **Estimate Coefficient**
+(``estimate_coefficient``) to tasks, with their columns, both empty on the
+existing tasks, and **Stages Requiring Actual Hours** to projects, with the
+table ``project_actual_hours_required``; no stage is marked. A database
+upgraded from 16.0.2.31.0 or later keeps the coefficients and the marked
+stages it has, under the same names: on 16.0.2.31.0 every task got a
+coefficient of 1.0, which counts in ``get_estimate_coefficient`` until a
+write changes its Estimate without one. A tool or a script that changes an
+Estimate priced from the anchors sends ``estimate_coefficient`` in the same
+write; without it the coefficient is emptied.

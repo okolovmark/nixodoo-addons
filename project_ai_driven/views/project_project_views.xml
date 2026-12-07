@@ -55,6 +55,19 @@
                         options="{'no_create': True}"
                     />
                 </setting>
+                <setting
+                    class="col-lg-12"
+                    id="actual_hours_required_states_setting"
+                    help="A task enters these stages only with Actual Hours above zero; timesheet hours do not count"
+                    invisible="not is_ai_driven"
+                >
+                    <field
+                        name="actual_hours_required_states"
+                        widget="many2many_tags"
+                        domain="[('project_ids', '=', id)]"
+                        options="{'no_create': True}"
+                    />
+                </setting>
             </xpath>
         </field>
     </record>

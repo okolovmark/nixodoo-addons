@@ -164,6 +164,12 @@
             <xpath expr="//field[@name='tag_ids']" position="before">
                 <field name="priority_level" string="Priority" />
                 <field name="allocated_hours" string="Estimate" widget="float_time" />
+                <field
+                    name="actual_hours"
+                    widget="float_time"
+                    invisible="not is_ai_driven"
+                    required="is_actual_hours_required"
+                />
                 <field name="tshirt_estimate" />
                 <field name="task_type" string="Task Type" />
                 <field name="resolution" invisible="not is_ai_driven" />

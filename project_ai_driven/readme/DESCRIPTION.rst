@@ -3,8 +3,10 @@ clarifying questions as rows with their answers, the technical solution, a
 checklist and test cases per task, pull requests as records, the agent
 sessions that worked on a task, the project that develops this Odoo and the
 installed modules its tasks touch, the internal notes of tasks by category,
-and two rules on the stages a project marks: a Resolution to enter some, a
-task type and an estimate to enter others. The module also logs the stage
+the Actual Hours of a task and the estimate coefficient they give, and three
+rules on the stages a project marks: a Resolution to enter some, a task type
+and an estimate to enter others, Actual Hours to enter others again. The
+module also logs the stage
 changes of every task of the database, keeps the images of the texts of
 every task, question row and test case as attachments of the record holding
 the text, and gives every task a brief: the whole task in Markdown, in one
@@ -38,6 +40,23 @@ and open them by link.
   on the tasks of a project that uses timesheets, and an estimate given in
   the same save wins over the hours Task Logs reads from a title such as
   ``Fix 2h``.
+* **Actual Hours** (``actual_hours``): the focused hours the task took to
+  done, waits on other people not counted. On the form of a task of an
+  AI-driven project, after the Estimate, in hours and minutes; changes are
+  tracked. They are a finite number, zero or more, in any project: a
+  negative value, NaN and infinity are refused. A copy starts without them
+  unless it keeps the stage of its source; the next occurrence of a
+  recurring task and a task created from a template start without them.
+* **Estimate Coefficient** (``estimate_coefficient``): the factor the
+  estimate multiplied the anchor price by. Empty (zero) means the estimate
+  was not priced from the anchors, which is what a task created without one
+  has. It is on no view: the tool that sets the Estimate writes both over
+  RPC. A write that changes the Estimate without it empties it on each task
+  whose Estimate changes, a portal user's write included; writing the same
+  Estimate again keeps it, and so does an Estimate given back over the
+  hours of a title. Writing 0 or ``False`` empties it; a negative value,
+  NaN and infinity are refused. A copy and the next occurrence of a
+  recurring task take it as it is.
 * **UAT users** (``uat_user_ids``): the users who run the acceptance tests
   of the task, after the Assignees on the form of every task, picked as the
   Assignees are among the active internal users of the task's company; an
@@ -147,8 +166,8 @@ its task (``action_convert_to_subtask``):
   private task is refused, since Odoo 20 gives a private task no sub-task.
 * A refusal, of the user, of a private task, of a task the user may not
   change, of a reviewer who may not create the sub-task or of a first stage
-  that refuses the new sub-task under the closing rule or the estimate rule,
-  leaves the item as it was, without sub-task or note.
+  that refuses the new sub-task under a stage rule, leaves the item as it
+  was, without sub-task or note.
 
 **Test cases** (``project.task.testcase``)
 
@@ -322,20 +341,21 @@ and portal users have no access.
   instead.
 * **PR (old value)** (``pr_legacy``), read-only: text that a database
   upgraded from 16.0 holds there. Nothing on this branch writes it.
-* A copy that keeps the stage of its source takes the Resolution and the
-  pull requests of its source, unless the copy is given its own. That is a
+* A copy that keeps the stage of its source takes the Resolution, the pull
+  requests and the Actual Hours of its source, unless the copy is given its
+  own. That is a
   plain Duplicate, and every task of a duplicated project. A copy sent to
   another stage and the copy of a task without a stage take nothing. The
   next occurrence of a recurring task takes nothing either, in any stage: it
   is new work. The old value is never copied.
 * A task created from a template, a task template or the tasks of a project
-  created from a project template, takes neither, whatever stage it keeps,
+  created from a project template, takes none of them, whatever stage it keeps,
   and meets the closing rule as a new task: in a marked stage it is refused.
   A project template with a task sitting in a marked stage cannot be used
   until that task is moved. A plain Duplicate still takes both.
-* A project template made from a project keeps no Resolution and no pull
-  request of its tasks; the tasks of the project keep theirs. A task
-  converted to a template keeps its own.
+* A project template made from a project keeps no Resolution, no pull
+  request and no Actual Hours of its tasks; the tasks of the project keep
+  theirs. A task converted to a template keeps its own.
 
 **The closing rule**
 
@@ -377,8 +397,9 @@ any more and meets the rule, also where it keeps its stage.
 
 The next occurrence of a recurring task, created by Odoo when the task it
 repeats is set Done or Cancelled, enters the first stage of its project, or
-the stage of that task when the project lists none, unchecked by either rule,
-its sub-tasks included: a refusal would undo the change of state with it. The
+the stage of that task when the project lists none, unchecked by the three
+rules, its sub-tasks included: a refusal would undo the change of state with
+it. The
 task set Done or Cancelled is checked as any task, and so is the occurrence
 when it is moved into a marked stage later.
 
@@ -398,7 +419,8 @@ marked stage needs both in the values of its creation. Any other stage, a
 project that is not flagged AI-driven and a write that leaves the stage and
 the project as they are let everything through, so a task already sitting
 in a marked stage stays editable. No context key a caller sends skips the
-rule. A stage marked for both rules refuses for the Resolution first.
+rule. A stage marked for the closing rule too refuses for the Resolution
+first.
 Templates are outside this rule too, and so is the creation of the next
 occurrence of a recurring task (above).
 
@@ -419,7 +441,66 @@ error shows a portal user its message alone, without technical details;
 the quick create stays open with what was typed.
 
 The next occurrence of a recurring task is a copy of the task, so it
-carries its task type and its estimate.
+carries its task type and its estimate, and the Estimate Coefficient that
+estimate applied.
+
+**The actual hours rule**
+
+On an AI-driven project, **Stages Requiring Actual Hours**
+(``actual_hours_required_states``) marks stages. A task of that project
+enters a marked stage only with **Actual Hours** above zero: the hours of
+its timesheets and its Estimate do not count. On the form of a task in a
+marked stage, Actual Hours are required.
+
+The rule is checked where the other two are: on creation, and on a write of
+the stage or the project that leaves the task in another stage or another
+project, also one that keeps its stage. The hours may come in the same write
+as the stage, and a task created straight into a marked stage needs them in
+the values of its creation. Any other stage, a project that is not flagged
+AI-driven and a write that leaves the stage and the project as they are let
+everything through: a task already sitting in a marked stage stays editable,
+and its Actual Hours may be cleared there. The ``state`` of a task is not
+part of the rule: a task set Done outside the marked stages needs no Actual
+Hours. No context key a caller sends skips the rule. A stage marked for
+every rule refuses for the Resolution first, then for the type and the
+estimate, then for the Actual Hours. Templates are outside this rule too,
+and so is the creation of the next occurrence of a recurring task (above).
+The kanban quick create asks for no Actual Hours, so a column whose stage
+requires them refuses it.
+
+**The estimate coefficient** (``get_estimate_coefficient``)
+
+``get_estimate_coefficient(tag_ids, task_type, user_ids)`` on
+``project.task`` gives the Estimate Coefficient for an estimate of a task
+with these tags and this type, done by these users. It reads the closed
+tasks of any project (``state`` Done or Cancelled) that one of the users is
+assigned to, with Actual Hours, an Estimate and an Estimate Coefficient each
+finite and above zero, and takes the first of these levels with at least 5
+such tasks:
+
+1. every given tag and the type;
+2. at least one given tag and the type;
+3. the type;
+4. any task.
+
+A level that needs tags or a type is skipped when the call gives none.
+Tasks without a coefficient, tasks closed with the Resolution *No change*,
+archived tasks (also when the caller's context asks for archived records)
+and templates count at no level. Of that level it takes the 30 with the
+latest stage update, which Odoo also sets when the state changes, and
+returns the median of ``actual_hours * estimate_coefficient /
+allocated_hours``: the Actual Hours over the anchor price each estimate
+came from. With fewer than 5 at every level the coefficient is 1.0 and the
+level ``False``.
+
+The result is a dictionary: ``coefficient``, ``count`` (the tasks used),
+``level`` (1 to 4, or ``False``) and ``task_keys`` (their keys, the name of a
+task without one, the latest stage update first). Below 5, ``count`` and
+``task_keys`` are those of level 4. A task assigned to several of the
+users counts once; assigned to several people, it counts in the coefficient
+of each. The call runs with the caller's rights: a task they cannot read is
+not counted, and an internal user who reads none gets 1.0. A portal user is
+refused.
 
 **The project that develops this Odoo** (``project.project``)
 
@@ -653,13 +734,14 @@ A brief holds, in this order, each part only when it has something to show:
 
 * The header: the task's key (*Task keys* below), or ``#<id>`` for a task
   without one, and its title; then the project, the stage and since when,
-  the status (``state``), the task type, the estimate and its size, the
-  priority, the planned start, the deadline, the hours spent, the
-  assignees, the UAT users, the author and the creation date, the
-  Resolution, the modules on a task of the project that develops this Odoo,
-  the tags, and the link to the task form (``/odoo/project.task/<id>``).
-  The planned start and the hours spent show where a module declares their
-  fields (``planned_date_begin``, ``effective_hours``).
+  the status (``state``), the task type, the estimate with its size and
+  its Estimate Coefficient, the priority, the planned start, the deadline,
+  the Actual Hours, the timesheet hours, the assignees, the UAT users, the
+  author and the creation date, the Resolution, the modules on a task of the
+  project that develops this Odoo, the tags, and the link to the task form
+  (``/odoo/project.task/<id>``). A coefficient shows only next to an
+  Estimate. The planned start and the timesheet hours show where a module
+  declares their fields (``planned_date_begin``, ``effective_hours``).
 * Related tasks: the parent, the sub-tasks, the tasks it is blocked by and
   those it blocks, each with its key, title and stage.
 * Pull requests, with their state, merge date and deploy date.
@@ -857,9 +939,9 @@ client, ``/odoo/action-project.action_view_task/<id>``.
   of that project; its sub-tasks, which do not move, are left as they are.
 * Keys may skip numbers: a task draws its key as it is created, from a
   standard sequence that a refused or failed create does not take back. A
-  create refused by the closing rule, the estimate rule or an Estimate that
-  is no finite number names its tasks by their names alone, without the key
-  they drew.
+  create refused by a stage rule, or for an Estimate, Actual Hours or an
+  Estimate Coefficient out of their bounds, names its tasks by their names
+  alone, without the key they drew.
 * A copied task gets the next key of its own project, and none without a
   project: the copy keeps no key of its source. So does the next occurrence
   of a recurring task, and a task created from a template.
@@ -934,19 +1016,30 @@ The module's models, fields and selection values carry the names of the
 * A task opens on Description; Checklist, Technical Solution, Test Cases,
   Pull Requests and Sessions follow it. On 16.0 Checklist is the first tab.
 * **AI-driven Project**, **Develops This Odoo**, **Stages Requiring a
-  Resolution** and **Stages Requiring a Type and an Estimate** are settings
-  under *Tasks Management* on the project form.
+  Resolution**, **Stages Requiring a Type and an Estimate** and **Stages
+  Requiring Actual Hours** are settings under *Tasks Management* on the
+  project form.
 * A plain Duplicate keeps the stage of its source on Odoo 20, so it takes
-  the Resolution and the pull requests as described above. On 16.0 only the
-  tasks of a duplicated project keep their stage.
-* A task has a ``state`` next to its stage on Odoo 20. Neither rule reads
-  it.
+  the Resolution, the pull requests and the Actual Hours as described above.
+  On 16.0 only the tasks of a duplicated project keep their stage.
+* A task has a ``state`` next to its stage on Odoo 20. No stage rule reads
+  it. ``get_estimate_coefficient`` counts the tasks Done or Cancelled, by
+  the latest stage update, which Odoo 20 also sets on a change of state; on
+  16.0 it counts the tasks in a folded stage. It leaves templates out, which
+  Odoo 16 does not have.
+* Odoo 20 has no change saved for the following or all tasks of a
+  recurrence (``recurrence_update``): a new Estimate empties the coefficient
+  of the tasks written. On 16.0 the clearing reaches every task such a save
+  changes.
+* A portal user who gives an Estimate on a task of an AI-driven project
+  empties its coefficient, which they may neither read nor write. On 16.0
+  the portal gives no Estimate.
 * Odoo 20 tracks many2many fields: every pull request added to a task or
   removed from it is in the chatter. On 16.0 only ``pr_uri`` is tracked. A
   change of the modules leaves no trace on either branch.
-* Odoo 20 creates a task from a template, which takes no Resolution and no
-  pull request and starts its lines from zero, as described above. Odoo 16
-  has no templates.
+* Odoo 20 creates a task from a template, which takes no Resolution, no
+  pull request and no Actual Hours and starts its lines from zero, as
+  described above. Odoo 16 has no templates.
 * The rows of the stage log are written in ``_create`` and
   ``_write_multi``, on 16.0 in ``_create`` and ``_write``.
 * The estimate is the task's ``allocated_hours`` (*Allocated Time*), the
