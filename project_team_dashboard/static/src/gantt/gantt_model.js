@@ -237,12 +237,20 @@ export function isAncestorPair(taskMap, taskIdA, taskIdB) {
 }
 
 /**
- * Ids of the bars that overlap another bar of the same person. A rolled-up parent always covers
- * its sub-tasks, so a pair where one task is an ancestor of the other never counts.
+ * The bars that overlap another bar of the same person, each with the tasks of the bars it
+ * overlaps. A rolled-up parent always covers its sub-tasks, so a pair where one task is an
+ * ancestor of the other never counts.
  * @param {Array<{id, taskId, start, end}>} bars
+ * @returns {Map<string, number[]>} bar id -> task id of each bar it overlaps, by start
  */
-export function findOverlappingBarIds(bars, taskMap) {
-    const overlappingIds = new Set();
+export function findBarOverlaps(bars, taskMap) {
+    const overlaps = new Map();
+    const addOverlap = (bar, otherBar) => {
+        if (!overlaps.has(bar.id)) {
+            overlaps.set(bar.id, []);
+        }
+        overlaps.get(bar.id).push(otherBar.taskId);
+    };
     let openBars = [];
     const datedBars = bars.filter((bar) => bar.end).sort((a, b) => new Date(a.start) - new Date(b.start));
     for (const bar of datedBars) {
@@ -250,13 +258,18 @@ export function findOverlappingBarIds(bars, taskMap) {
         openBars = openBars.filter((openBar) => new Date(openBar.end) > barStart);
         for (const openBar of openBars) {
             if (!isAncestorPair(taskMap, openBar.taskId, bar.taskId)) {
-                overlappingIds.add(openBar.id);
-                overlappingIds.add(bar.id);
+                addOverlap(openBar, bar);
+                addOverlap(bar, openBar);
             }
         }
         openBars.push(bar);
     }
-    return overlappingIds;
+    return overlaps;
+}
+
+/** Overlapping bars are outlined grouped by user only, and not while the stage history is shown. */
+export function showsOverlaps({ groupBy, showStageHistory }) {
+    return groupBy === "user" && !showStageHistory;
 }
 
 /** The stored datetime a point is drawn on: the planned end of a task that has no planned start, else the start. */
@@ -753,7 +766,7 @@ export function buildGanttModel(data, options) {
         items.push(...baselineItems(items, taskMap));
     }
     addUnscheduledGroups(model, order, prefixOf, columns, today);
-    if (options.groupBy === "user" && !options.showStageHistory) {
+    if (showsOverlaps(options)) {
         markOverlaps(items, taskMap);
     }
     model.analysis = analyzeDependencies(tasks);
@@ -815,6 +828,7 @@ function addUnscheduledGroups(model, order, prefixOf, columns, today) {
     }
 }
 
+/** Outlines each bar that overlaps another of the same person, and names the tasks it overlaps in its tooltip. */
 function markOverlaps(items, taskMap) {
     const barsByUser = new Map();
     for (const item of items) {
@@ -825,13 +839,18 @@ function markOverlaps(items, taskMap) {
             barsByUser.get(item.userId).push({ id: item.id, taskId: item.taskId, start: item.start, end: item.end });
         }
     }
-    const overlappingIds = new Set();
+    const overlaps = new Map();
     for (const bars of barsByUser.values()) {
-        findOverlappingBarIds(bars, taskMap).forEach((id) => overlappingIds.add(id));
+        for (const [barId, taskIds] of findBarOverlaps(bars, taskMap)) {
+            overlaps.set(barId, taskIds);
+        }
     }
     for (const item of items) {
-        if (overlappingIds.has(item.id)) {
+        const taskIds = overlaps.get(item.id);
+        if (taskIds) {
             item.className += " gantt-overlap";
+            const tasks = taskIds.map((taskId) => taskMap[taskId].key || taskMap[taskId].name).join(", ");
+            item.tooltip.push(_t("Overlaps: %(tasks)s", { tasks }));
         }
     }
 }

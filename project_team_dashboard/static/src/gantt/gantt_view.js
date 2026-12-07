@@ -35,6 +35,7 @@ import {
     shiftByWholeDays,
     shiftGanttWindow,
     shownColumnsWidth,
+    showsOverlaps,
     sidebarMaxWidth,
     utcToDate,
     weekStartMoment,
@@ -164,6 +165,11 @@ export class GanttView extends Component {
 
     get isProjectManager() {
         return Boolean(this.state.data && this.state.data.is_project_manager);
+    }
+
+    /** The legend explains the overlap outline where the bars can carry it. */
+    get showsOverlaps() {
+        return showsOverlaps(this.settings);
     }
 
     get isSavingColumns() {

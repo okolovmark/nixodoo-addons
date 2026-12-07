@@ -45,8 +45,8 @@ import {
     dateToUtc,
     elbowPath,
     filterTasksByFacets,
+    findBarOverlaps,
     findGanttTasks,
-    findOverlappingBarIds,
     ganttBarRules,
     ganttPanBounds,
     groupTasksByStage,
@@ -464,7 +464,7 @@ describe("gantt model", () => {
         expect(outsideParentOf(row({ id: 5, parent_id: 1, parent_label: "PROJ-1" }, 1, false), taskMap)).toBe(null);
     });
 
-    test("a parent covering its sub-tasks is not an overlap, unrelated tasks are", () => {
+    test("a parent covering its sub-tasks is not an overlap, unrelated tasks are, with the tasks they overlap", () => {
         const taskMap = {
             1: { id: 1, parent_id: false },
             2: { id: 2, parent_id: 1 },
@@ -478,14 +478,14 @@ describe("gantt model", () => {
             { id: "c", taskId: 2, start: "2026-03-02", end: "2026-03-05" },
             { id: "g", taskId: 3, start: "2026-03-03", end: "2026-03-04" },
         ];
-        expect([...findOverlappingBarIds(family, taskMap)]).toEqual([]);
+        expect(findBarOverlaps(family, taskMap).size).toBe(0);
         const withStranger = [...family, { id: "o", taskId: 4, start: "2026-03-04", end: "2026-03-06" }];
-        expect([...findOverlappingBarIds(withStranger, taskMap)].sort()).toEqual(["c", "o", "p"]);
+        expect(Object.fromEntries(findBarOverlaps(withStranger, taskMap))).toEqual({ p: [4], c: [4], o: [1, 2] });
         const touching = [
             { id: "a", taskId: 1, start: "2026-03-01", end: "2026-03-05" },
             { id: "b", taskId: 4, start: "2026-03-05", end: "2026-03-08" },
         ];
-        expect([...findOverlappingBarIds(touching, taskMap)]).toEqual([]);
+        expect(findBarOverlaps(touching, taskMap).size).toBe(0);
     });
 
     test("a milestone is a point unless sub-task rows give it a length", () => {
@@ -740,6 +740,20 @@ describe("gantt model", () => {
         expect(model.groups.find((group) => group.id === "t_3").label.outsideParentText).toBe("PROJ-2 の子タスク");
     });
 
+    test("an overlapping bar's tooltip ends with the tasks it overlaps, in one translated sentence", () => {
+        patchTranslations({ project_team_dashboard: { "Overlaps: %(tasks)s": "Chevauche : %(tasks)s" } });
+        const payload = makePayload({ unscheduled: [] });
+        // Alice's overdue design runs into her build; Bob's build covers its own sub-task
+        payload.tasks[0].planned_date_end = "2026-11-20 17:00:00";
+        const model = buildGanttModel(payload, { groupBy: "user", facets: [], columns: [] });
+        const overlapping = model.items.filter((item) => item.className.includes("gantt-overlap"));
+        expect(Object.fromEntries(overlapping.map((item) => [item.id, item.tooltip.at(-1)]))).toEqual({
+            ut_7_1: "Chevauche : PROJ-2",
+            ut_7_2: "Chevauche : PROJ-1",
+        });
+        expect(model.items.find((item) => item.id === "ut_7_1").tooltip).toInclude("Overdue");
+    });
+
     test("the baseline is a thin bar under each task that has one", () => {
         const tasks = makeTasks();
         tasks[0].baseline_date_start = "2026-11-15 08:00:00";
@@ -801,6 +815,106 @@ describe("GanttView", () => {
         const tooltip = queryOne(".o_gantt_view .vis-tooltip");
         expect(getComputedStyle(tooltip).fontFamily).toBe(getComputedStyle(queryOne(".o_gantt_view")).fontFamily);
         expect(getComputedStyle(tooltip).borderTopStyle).toBe("none");
+    });
+
+    test("an overdue bar that overlaps another keeps its solid outline, the other one is dashed", async () => {
+        serveGanttData([], () => {
+            const payload = makePayload();
+            // Alice's overdue design runs into her build
+            payload.tasks[0].planned_date_end = "2026-11-20 17:00:00";
+            return payload;
+        });
+        await mountGantt();
+        const overdue = queryOne(".o_gantt_timeline .vis-item[data-id='ut_7_1']");
+        const build = queryOne(".o_gantt_timeline .vis-item[data-id='ut_7_2']");
+        expect(overdue).toHaveClass(["gantt-overdue", "gantt-overlap"]);
+        expect(build).toHaveClass("gantt-overlap");
+        expect(build).not.toHaveClass("gantt-overdue");
+        expect(getComputedStyle(overdue).borderStyle).toBe("solid");
+        expect(getComputedStyle(build).borderStyle).toBe("dashed");
+        expect(getComputedStyle(overdue).borderColor).toBe(getComputedStyle(build).borderColor);
+    });
+
+    test("grouped by user, an overlapping bar names the tasks it overlaps and the legend explains the outline", async () => {
+        const loads = [];
+        const plannedTask = (id, key, name, start, end, values = {}) =>
+            makeTask({
+                id,
+                key,
+                name,
+                planned_date_start: `${start} 01:00:00`,
+                planned_date_end: `${end} 00:00:00`,
+                plan_date_start: start,
+                plan_date_end: end,
+                ...values,
+            });
+        serveGanttData(loads, () =>
+            makePayload({
+                tasks: [
+                    plannedTask(1, "T-1", "Plan", "2026-11-02", "2026-11-10", { child_ids: [2] }),
+                    plannedTask(2, "T-2", "Plan the parts", "2026-11-04", "2026-11-06", {
+                        parent_id: 1,
+                        parent_label: "T-1",
+                    }),
+                    plannedTask(3, "T-3", "Build", "2026-11-05", "2026-11-12", { is_overdue: true }),
+                    plannedTask(4, "T-4", "Test", "2026-11-12", "2026-11-14"),
+                    plannedTask(5, "", "Review <b>copy</b>", "2026-11-13", "2026-11-15"),
+                ],
+                unscheduled: [],
+            })
+        );
+        const gantt = await mountGantt();
+        const overlapLines = Object.fromEntries(
+            gantt.itemsDataSet
+                .get()
+                .filter((item) => item.className.includes("gantt-overlap"))
+                .map((item) => [item.id, item.tooltip.at(-1)])
+        );
+        // neither a sub-task inside its parent nor a task starting after another ends is an overlap
+        expect(overlapLines).toEqual({
+            ut_7_1: "Overlaps: T-3",
+            ut_7_2: "Overlaps: T-3",
+            ut_7_3: "Overlaps: T-1, T-2",
+            ut_7_4: "Overlaps: Review <b>copy</b>",
+            ut_7_5: "Overlaps: T-4",
+        });
+        expect(gantt.itemsDataSet.get("ut_7_3").tooltip).toInclude("Overdue");
+
+        await hover(".o_gantt_timeline .vis-item[data-id='ut_7_4']");
+        expect(queryAllTexts(".o_gantt_view .vis-tooltip .o_gantt_tooltip > div").at(-1)).toBe(
+            "Overlaps: Review <b>copy</b>"
+        );
+        expect(".o_gantt_view .vis-tooltip b").toHaveCount(0);
+
+        const legendEntry = queryOne(".o_gantt_legend .o_gantt_legend_overlap_item");
+        expect(legendEntry).toHaveText("Overlap");
+        expect(legendEntry.title).toMatch(/overlap another task of the same person/);
+        expect(legendEntry.title).toMatch(/An overdue task keeps its solid outline/);
+        expect(getComputedStyle(queryOne(".o_gantt_legend_overlap", { root: legendEntry })).borderTopStyle).toBe(
+            "dashed"
+        );
+
+        // grouped by task or stage no bar is outlined, nor is the legend's entry shown
+        for (const grouping of ["task", "stage"]) {
+            await contains(`.o_gantt_groupings [data-group='${grouping}']`).click();
+            await animationFrame();
+            await animationFrame();
+            expect(".o_gantt_timeline .vis-item.gantt-overlap").toHaveCount(0);
+            expect(".o_gantt_legend_overlap_item").toHaveCount(0);
+        }
+        await contains(".o_gantt_groupings [data-group='user']").click();
+        await animationFrame();
+        await animationFrame();
+        expect(".o_gantt_timeline .vis-item.gantt-overlap").toHaveCount(5);
+        expect(".o_gantt_legend_overlap_item").toHaveCount(1);
+
+        // nor with the stage history
+        await contains(".o_gantt_stage_history").click();
+        await animationFrame();
+        await animationFrame();
+        expect(loads.at(-1).include_stage_history).toBe(true);
+        expect(".o_gantt_timeline .vis-item.gantt-overlap").toHaveCount(0);
+        expect(".o_gantt_legend_overlap_item").toHaveCount(0);
     });
 
     test("a bar with its progress label is as high as a bar without", async () => {

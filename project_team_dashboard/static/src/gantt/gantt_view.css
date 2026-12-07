@@ -54,6 +54,9 @@
 .o_gantt_view .o_gantt_legend_overdue {
     border: 2px solid var(--danger);
 }
+.o_gantt_view .o_gantt_legend_overlap {
+    border: 2px dashed var(--danger);
+}
 .o_gantt_view .o_gantt_legend_diamond {
     display: inline-block;
     width: 8px;
@@ -141,6 +144,10 @@
 .o_gantt_view .vis-item.vis-range.gantt-overlap {
     border: 2px dashed var(--danger);
     box-shadow: 0 0 4px rgba(var(--danger-rgb), 0.4);
+}
+/* an overdue bar that overlaps another keeps the solid outline of the overdue */
+.o_gantt_view .vis-item.vis-range.gantt-overdue.gantt-overlap {
+    border-style: solid;
 }
 /* with overflow hidden its baseline is its bottom edge: on the baseline it would make the bar taller */
 .o_gantt_view .vis-item .gantt-progress-label {

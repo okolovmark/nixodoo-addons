@@ -1,6 +1,6 @@
 # project_team_dashboard on 20.0 follows the Odoo 20 core where it differs from 16.0
 
-Status: accepted (2026-11-19)
+Status: accepted (2026-11-19), amended (2026-12-07: no rule of the module reaches the other tasks of a recurrence, as Odoo 20 has no `recurrence_update`)
 
 The 16.0 branch built the module first. Its record, `docs/adr/0015-the-team-dashboard-needs-no-project-timeline-and-adopts-its-records-by-external-id.md` there, holds why the module declares the planned dates of a task and ships vis-timeline itself, and how it adopts the records another module holds. This one states where the 20.0 port departs from 16.0.
 
@@ -28,5 +28,6 @@ The client's tests are Hoot files (`static/tests/*.test.js`, in `web.assets_unit
 - Work on the module crosses between the branches under the same payload keys, both ways. The board as a record (`project.team.board`, ADR 0016) holds the payload under them on this branch too.
 - In an AI-driven project the Deadline of a task follows its planned end, by the rule of 16.0: when the planned end or the project of a task differs from the plan its Deadline last followed, recorded in `date_deadline_planned_end` and `date_deadline_project_id`, the Deadline becomes the planned end itself, date and time. On 16.0 the Deadline is a date, so it becomes the day of the planned end in the time zone of the user who saves; on 20.0 it is a moment, as the planned end is, so no time zone enters it, and two users in different time zones save the same Deadline. The two plan columns are added through `init_storage` and filled in SQL with the current plan of each task, so neither an install nor an update aligns or rewrites a Deadline, where 16.0 aligns the open tasks on both: each task follows from the next change of its plan.
 - A database that has OCA `project_timeline` beside the module has no glue module between the two.
+- 2026-12-07: Odoo 20 has no change saved for the following or all tasks of a recurrence (`recurrence_update`). On 16.0 the module applies its rules to every task such a save reaches: the dates a task takes from its sub-tasks are refused there too, a Deadline given records its plan on each of them, the dependency lags are pruned and the planned dates are rolled up again from the sub-tasks. On 20.0 a save writes the tasks it names, and the rules apply to those.
 
 Reversal cost: renaming the payload keys after Odoo 20's fields is one change on this branch, the client with it, after which every port between the branches maps the names. The other choices are how Odoo 20 reads a task; undoing one sets the dashboard apart from the Odoo screens beside it.
