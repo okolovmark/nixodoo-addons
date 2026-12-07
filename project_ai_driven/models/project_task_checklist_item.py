@@ -250,7 +250,8 @@ class ProjectTaskChecklistItem(models.Model):
         the user making the change: a change of one's own item is a note to no
         one. former_values, {item id: (name, state)}, adds the name the item had
         before under the state it had then; former_assignees, {item id: res.users},
-        adds the former assignee to the recipients.
+        adds the former assignee to the recipients. The user making the change
+        follows the task, as the author of a comment does.
 
         Honours mail_auto_subscribe_no_notify as the task's
         _task_message_auto_subscribe_notify does: an integration writing items
@@ -261,12 +262,28 @@ class ProjectTaskChecklistItem(models.Model):
         for record in self:
             former_assignee = (former_assignees or {}).get(record.id, self.env["res.users"])
             recipients = (record.user_id | record.reviewer_id | former_assignee) - self.env.user
-            record.task_id.message_post(
+            message = record.task_id.message_post(
                 message_type="comment",
                 body=record._get_change_body(recipients, (former_values or {}).get(record.id)),
                 subtype_xmlid="project_ai_driven.checklist_subtype" if recipients else "mail.mt_note",
                 partner_ids=recipients.partner_id.ids,
             )
+            record._subscribe_post_author(message)
+
+    def _subscribe_post_author(self, message):
+        """Subscribe the author of message, the post of this item, to its task
+        once, as core subscribes the author of a comment: an internal user,
+        unless mail_post_autofollow_author_skip is set. Core leaves the author
+        of a post under the checklist subtype or of a note out, as Odoo 16
+        did not.
+        """
+        self.ensure_one()
+        if self.env.context.get("mail_post_autofollow_author_skip"):
+            return
+        task = self.task_id
+        author = task._message_compute_real_author(message.author_id.id)
+        if author and not author.partner_share:
+            task._message_subscribe(partner_ids=author.ids)
 
     def _get_change_body(self, recipients, former_values):
         body = Markup("<p>")
