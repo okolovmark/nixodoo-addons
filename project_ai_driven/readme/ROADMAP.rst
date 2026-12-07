@@ -33,6 +33,11 @@
   stage of its AI-driven project is marked for a stage rule: the sub-task
   enters that stage without a Resolution, a task type, an estimate or
   Actual Hours. The item stays. An item of a template converts.
+* The right to convert a checklist item reads the access of tasks, not a
+  check another module makes in its own create of a task, such as one on
+  the assignees, nor a rule on what is written after Odoo checks the
+  create: these refuse the conversion only after the click, the *Convert to
+  Sub-task* button showing.
 * The priority star is hidden on the views the description lists. The
   portal keeps it: the project sharing views, the task list and the task
   page.

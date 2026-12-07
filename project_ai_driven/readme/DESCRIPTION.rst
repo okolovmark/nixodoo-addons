@@ -107,10 +107,14 @@ is left, the post is a note addressed to no one. A change of description
 shows the former description under the former state. A post is written in
 the language of the user making the change. The subtype is not subscribed
 by default: other followers receive the posts of others only after opting
-into *All checklist updates* on the task or on its project. The
+into *All checklist updates* on the task or on its project. The user making
+the change follows the task, as the author of a comment does in Odoo: an
+internal user, once, keeping the subtypes they already follow, and not
+under the ``mail_post_autofollow_author_skip`` context key. The
 ``mail_auto_subscribe_no_notify`` context key silences these posts, the way
 it silences the assignment notification of a task in Odoo itself: an
-integration writes tasks and checklist items with it and nobody is notified.
+integration writes tasks and checklist items with it, nobody is notified and
+nobody follows the task for it.
 
 The items a new task is created with, as ``Command.create`` in its
 ``checklist_item_ids`` (a sub-task created from its parent included), are
@@ -136,18 +140,30 @@ its task (``action_convert_to_subtask``):
 
 * Only its assignee or its reviewer converts it, as for a change of its
   state, and only where they may change the task: deleting the item takes
-  it. Its reviewer also needs to read the task's project, or to be a
-  project manager: Odoo 20 lets a project user create a task only in a
-  project they may read or as one of its assignees, and the sub-task goes
-  to the item's assignee. Following the task does not count: the sub-task
-  gets its followers, its creator and those of the task, only once it is
-  created. So a reviewer assigned to a task of a project open to its team
-  members only, without being one of them, changes the task but does not
-  convert its items. The *Convert to Sub-task* buttons show only to who may
-  convert under these conditions, those of templates and private tasks
-  below included, computed for the user and for the companies selected in
-  the company switcher: an item of a task of a company left out of the
-  selection shows none.
+  it. They also need the access of tasks to create the sub-task and to read
+  it, the permissions and restrictions other modules add to
+  ``project.task`` included, evaluated before anything is created: the
+  create access on the sub-task as Odoo checks it, with its assignee and
+  without followers, and the read access on the sub-task once created, when
+  the user converting follows it. Odoo 20 alone lets a project user create a
+  task only in a project they may read or as one of its assignees, and the
+  sub-task goes to the item's assignee; a project manager creates one in any
+  project. Following the task does not count: the sub-task gets its
+  followers, its creator and those of the task, only once it is created. So
+  a reviewer assigned to a task of a project open to its team members only,
+  without being one of them, changes the task but does not convert its
+  items, unless another module opens that project's tasks to them. A
+  condition placing tasks under a task (``child_of`` on the task or on its
+  parent) is evaluated on the sub-task's parent, as the sub-task has no
+  place in the hierarchy before it is created. The *Convert to Sub-task*
+  buttons show only to who may convert under these conditions, those of
+  templates and private tasks below included, computed for the user and for
+  the companies selected in the company switcher: an item of a task of a
+  company left out of the selection shows none. A check another module
+  makes in its create of a task, or a rule on what is written later in that
+  create, still refuses the conversion after the click. A conversion in
+  ``sudo()`` takes no access of the user to tasks, as Odoo's create in
+  ``sudo()`` does not.
 * The sub-task takes the item's description as its title, its assignee and
   its deadline, and the project of the task, so also the company of that
   project when the user has several selected. It is given no stage: core
@@ -166,9 +182,12 @@ its task (``action_convert_to_subtask``):
   its assignee or by a project manager who is its reviewer. An item of a
   private task is refused, since Odoo 20 gives a private task no sub-task.
 * A refusal, of the user, of a private task, of a task the user may not
-  change, of a reviewer who may not create the sub-task or of a first stage
-  that refuses the new sub-task under a stage rule, leaves the item as it
-  was, without sub-task or note.
+  change, of a user who may not create or read the sub-task or of a first
+  stage that refuses the new sub-task under a stage rule, leaves the item as
+  it was, without sub-task or note. A refusal by the access of tasks names
+  the project or the projects: it says the user has no access to the project
+  where Odoo's own rule refuses, and that they may not create tasks in it
+  where another rule does; it names a template without a project by itself.
 
 **Test cases** (``project.task.testcase``)
 
@@ -1070,6 +1089,19 @@ The module's models, fields and selection values carry the names of the
   does not refuse a message from an account without an email address:
   without the key such an account's writes go through and the notification
   is queued without a sender address.
+* Odoo 20 subscribes the author of a comment only, so the module subscribes
+  the author of a checklist post itself, under Odoo 20's conditions. Odoo 16
+  subscribes the author of any post but a notification, and not under
+  ``mail_create_nosubscribe``, which Odoo 20 reads only in the create of a
+  record.
+* The right to convert a checklist item evaluates the access of tasks on the
+  sub-task as Odoo 20 checks it: the create access once its assignees are
+  written, the read access once its creator follows it. So the item's
+  assignee converts it in a project they may not read, and a module opening
+  only the creation of tasks to a user lets them convert. Odoo 16 reads a
+  new task before it writes its assignees and followers, so on 16.0 both
+  are refused, and a ``child_of`` condition on the task itself matches no
+  new sub-task.
 * The image of a question row or a test case is an attachment of the row,
   as the Odoo 20 editor attaches it, and a link to an image or a file of
   any task, row or test case is copied. An image is used again by the

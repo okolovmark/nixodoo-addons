@@ -20,6 +20,7 @@ The 16.0 branch decided this first. Its record, `docs/adr/0007-a-checklist-item-
 
 - Reading the task opens its lines; changing one takes write access to the task, and changing an item's state, description or assignee still takes its assignee or reviewer.
 - A project user reads the lines of a task template without project and changes them only where they may change the template. Converting an item into a sub-task deletes it, so it takes write access to the task too.
+  - 2026-12-07: converting also takes the access of `project.task` to create the sub-task and to read it, the rules any module adds included, evaluated on the sub-task before it is created, as on 16.0. Up to 20.0.2.28.0 only core's create rule for tasks was checked, as the module wrote it out.
 - A user who narrows the company switcher sees fewer lines, as with tasks. An RPC call without `allowed_company_ids` reaches the lines of the tasks of all the user's companies.
 - The lines of a task the user cannot read are not found, counted or grouped, in the menus and in name searches. Reading one raises an access error; so do creating, writing or deleting one of a task the user cannot write, and moving one onto such a task.
 - A rule any module adds to `project.task` applies to the lines without a change here.
