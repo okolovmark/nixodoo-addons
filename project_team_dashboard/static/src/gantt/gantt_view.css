@@ -54,6 +54,9 @@
 .o_gantt_view .o_gantt_legend_overdue {
     border: 2px solid var(--danger);
 }
+.o_gantt_view .o_gantt_legend_overlap {
+    border: 2px dashed var(--danger);
+}
 .o_gantt_view .o_gantt_legend_diamond {
     display: inline-block;
     width: 8px;

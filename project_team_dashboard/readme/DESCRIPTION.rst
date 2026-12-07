@@ -178,11 +178,14 @@ name, several projects at once. A task with a single planned date gets a
 one-day bar, and its tooltip shows that date alone. Bars take the colour
 of their stage (grey for a stage whose tasks shown are all closed, legend
 built from the stages shown) and show the task's progress; an open task
-whose bar ends before today gets a red outline. Grouped by user, the bars
-of one person that overlap are highlighted, a task and its own sub-tasks
-excepted. Dependencies are drawn as orange elbow connectors from the
-predecessor's end into the successor's start. **Export Excel** downloads
-the open tasks of those projects that have planned dates or a deadline as
+whose bar ends before today gets a red outline. Grouped by user, a bar
+whose planned dates overlap another task of the same person (a task and
+its own sub-tasks do not count) gets a red dashed outline, unless it is
+overdue, and its tooltip names the tasks it overlaps; the legend's
+*Overlap* entry explains the outline. Dependencies are drawn as orange
+elbow connectors from the predecessor's end into the successor's start.
+**Export Excel** downloads the open tasks of those projects that have
+planned dates or a deadline as
 an .xlsx Gantt chart, sorted by start, with today's column marked and the
 day headers in the user's language ("05 mars" in French); a planned date
 the task does not have leaves its Start or End cell empty. The file is
@@ -269,7 +272,8 @@ first chart shown; the library injects its own styles.
   wide; history rows are read-only. The task row then shows a read-only
   summary bar from the start of the first visit to the end of the last
   one, in the current stage's colour (the planned dates stay in its
-  tooltip), and the overlap highlighting of the User grouping is off. A
+  tooltip), and the User grouping outlines no overlap (the legend's
+  *Overlap* entry is hidden, as in the Task and Stage groupings). A
   task with no row in the log keeps its own bar.
 
 Project users reach lags and baselines only through the Gantt methods,
