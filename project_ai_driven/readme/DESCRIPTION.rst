@@ -54,7 +54,8 @@ and open them by link.
   RPC. A write that changes the Estimate without it empties it on each task
   whose Estimate changes, a portal user's write included; writing the same
   Estimate again keeps it, and so does an Estimate given back over the
-  hours of a title. Writing 0 or ``False`` empties it; a negative value,
+  hours of a title. The hours of a title take the coefficient sent in the
+  same save. Writing 0 or ``False`` empties it; a negative value,
   NaN and infinity are refused. A copy and the next occurrence of a
   recurring task take it as it is.
 * **UAT users** (``uat_user_ids``): the users who run the acceptance tests

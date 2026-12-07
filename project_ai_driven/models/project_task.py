@@ -822,22 +822,32 @@ class ProjectTask(models.Model):
         display_name, run after the stored fields, changed it: hr_timesheet reads
         one from a title such as "Fix 2h". An Estimate of zero is none given.
 
-        The Estimate Coefficient goes back with it, which the write of the
-        title's hours emptied as a write of the Estimate without one: the one
-        the values set, else former_coefficients[task id], the task's before
-        the write (_get_former_coefficients), else the one it holds now. Sudo:
-        a portal user who gives an Estimate neither reads nor writes it.
+        The write of the title's hours empties the Estimate Coefficient, as a
+        write of the Estimate without one. It goes back: with an Estimate given
+        back, the one the values set, else former_coefficients[task id], the
+        task's before the write (_get_former_coefficients), else the one it
+        holds now; with the title's hours kept, the one the values set, if
+        any, as it came with them. Sudo: a portal user who gives an Estimate
+        neither reads nor writes it.
         """
+        coefficient_field = self._fields["estimate_coefficient"]
         for task, vals in zip(self, vals_list):
+            if "display_name" not in vals:
+                continue
             given_hours = vals.get("allocated_hours")
-            if "display_name" in vals and given_hours and task.allocated_hours != given_hours:
+            if given_hours and task.allocated_hours != given_hours:
                 given_coefficient = vals.get(
                     "estimate_coefficient",
                     (former_coefficients or {}).get(task.id, task.sudo().estimate_coefficient),
                 )
                 task.allocated_hours = given_hours
-                if task.sudo().estimate_coefficient != given_coefficient:
-                    task.sudo().estimate_coefficient = given_coefficient
+            elif "estimate_coefficient" in vals:
+                given_coefficient = vals["estimate_coefficient"]
+            else:
+                continue
+            given_coefficient = coefficient_field.convert_to_cache(given_coefficient, task)
+            if task.sudo().estimate_coefficient != given_coefficient:
+                task.sudo().estimate_coefficient = given_coefficient
 
     def _get_former_coefficients(self, vals):
         """Return {task id: Estimate Coefficient} before a write of vals that
@@ -889,17 +899,20 @@ class ProjectTask(models.Model):
         )
 
     def _filter_reestimated_by(self, vals):
-        """Return the tasks whose Estimate vals changes without setting their
-        Estimate Coefficient, which priced the former Estimate. The new Estimate
-        is compared by equality with the stored one, as the field stores it.
+        """Return the tasks with an Estimate Coefficient whose Estimate vals
+        changes without setting it: the coefficient priced the former Estimate.
+        The new Estimate is compared by equality with the stored one, as the
+        field stores it. Read in sudo: a portal user who gives an Estimate may
+        not read the coefficient.
         """
         if "allocated_hours" not in vals or "estimate_coefficient" in vals:
             return self.browse()
         allocated_hours_field = self._fields["allocated_hours"]
-        return self.filtered(
-            lambda record: record.allocated_hours
-            != allocated_hours_field.convert_to_cache(vals["allocated_hours"], record)
+        reestimated_tasks = self.sudo().filtered(
+            lambda record: record.estimate_coefficient
+            and record.allocated_hours != allocated_hours_field.convert_to_cache(vals["allocated_hours"], record)
         )
+        return self.browse(reestimated_tasks.ids)
 
     def _get_former_modules(self, vals):
         if "module_ids" not in vals:

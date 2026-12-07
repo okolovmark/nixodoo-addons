@@ -386,17 +386,61 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
                 {"name": "Titled", "project_id": self.project.id, "allocated_hours": 3, "estimate_coefficient": 1.4}
             )
             titled_task.write({"display_name": "Titled 2h"})
+            # the title gives the Estimate, the save its coefficient
+            title_priced_task = self.env["project.task"].create(
+                {"display_name": "Title priced 2h", "project_id": self.project.id, "estimate_coefficient": 1.3}
+            )
+            title_repriced_task = self.env["project.task"].create(
+                {
+                    "name": "Title repriced",
+                    "project_id": self.project.id,
+                    "allocated_hours": 3,
+                    "estimate_coefficient": 1.4,
+                }
+            )
+            title_repriced_task.write({"display_name": "Title repriced 2h", "estimate_coefficient": 1.6})
 
         self.assertRecordValues(
-            created_task | kept_task | priced_task | reestimated_task | titled_task,
+            created_task
+            | kept_task
+            | priced_task
+            | reestimated_task
+            | titled_task
+            | title_priced_task
+            | title_repriced_task,
             [
                 {"name": "Fix", "allocated_hours": 3, "estimate_coefficient": 1.3},
                 {"name": "Kept", "allocated_hours": 3, "estimate_coefficient": 1.4},
                 {"name": "Priced", "allocated_hours": 5, "estimate_coefficient": 1.5},
                 {"name": "Reestimated", "allocated_hours": 5, "estimate_coefficient": 0},
                 {"name": "Titled", "allocated_hours": 2, "estimate_coefficient": 0},
+                {"name": "Title priced", "allocated_hours": 2, "estimate_coefficient": 1.3},
+                {"name": "Title repriced", "allocated_hours": 2, "estimate_coefficient": 1.6},
             ],
         )
+
+    def test_a_new_estimate_of_a_task_without_a_coefficient_writes_no_coefficient(self):
+        """Nothing to empty: the clearing writes no task."""
+        tasks = self.env["project.task"].create(
+            [
+                {"name": "Not priced", "project_id": self.project.id, "allocated_hours": 2},
+                {"name": "Priced", "project_id": self.project.id, "allocated_hours": 2, "estimate_coefficient": 1.2},
+            ]
+        )
+        task_model_cls = type(self.env["project.task"])
+        coefficient_writes = []
+        write = task_model_cls.write
+
+        def recording_write(records, vals):
+            if set(vals) == {"estimate_coefficient"}:
+                coefficient_writes.append(records.ids)
+            return write(records, vals)
+
+        with patch.object(task_model_cls, "write", recording_write):
+            tasks.write({"allocated_hours": 3})
+
+        self.assertEqual(coefficient_writes, [tasks[1].ids])
+        self.assertRecordValues(tasks, [{"estimate_coefficient": 0}] * 2)
 
     def test_tasks_with_a_nan_or_an_infinity_stored_by_sql_do_not_count(self):
         """PostgreSQL holds NaN and infinity above zero: the search finds them."""
