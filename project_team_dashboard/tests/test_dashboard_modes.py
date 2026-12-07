@@ -467,8 +467,9 @@ class TestDashboardDepartmentMode(TeamDashboardCommon):
 
 @tagged("post_install", "-at_install")
 class TestDashboardModeHours(TeamDashboardCommon):
-    """The Manager and Department modes count the timesheets of the companies of the context: not
-    the analytic lines of invoices and bills, which hold a quantity and no project."""
+    """The Manager and Department modes count the timesheets of the companies of the context, the
+    Project mode those of its project that its reader reads: never the analytic lines of invoices
+    and bills, which hold a quantity and no project."""
 
     @classmethod
     def setUpClass(cls):
@@ -494,9 +495,12 @@ class TestDashboardModeHours(TeamDashboardCommon):
         cls.env["hr.employee"].create(
             {"name": "Dev One in B", "user_id": cls.user_dev1.id, "company_id": cls.company_b.id}
         )
-        project_b = cls.env["project.project"].create({"name": "Project in B", "company_id": cls.company_b.id})
-        task = cls.env["project.task"].create(
-            {"name": "Open task", "project_id": cls.project.id, "user_ids": [Command.set(cls.user_dev1.ids)]}
+        cls.project_b = cls.env["project.project"].create({"name": "Project in B", "company_id": cls.company_b.id})
+        task, _task_in_b = cls.env["project.task"].create(
+            [
+                {"name": name, "project_id": project.id, "user_ids": [Command.set(cls.user_dev1.ids)]}
+                for name, project in (("Open task", cls.project), ("Open task in B", cls.project_b))
+            ]
         )
         cls.env["account.analytic.line"].with_context(allowed_company_ids=companies.ids).create(
             [
@@ -504,7 +508,7 @@ class TestDashboardModeHours(TeamDashboardCommon):
                 for line_vals in (
                     {"project_id": cls.project.id, "task_id": task.id, "unit_amount": 2.0, "date": date(2026, 6, 3)},
                     {"project_id": cls.project.id, "task_id": task.id, "unit_amount": 1.0, "date": date(2026, 6, 2)},
-                    {"project_id": project_b.id, "unit_amount": 3.0, "date": date(2026, 6, 3)},
+                    {"project_id": cls.project_b.id, "unit_amount": 3.0, "date": date(2026, 6, 3)},
                     {"account_id": cls.project.account_id.id, "unit_amount": 5.0, "date": date(2026, 6, 3)},
                 )
             ]
@@ -533,6 +537,29 @@ class TestDashboardModeHours(TeamDashboardCommon):
                     self.assertEqual(
                         (card["hours_logged_today"], card["hours_logged_period"]), (today_hours, period_hours)
                     )
+
+    @freeze_time("2026-06-03 12:00:00")
+    def test_the_project_mode_counts_the_timesheets_of_the_project_its_reader_reads(self):
+        SuperuserProject = self.env["project.project"].with_context(
+            tz="UTC", allowed_company_ids=(self.company_a | self.company_b).ids
+        )
+        # the superuser reads the analytic line of an invoice too: it has no project, so no mode counts it
+        for Project in (SuperuserProject, SuperuserProject.with_user(self.user_approver)):
+            for project, today_hours, period_hours in ((self.project, 2.0, 3.0), (self.project_b, 3.0, 3.0)):
+                with self.subTest(user=Project.env.user.name, project=project.name):
+                    payload = Project.get_team_dashboard_data(project.id, "2026-06-01", "2026-06-07")
+                    card = next(member for member in payload["members"] if member["user_id"] == self.user_dev1.id)
+                    self.assertEqual(
+                        (card["hours_logged_today"], card["hours_logged_period"]), (today_hours, period_hours)
+                    )
+
+    @freeze_time("2026-06-03 12:00:00")
+    def test_the_project_mode_counts_the_hours_its_reader_reads_outside_the_selected_companies(self):
+        # the superuser passes the company rules, unlike the company filter of the Manager and Department modes
+        Project = self.env["project.project"].with_context(tz="UTC", allowed_company_ids=self.company_a.ids)
+        payload = Project.get_team_dashboard_data(self.project_b.id, "2026-06-01", "2026-06-07")
+        card = next(member for member in payload["members"] if member["user_id"] == self.user_dev1.id)
+        self.assertEqual((card["hours_logged_today"], card["hours_logged_period"]), (3.0, 3.0))
 
 
 @tagged("post_install", "-at_install")
@@ -764,6 +791,36 @@ class TestDashboardModeAccessRule(TeamDashboardCommon):
         ):
             self._members_by_manager(self.user_internal, self.user_boss)
         self.assertEqual(get_users_below.call_count, 1)
+
+    def test_the_screen_walks_the_users_below_the_user_once_to_answer(self):
+        company_other = self.env["res.company"].create({"name": "Other Company"})
+        user_report_other = self.env["res.users"].create(self._user_vals("Report Elsewhere", ["base.group_user"]))
+        self.env["hr.employee"].create(
+            {
+                "name": "Report Elsewhere",
+                "user_id": user_report_other.id,
+                "company_id": company_other.id,
+                "parent_id": self.employee_internal.id,
+            }
+        )
+        ProjectModel = self.registry["project.project"]
+        Project = self.env["project.project"].with_user(self.user_internal)
+        for case, manager_user, error in (
+            ("their own team", self.user_internal, None),
+            (
+                "a manager below them with no employee in their companies",
+                user_report_other,
+                "No employee record found for this user",
+            ),
+        ):
+            with (
+                self.subTest(case=case),
+                patch.object(
+                    ProjectModel, "_get_users_below", autospec=True, side_effect=ProjectModel._get_users_below
+                ) as get_users_below,
+            ):
+                answer = Project.get_team_dashboard_by_manager(manager_user.id)
+                self.assertEqual((answer.get("error"), get_users_below.call_count), (error, 1))
 
     def test_a_plain_internal_user_cannot_open_the_manager_mode_for_an_archived_employee_below_them(self):
         user_archived = self.env["res.users"].create(self._user_vals("Archived Below", ["base.group_user"]))

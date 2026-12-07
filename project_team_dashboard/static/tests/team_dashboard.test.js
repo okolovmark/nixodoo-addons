@@ -1,5 +1,5 @@
 import { describe, expect, test } from "@odoo/hoot";
-import { queryAll, queryAllTexts, queryOne } from "@odoo/hoot-dom";
+import { queryAll, queryAllTexts, queryOne, resize } from "@odoo/hoot-dom";
 import { animationFrame, mockDate } from "@odoo/hoot-mock";
 import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { Component, t, toRaw, useProps, xml } from "@odoo/owl";
@@ -483,6 +483,55 @@ describe("on desktop", () => {
         });
     }
 
+    for (const { mode, key, own, other, makeCall } of [
+        {
+            mode: "manager",
+            key: "user_id",
+            own: { id: 7, name: "Mitchell Admin" },
+            other: { id: 9, name: "Boss" },
+            makeCall: managerCall,
+        },
+        {
+            mode: "department",
+            key: "department_id",
+            own: { id: 3, name: "Company / R&D" },
+            other: { id: 4, name: "Company / Sales" },
+            makeCall: departmentCall,
+        },
+    ]) {
+        test(`a ${mode} refused on the switch to its mode keeps that mode's picker, which opens another one`, async () => {
+            expect.errors(1);
+            serveDirectory();
+            let isRefused = true;
+            serveDashboard((sent) => {
+                if (sent[key] && isRefused) {
+                    throw makeServerError({
+                        type: "AccessError",
+                        message: "You can only see your own team.",
+                    });
+                }
+                return { members: [] };
+            });
+            await mountDashboard();
+            await contains(`button[data-mode=${mode}]`).click();
+            await animationFrame();
+            expect.verifySteps([projectCall(), makeCall({ [key]: own.id })]);
+            expect(".o_error_dialog").toHaveText(/You can only see your own team\./);
+            expect.verifyErrors([/RPC_ERROR/]);
+            await contains(".o_dialog .o-default-button").click();
+            expect(`button[data-mode=${mode}]`).toHaveClass("btn-primary");
+            const picker = `.o_team_dashboard_${mode}_picker input`;
+            expect(picker).toHaveValue(own.name);
+
+            isRefused = false;
+            await contains(picker).click();
+            await contains(`.o-autocomplete--dropdown-item:contains(${other.name})`).click();
+            expect.verifySteps([makeCall({ [key]: other.id })]);
+            expect(`button[data-mode=${mode}]`).toHaveClass("btn-primary");
+            expect(picker).toHaveValue(other.name);
+        });
+    }
+
     test("an accepted manager stays picked", async () => {
         serveDirectory();
         serveDashboard(() => ({ members: [], manager_name: "Boss" }));
@@ -907,5 +956,31 @@ describe("on a phone", () => {
             .filter((element) => element.getBoundingClientRect().right > screenRight + 1)
             .map((element) => element.className);
         expect(overflowing).toEqual([]);
+    });
+
+    test("on a 360 px phone the filters of every mode fit the screen width", async () => {
+        await resize({ width: 360 });
+        serveDirectory();
+        serveDashboard();
+        await mountDashboard();
+        expect(queryOne(".o_team_dashboard").getBoundingClientRect().width).toBe(360);
+        for (const [mode, call] of [
+            ["project", projectCall()],
+            ["manager", managerCall()],
+            ["department", departmentCall()],
+        ]) {
+            if (mode !== "project") {
+                await contains(`button[data-mode=${mode}]`).click();
+            }
+            expect.verifySteps([call]);
+            expect(`.o_team_dashboard_${mode}_picker input`).toBeVisible();
+            const filters = queryOne(".o_team_dashboard_filters");
+            expect(filters.scrollWidth).toBe(filters.clientWidth, { message: `${mode}: no sideways scroll` });
+            const filtersRight = filters.getBoundingClientRect().right;
+            const overflowing = queryAll(".o_team_dashboard_filters *")
+                .filter((element) => element.getBoundingClientRect().right > filtersRight + 1)
+                .map((element) => element.className);
+            expect(overflowing).toEqual([], { message: mode });
+        }
     });
 });

@@ -252,6 +252,27 @@ class TestMultiProjectGantt(TeamDashboardCommon):
         self.assertEqual(parent_by_task[child_of_readable.id], parent_readable.id)
         self.assertIn(parent_readable.id, parent_by_task)
 
+    def test_a_parent_in_an_archived_project_the_user_reads_stays_on_the_chart(self):
+        project_archived = self.Project.create({"name": "Archived Parent Project"})
+        parent = self.Task.create({"name": "Parent in an Archived Project", "project_id": project_archived.id})
+        child = self.Task.create(
+            {
+                "name": "Child in an Active Project",
+                "project_id": self.project.id,
+                "parent_id": parent.id,
+                "planned_date_start": self.now,
+                "planned_date_end": self.now + timedelta(days=2),
+            }
+        )
+        project_archived.active = False
+        self.assertTrue(project_archived.with_user(self.user_dev1).has_access("read"))
+
+        result = self.Project.with_user(self.user_dev1).get_gantt_chart_data(project_ids=[self.project.id])
+
+        parent_by_task = {task_data["id"]: task_data["parent_id"] for task_data in result["tasks"]}
+        self.assertIn(parent.id, parent_by_task)
+        self.assertEqual(parent_by_task[child.id], parent.id)
+
     def test_a_parent_kept_from_a_project_not_selected_is_labelled_by_its_own_project(self):
         project_unselected = self.Project.create({"name": "Unselected Project", "key": "UNSL"})
         parent = self.Task.create({"name": "Parent Elsewhere", "project_id": project_unselected.id})

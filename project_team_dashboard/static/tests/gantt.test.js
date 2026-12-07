@@ -1985,6 +1985,48 @@ describe("GanttView on a phone", () => {
         expect(queryOne(".o_gantt_timeline .vis-panel.vis-left").offsetWidth).toBe(sidebarMaxWidth(chartWidth, 0));
     });
 
+    test("on a 360 px phone the toolbar and the legend fit the screen width", async () => {
+        mockDate("2026-11-18 10:00:00", 1);
+        await resize({ width: 360 });
+        // one word each: a label of several words breaks over two lines rather than overflow
+        const stageNames = ["Specifications", "Implementation", "Documentation", "Verification"];
+        serveGanttData([], () =>
+            makePayload({
+                tasks: stageNames.map((stageName, index) =>
+                    makeTask({
+                        id: index + 1,
+                        key: `T-${index + 1}`,
+                        name: `Task in ${stageName}`,
+                        stage_id: 40 + index,
+                        stage_name: stageName,
+                        stage_sequence: index,
+                        planned_date_start: `2026-11-0${index + 1} 01:00:00`,
+                        planned_date_end: `2026-11-1${index} 00:00:00`,
+                    })
+                ),
+                tasks_without_dates: 12,
+                unscheduled: [],
+            })
+        );
+        // a tag shrinks no narrower than its longest word: this one leaves the search little room
+        await mountGantt({ projectId: 1, projects: [{ id: 1, name: "Manufacturing", key: false }] });
+        expect(queryOne(".o_gantt_view").getBoundingClientRect().width).toBe(360);
+        expect(queryAllTexts(".o_gantt_project_picker .o_tag")).toEqual(["Manufacturing"]);
+        expect(queryAllTexts(".o_gantt_legend_stage")).toEqual(stageNames);
+        expect(".o_gantt_no_dates").toHaveText("12 tasks without dates");
+        expect(".o_gantt_legend_overlap_item").toHaveCount(1);
+        for (const selector of [".o_gantt_toolbar", ".o_gantt_legend"]) {
+            const element = queryOne(selector);
+            expect(element.clientWidth).toBeGreaterThan(0);
+            expect(element.scrollWidth).toBe(element.clientWidth, { message: `${selector}: no sideways scroll` });
+            const right = element.getBoundingClientRect().right;
+            const overflowing = queryAll(`${selector} *`)
+                .filter((child) => child.getBoundingClientRect().right > right + 1)
+                .map((child) => child.className);
+            expect(overflowing).toEqual([], { message: selector });
+        }
+    });
+
     test("on a touch screen a tap shows the bar's link handle, and a touch drag from it links two tasks", async () => {
         mockDate("2026-11-18 10:00:00", 1);
         mockTouch(true);
