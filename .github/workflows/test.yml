@@ -117,7 +117,7 @@ jobs:
       # an init as PID 1 reaps the processes a closed browser leaves behind: without one
       # they stay zombies, and Odoo 20 logs a WARNING after every browser test
       options: --init
-    name: test the AI deny list with Odoo 20.0's Indian and Dutch localizations and live chat
+    name: test the AI deny list with Odoo 20.0's Indian and Dutch localizations, live chat and tier validation
     services:
       postgres:
         image: postgres:16
@@ -130,7 +130,7 @@ jobs:
     env:
       OCA_ENABLE_CHECKLOG_ODOO: "1"
       DENY_LIST_TESTS: >-
-        /ai_assistant:TestAiDenyList,/ai_assistant:TestAiDenyListSecretsAndReviews,/ai_assistant:TestAiDenyListEmployeeCosts,/ai_assistant:TestAiDenyListRecordTexts,/ai_assistant:TestAiDenyListNames,/ai_assistant:TestAiDenyListNameCopies,/ai_assistant:TestAiDenyListTaskBrief,/ai_assistant:TestAiDenyListAppraisal
+        /ai_assistant:TestAiDenyList,/ai_assistant:TestAiDenyListSecretsAndReviews,/ai_assistant:TestAiDenyListEmployeeCosts,/ai_assistant:TestAiDenyListRecordTexts,/ai_assistant:TestAiDenyListNames,/ai_assistant:TestAiDenyListNameCopies,/ai_assistant:TestAiDenyListTaskBrief,/ai_assistant:TestAiDenyListAppraisal,/ai_assistant:TestAiDenyListTierReviews
     steps:
       - uses: actions/checkout@v4
         with:
@@ -147,12 +147,13 @@ jobs:
         run: oca_init_test_database
       # ai_assistant's deny list reads the copies of the VAT number these localizations add, as l10n_in's GST
       # state warning and l10n_nl's identifiers metadata, the names im_livechat builds from a guest, the tracking
-      # values mail_tracking stores and the message subjects mail_group relates; its tests of them skip without them.
-      - name: Install the Indian and Dutch localizations, live chat, tracking and mail groups
+      # values mail_tracking stores, the message subjects mail_group relates and base_tier_validation's tier reviews;
+      # its tests of them skip without them.
+      - name: Install the Indian and Dutch localizations, live chat, tracking, mail groups and tier validation
         if: steps.addons.outputs.found == 'true'
         shell: bash
         run: |
-          unbuffer "$(which odoo)" -d "$PGDATABASE" -i l10n_in,l10n_nl,im_livechat,mail_tracking,mail_group \
+          unbuffer "$(which odoo)" -d "$PGDATABASE" -i l10n_in,l10n_nl,im_livechat,mail_tracking,mail_group,base_tier_validation \
             --http-interface=127.0.0.1 --stop-after-init --skip-auto-install | oca_checklog_odoo
       - name: Run the AI deny list tests
         if: steps.addons.outputs.found == 'true'
@@ -165,7 +166,10 @@ jobs:
           # A test skipped without its module, or renamed out of the tags, would leave this job green.
           for test in test_the_gst_state_warning_goes_by_the_vat_number test_the_dutch_identifiers_metadata_goes_by_the_vat_number \
             test_a_live_chat_history_named_after_its_guest_is_masked test_the_tracking_values_of_a_hidden_field_stay_out \
-            test_a_field_related_to_a_message_s_subject_reads_as_the_subject_does; do
+            test_a_field_related_to_a_message_s_subject_reads_as_the_subject_does \
+            test_the_reviews_of_a_denied_record_or_a_request_stay_out \
+            test_a_filter_through_the_reviews_matches_no_hidden_review \
+            test_without_request_models_only_the_denied_record_s_reviews_stay_out; do
             grep -q "Starting .*\.$test " deny-list-tests.log || { echo "::error::$test did not run"; exit 1; }
             if grep -q "skipped .*\.$test " deny-list-tests.log; then echo "::error::$test was skipped"; exit 1; fi
           done

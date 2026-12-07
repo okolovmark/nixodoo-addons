@@ -490,9 +490,11 @@ is seen by everyone who can see the record, not only by the asker.
   of their employee goes with it.
 * **Employee requests**, the models ``ai.assistant.tools._request_models``
   names (none here): readable, but none of their attachments, those posted
-  or scheduled in their chatter included, and none of their mails, which
-  print the reason. Notes, tracked changes and comments without a file stay
-  readable; their reason fields go on the deny list with them.
+  or scheduled in their chatter included, none of their mails, which print
+  the reason, and none of their tier reviews (``base_tier_validation``),
+  which every employee may read and whose comments often give the reason.
+  Notes, tracked changes and comments without a file stay readable; their
+  reason fields go on the deny list with them.
 * **Employees' costs**: an amount that is hours times an employee's hourly
   cost, or a total of such amounts, reads *an employee's cost, on the AI
   deny list* on the rows that hold one, matches no filter there, negated or
@@ -638,8 +640,8 @@ is seen by everyone who can see the record, not only by the asker.
 * **Rows of a denied record**: its messages, posted or scheduled (with the
   files Odoo keeps under a scheduled one until it posts it), their
   translations and SMS, its mails, tracking values, notifications,
-  reactions, followers, activities, attachments, calendar events and
-  ratings, and the ratings of a record under it (a task's under its
+  reactions, followers, activities, attachments, calendar events, ratings
+  and tier reviews, and the ratings of a record under it (a task's under its
   project). Also
   left out: attachments that hold a denied binary field or whose
   ``res_model`` names no model; a link to a refused attachment reads *an
