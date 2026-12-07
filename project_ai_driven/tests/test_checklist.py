@@ -674,6 +674,80 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
 
         self.assertPostedAfterCreation(task, "Test the bulb")
 
+    def test_a_non_follower_adding_an_item_to_an_existing_task_follows_it_once(self):
+        task = self._create_task("Fit the fan")
+        self.assertFalse(self._count_follower_rows(task, self.user_dev))
+
+        item = Command.create({"name": "Check the airflow", "user_id": self.user_lead.id})
+        task.with_user(self.user_dev).write({"checklist_item_ids": [item]})
+        task.checklist_item_ids.with_user(self.user_dev).write({"state": "done"})
+
+        self.assertEqual(self._count_follower_rows(task, self.user_dev), 1)
+
+    def test_a_non_follower_assignee_changing_an_item_follows_the_task_once(self):
+        item = self.Item.with_user(self.user_lead).create(
+            {"name": "Seal the box", "task_id": self.task.id, "user_id": self.technician.id},
+        )
+        self.assertFalse(self._count_follower_rows(self.task, self.technician))
+
+        item.with_user(self.technician).write({"state": "done"})
+        item.with_user(self.technician).write({"name": "Seal the lid"})
+
+        self.assertEqual(self._count_follower_rows(self.task, self.technician), 1)
+
+    def test_a_non_follower_reviewer_changing_items_of_two_tasks_follows_each_once(self):
+        other_task = self._create_task("Fit the vent")
+        items = self.Item.with_user(self.user_lead).create(
+            [
+                {
+                    "name": "Cut the duct",
+                    "task_id": task.id,
+                    "user_id": self.user_dev.id,
+                    "reviewer_id": self.reviewer.id,
+                }
+                for task in (self.task, self.task, other_task)
+            ],
+        )
+        self.assertFalse(self._count_follower_rows(self.task, self.reviewer))
+
+        items.with_user(self.reviewer).write({"state": "waiting"})
+
+        for task in (self.task, other_task):
+            self.assertEqual(self._count_follower_rows(task, self.reviewer), 1, task.name)
+
+    def test_a_follower_changing_an_item_keeps_the_subtypes_they_follow(self):
+        checklist_subtype = self.env.ref("project_ai_driven.checklist_subtype")
+        self.task.message_subscribe(partner_ids=self.technician.partner_id.ids, subtype_ids=checklist_subtype.ids)
+
+        self.Item.with_user(self.technician).create({"name": "Oil the hinge", "task_id": self.task.id})
+
+        follower = self.task.message_follower_ids.filtered(lambda row: row.partner_id == self.technician.partner_id)
+        self.assertEqual(follower.subtype_ids, checklist_subtype)
+
+    def test_an_author_under_the_author_skip_key_does_not_follow_the_task(self):
+        Item = self.Item.with_user(self.user_dev).with_context(mail_post_autofollow_author_skip=True)
+        Item.create({"name": "Check the fuse", "task_id": self.task.id, "user_id": self.user_lead.id})
+
+        self.assertTrue(self._item_posts(self.task, "Check the fuse"), "posted all the same")
+        self.assertFalse(self._count_follower_rows(self.task, self.user_dev))
+
+    def test_an_author_of_a_silent_change_does_not_follow_the_task(self):
+        Item = self.Item.with_user(self.user_dev).with_context(mail_auto_subscribe_no_notify=True)
+        item = Item.create({"name": "Check the relay", "task_id": self.task.id, "user_id": self.user_dev.id})
+        item.write({"state": "done"})
+
+        self.assertFalse(self._item_posts(self.task, "Check the relay"))
+        self.assertFalse(self._count_follower_rows(self.task, self.user_dev))
+
+    def test_a_portal_author_does_not_follow_the_task(self):
+        # core leaves an external author of a comment out: a portal user reaching an item through sudo
+        portal_user = self._create_collaborator("project_ai_driven_portal_author", "edit", self.project)
+        Item = self.Item.with_user(portal_user).sudo()
+        Item.create({"name": "Read the meter", "task_id": self.task.id, "user_id": self.user_dev.id})
+
+        self.assertEqual(self._item_posts(self.task, "Read the meter").author_id, portal_user.partner_id)
+        self.assertFalse(self._count_follower_rows(self.task, portal_user))
+
     def test_a_new_task_saved_in_the_form_with_an_item_duplicates_no_follower(self):
         task_form = Form(self.Task.with_user(self.user_lead))
         task_form.name = "Paint the cabinet"

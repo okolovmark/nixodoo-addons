@@ -2,6 +2,7 @@ from markupsafe import Markup, escape
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import AccessError, UserError
+from odoo.fields import Domain
 from odoo.tools.misc import clean_context
 
 from .task_line import check_task_line_move
@@ -52,8 +53,8 @@ class ProjectTaskChecklistItem(models.Model):
             self._filter_items_of_others()
             | self._filter_items_of_private_tasks()
             | self._filter_items_of_read_only_tasks()
-            | self._filter_items_without_project_access()
         )
+        refused_items |= (self - refused_items)._filter_items_without_task_creation()
         for record in self:
             record.can_convert = record not in refused_items
 
@@ -200,6 +201,16 @@ class ProjectTaskChecklistItem(models.Model):
             raise AccessError(
                 self.env._("Only a user who may change the task can convert its checklist items into sub-tasks.")
             )
+        refused_items = self._filter_items_without_task_creation()
+        if refused_items:
+            refused_items._raise_without_task_creation()
+
+    def _raise_without_task_creation(self):
+        """Refuse these items, whose sub-task the user may not create, saying
+        why core refuses it where it does, and naming the projects or, without
+        a project, the tasks. In sudo: the form of a task the user may change
+        shows its project's name, whoever may read the project.
+        """
         items_without_project_access = self._filter_items_without_project_access()
         if items_without_project_access.filtered(lambda record: not record.task_id.project_id):
             raise UserError(
@@ -208,13 +219,56 @@ class ProjectTaskChecklistItem(models.Model):
                     " can convert it into a sub-task."
                 )
             )
-        if items_without_project_access:
+        projects = items_without_project_access.task_id.project_id.sudo()
+        if len(projects) == 1:
             raise UserError(
                 self.env._(
-                    "On a task of a project you have no access to, only the assignee of a checklist item"
-                    " can convert it into a sub-task."
+                    "On a task of the project %s, which you have no access to, only the assignee of a checklist item"
+                    " can convert it into a sub-task.",
+                    projects.display_name,
                 )
             )
+        if projects:
+            raise UserError(
+                self.env._(
+                    "On a task of the projects %s, which you have no access to, only the assignee of a checklist"
+                    " item can convert it into a sub-task.",
+                    ", ".join(projects.mapped("display_name")),
+                )
+            )
+        projects = self.task_id.project_id.sudo()
+        if len(projects) == 1:
+            raise UserError(
+                self.env._(
+                    "You may not create tasks in the project %s, so you cannot convert its checklist items"
+                    " into sub-tasks.",
+                    projects.display_name,
+                )
+            )
+        if projects:
+            raise UserError(
+                self.env._(
+                    "You may not create tasks in the projects %s, so you cannot convert their checklist items"
+                    " into sub-tasks.",
+                    ", ".join(projects.mapped("display_name")),
+                )
+            )
+        tasks = self.task_id
+        if len(tasks) == 1:
+            raise UserError(
+                self.env._(
+                    "You may not create sub-tasks of the task %s, so you cannot convert its checklist items"
+                    " into sub-tasks.",
+                    tasks.display_name,
+                )
+            )
+        raise UserError(
+            self.env._(
+                "You may not create sub-tasks of the tasks %s, so you cannot convert their checklist items"
+                " into sub-tasks.",
+                ", ".join(tasks.mapped("display_name")),
+            )
+        )
 
     def _filter_items_of_others(self):
         """The items the user is neither the assignee nor the reviewer of."""
@@ -231,12 +285,92 @@ class ProjectTaskChecklistItem(models.Model):
         writable_tasks = self.task_id._filtered_access("write")
         return self.filtered(lambda record: record.task_id not in writable_tasks)
 
+    def _filter_items_without_task_creation(self):
+        """The items whose sub-task the user may not create: the user's create
+        and read access to project.task, the permissions and restrictions any
+        module adds included, evaluated on the sub-task before it exists. The
+        create access on the sub-task as core checks it at the end of its
+        insert, with its assignee and without followers; the read access on
+        the sub-task once created, when the user converting, the assignee, the
+        reviewer and the followers of the task follow it.
+        A check an override makes in its create, or a rule on what core or an
+        override writes later in it, still refuses the sub-task after the click.
+        """
+        if self.env.su or not self:
+            return self.browse()
+        task_model = self.env["project.task"]
+        create_domain = self._resolve_subtask_hierarchy(task_model._access_domain("create"))
+        read_domain = self._resolve_subtask_hierarchy(task_model._access_domain("read"))
+        # the defaults core gives a new task that new() does not: state is computed, and its compute sets none
+        defaults = task_model.with_context(clean_context(self.env.context)).default_get(["state"])
+        # each domain evaluated once over the sub-tasks of every item: a condition may need a query
+        new_subtasks = [
+            (record._new_subtask(defaults), record._new_subtask(defaults, followed=True)) for record in self
+        ]
+        # in the environment of the new sub-tasks, which holds their values
+        no_subtask = new_subtasks[0][0].browse()
+        created_subtasks = no_subtask.concat(created for created, _followed in new_subtasks)
+        followed_subtasks = no_subtask.concat(followed for _created, followed in new_subtasks)
+        creatable_subtasks = created_subtasks.filtered_domain(create_domain)
+        readable_subtasks = followed_subtasks.filtered_domain(read_domain)
+        refused_items = {
+            record
+            for record, (created, followed) in zip(self, new_subtasks)
+            if created not in creatable_subtasks or followed not in readable_subtasks
+        }
+        # filtered, not browse: an onchange's items are new records
+        return self.filtered(lambda record: record in refused_items)
+
+    @api.model
+    def _resolve_subtask_hierarchy(self, task_domain):
+        """task_domain with each condition placing a task under tasks, child_of
+        on its id or its parent, turned into one on the parent of the sub-task:
+        Odoo matches it by the task's parent_path, which a task not yet created
+        has none of. A sub-task is under the tasks its parent is, or is under.
+        A parent_of condition needs no change: a new task is above none.
+        """
+        task_model = self.env["project.task"]
+        parent_name = task_model._parent_name
+
+        def resolve(condition):
+            if condition.operator != "child_of" or condition.field_expr not in ("id", parent_name):
+                return condition
+            tasks = task_model.sudo().with_context(active_test=False).search([("id", "child_of", condition.value)])
+            return Domain(parent_name, "in", tasks.ids)
+
+        return task_domain.map_conditions(resolve)
+
+    def _new_subtask(self, defaults, followed=False):
+        """The sub-task of the item, not saved, as core holds it when it checks
+        an access: defaults, its values as _convert_to_subtasks gives them, its
+        creator, and the company core computes from its project or its parent;
+        followed, the followers it has once created. The parent saved, as an
+        onchange's task would list the sub-task among its children. In sudo,
+        so that only the access domains evaluated on it judge the user.
+        """
+        self.ensure_one()
+        parent = self.task_id._origin.sudo()
+        values = {
+            **defaults,
+            **self._get_subtask_values(),
+            "parent_id": parent.id,
+            "project_id": parent.project_id.id,
+            "is_template": parent.is_template,
+            "create_uid": self.env.uid,
+        }
+        if followed:
+            # core subscribes the creator, the assignee and the parent's followers, the conversion the reviewer
+            followers = (self.env.user | self.user_id | self.reviewer_id).partner_id | parent.message_partner_ids
+            values["message_partner_ids"] = [Command.set(followers.ids)]
+        return self.env["project.task"].with_context(clean_context(self.env.context)).sudo().new(values)
+
     def _filter_items_without_project_access(self):
-        """The items whose sub-task core's create rule refuses the user: a
-        project user creates a task in a project they may read or as one of its
-        assignees, the sub-task's being the item's; following the task does not
-        count, as the creator follows it only once created. A project manager
-        creates a task in any project and any task template.
+        """Of the items refused by _filter_items_without_task_creation, those
+        whose sub-task core's create rule refuses the user, for the message: a
+        project user creates a task in a project they may read or as one of
+        its assignees, the sub-task's being the item's; following the task
+        does not count, as the creator follows it only once created. A project
+        manager creates a task in any project and any task template.
         """
         if self.env.user.has_group("project.group_project_manager"):
             return self.browse()
@@ -250,7 +384,8 @@ class ProjectTaskChecklistItem(models.Model):
         the user making the change: a change of one's own item is a note to no
         one. former_values, {item id: (name, state)}, adds the name the item had
         before under the state it had then; former_assignees, {item id: res.users},
-        adds the former assignee to the recipients.
+        adds the former assignee to the recipients. The user making the change
+        follows the task, as the author of a comment does.
 
         Honours mail_auto_subscribe_no_notify as the task's
         _task_message_auto_subscribe_notify does: an integration writing items
@@ -261,12 +396,28 @@ class ProjectTaskChecklistItem(models.Model):
         for record in self:
             former_assignee = (former_assignees or {}).get(record.id, self.env["res.users"])
             recipients = (record.user_id | record.reviewer_id | former_assignee) - self.env.user
-            record.task_id.message_post(
+            message = record.task_id.message_post(
                 message_type="comment",
                 body=record._get_change_body(recipients, (former_values or {}).get(record.id)),
                 subtype_xmlid="project_ai_driven.checklist_subtype" if recipients else "mail.mt_note",
                 partner_ids=recipients.partner_id.ids,
             )
+            record._subscribe_post_author(message)
+
+    def _subscribe_post_author(self, message):
+        """Subscribe the author of message, the post of this item, to its task
+        once, as core subscribes the author of a comment: an internal user,
+        unless mail_post_autofollow_author_skip is set. Core leaves the author
+        of a post under the checklist subtype or of a note out, as Odoo 16
+        did not.
+        """
+        self.ensure_one()
+        if self.env.context.get("mail_post_autofollow_author_skip"):
+            return
+        task = self.task_id
+        author = task._message_compute_real_author(message.author_id.id)
+        if author and not author.partner_share:
+            task._message_subscribe(partner_ids=author.ids)
 
     def _get_change_body(self, recipients, former_values):
         body = Markup("<p>")

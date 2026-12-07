@@ -13,12 +13,14 @@ On the task form, which opens on Description:
   gives it another assignee. They also convert it into a sub-task of the
   task with the *Convert to Sub-task* icon of its row, after a confirmation:
   the item is deleted and a note on the task links the sub-task. The icon
-  shows only to who may convert: on a task you may change, the assignee, or
-  the reviewer when they may open the task's project. On a task template
-  without a project the reviewer converts only as a project manager; a
-  private task shows no icon. The task's kanban card shows your own
-  completion percentage, only when you have non-cancelled items assigned to
-  you.
+  shows only to who may convert: on a task you may change, the assignee or
+  the reviewer whom the access of tasks lets create the sub-task and read
+  it. In Odoo alone that is the assignee, or the reviewer when they may open
+  the task's project; on a task template without a project the reviewer
+  converts only as a project manager, and a private task shows no icon.
+  Adding or changing an item makes you a follower of the task. The task's
+  kanban card shows your own completion percentage, only when you have
+  non-cancelled items assigned to you.
 * *Technical Solution* tab (AI-driven projects): the **Questions** list,
   then the **Solution**. Add a row per question, with its round and the user
   it is addressed to, and drag the rows into order. Give a row its answer and
@@ -168,14 +170,19 @@ the calling user: a portal collaborator gets an access error. It moves an
 item by writing ``state`` (``todo``, ``waiting``, ``done`` or
 ``cancelled``) as the item's assignee or reviewer, and turns items into
 sub-tasks with ``action_convert_to_subtask``, one sub-task under the task of
-each item, as the item's assignee, or as its reviewer where its user may
-read the task's project or, on a task template without a project, is a
-project manager (never on a private task); ``can_convert`` tells whether its
-user may, in the companies of ``allowed_company_ids`` when the context has
-it. It reads only the items of the tasks its user can read, and creates,
-changes and deletes only those of the tasks its user can change; without
-``allowed_company_ids`` in the context, those of all the user's companies.
-It reaches question rows and test cases the same way.
+each item, as the item's assignee or its reviewer where the access of tasks
+lets its user create the sub-task and read it: in Odoo alone, as the
+assignee, or as the reviewer where its user may read the task's project or,
+on a task template without a project, is a project manager (never on a
+private task); ``can_convert`` tells whether its user may, in the companies
+of ``allowed_company_ids`` when the context has it, and a refusal names the
+projects. Its user follows the tasks whose items it creates or changes,
+unless the context has ``mail_post_autofollow_author_skip`` or
+``mail_auto_subscribe_no_notify``. It reads only the items of the tasks its
+user can read, and creates, changes and deletes only those of the tasks its
+user can change; without ``allowed_company_ids`` in the context, those of
+all the user's companies. It reaches question rows and test cases the same
+way.
 
 A tool that keeps the questions of a task over RPC creates
 ``project.task.question`` records with ``task_id`` and ``question``, and
