@@ -150,6 +150,7 @@ class ProjectDecisionRecord(models.Model):
                     _("Number %s cannot be given to a decision record: numbers start at 1. Leave it empty instead.")
                     % record.number
                 )
+            # Sudo: a number is free only if no record of the project holds it, one hidden by a read rule too.
             taking_record = self.sudo().search(
                 [("project_id", "=", record.project_id.id), ("number", "=", record.number), ("id", "!=", record.id)],
                 limit=1,
@@ -166,6 +167,7 @@ class ProjectDecisionRecord(models.Model):
     @api.constrains("state", "superseded_by_id")
     def _check_superseded_by(self):
         state_labels = dict(self._fields["state"]._description_selection(self.env))
+        # Sudo: a replacement of a project the writer cannot read is refused below with its reason.
         for record in self.sudo():
             replacement = record.superseded_by_id
             if record.state != "superseded":
@@ -211,7 +213,7 @@ class ProjectDecisionRecord(models.Model):
 
     @api.constrains("amends_ids", "amended_by_ids")
     def _check_amends_itself(self):
-        for record in self.sudo():
+        for record in self:
             if record in record.amends_ids:
                 raise ValidationError(_("%s cannot amend itself. Remove it from Amends.") % record.display_name)
 
@@ -286,6 +288,7 @@ class ProjectDecisionRecord(models.Model):
         # not an ir.rule, so _flush_search does not flush the field it filters on
         self.flush_model(["project_id"])
         readable_projects = self.env["project.project"].with_context(active_test=False)._search([], order="id")
+        # Sudo, as core parses a rule: the domain of a rule is not filtered by the reader's rules again.
         expression.expression([("project_id", "in", readable_projects)], self.sudo(), self._table, query)
 
     def _filter_access_rules_python(self, operation):
