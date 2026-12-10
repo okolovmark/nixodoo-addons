@@ -22,8 +22,6 @@ NEXT_OCCURRENCE_CREATION = object()
 # The value of the context key under which core creates the tasks of a create, which no RPC call
 # can send: a constraint refusing them names them without the key the create gave and takes back.
 TASK_CREATION = object()
-# Marked for an upgrade or a removal, a module is still installed.
-INSTALLED_MODULE_STATES = ("installed", "to upgrade", "to remove")
 # What the estimate rule asks for, which a portal user writes on the tasks of an AI-driven project only
 ESTIMATE_RULE_FIELDS = ("task_type", "allocated_hours")
 
@@ -57,7 +55,7 @@ def is_task_creation(env):
 class ProjectTask(models.Model):
     _name = "project.task"
     # the mixin comes below core: the description history builds its revision from the moved text
-    _inherit = ["project.task", "project.task.image.mixin"]
+    _inherit = ["project.task", "project.task.image.mixin", "project.module.mixin"]
 
     is_ai_driven = fields.Boolean(related="project_id.is_ai_driven")
     develops_this_odoo = fields.Boolean(related="project_id.develops_this_odoo")
@@ -365,11 +363,6 @@ class ProjectTask(models.Model):
         note_counts = dict(self.env["mail.message"]._read_group(note_domain, ["res_id"], ["__count"]))
         for record in self:
             record.note_count = note_counts.get(record.id, 0)
-
-    @api.depends("module_ids.name")
-    def _compute_module_names(self):
-        for record in self:
-            record.module_names = ", ".join(sorted(record.module_ids.mapped("name"))) or False
 
     @api.constrains("allocated_hours")
     def _check_estimate_is_a_number(self):
@@ -914,30 +907,8 @@ class ProjectTask(models.Model):
         )
         return self.browse(reestimated_tasks.ids)
 
-    def _get_former_modules(self, vals):
-        if "module_ids" not in vals:
-            return {}
-        return {record.id: record.module_ids for record in self.sudo()}
-
-    def _get_added_modules(self, former_modules):
-        added_modules = self.env["ir.module.module"]
-        for record in self.sudo().filtered(lambda record: record.id in former_modules):
-            added_modules |= record.module_ids - former_modules[record.id]
-        return added_modules
-
-    def _check_modules_installed(self, modules):
-        """Callers pass only the modules they add: one already on a task stays
-        when it is uninstalled. Runs after the write, as a constraint does, so
-        the refusal rolls the write back.
-        """
-        not_installed_modules = modules.sudo().filtered(lambda module: module.state not in INSTALLED_MODULE_STATES)
-        if not_installed_modules:
-            raise ValidationError(
-                self.env._(
-                    "Only an installed module can be added to a task. Not installed: %s",
-                    ", ".join(sorted(not_installed_modules.mapped("name"))),
-                )
-            )
+    def _get_not_installed_modules_message(self):
+        return self.env._("Only an installed module can be added to a task. Not installed: %s")
 
     def _apply_closing_rule(self, name_field="display_name"):
         """Run on tasks that just entered a stage. Sudo: a user can write a

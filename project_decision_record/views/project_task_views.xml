@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="project_task_view_form_inherit_decision_record" model="ir.ui.view">
+        <field name="name">project.task.view.form.inherit.project_decision_record</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="project.view_task_form2" />
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page
+                    string="Decision Records"
+                    name="decision_records"
+                    invisible="not is_ai_driven and not decision_record_ids"
+                    groups="project.group_project_user"
+                >
+                    <field name="decision_record_ids" options="{'create': False}">
+                        <list>
+                            <field name="key" />
+                            <field name="name" />
+                            <field
+                                name="state"
+                                widget="badge"
+                                decoration-info="state == 'draft'"
+                                decoration-success="state == 'accepted'"
+                                decoration-muted="state in ('superseded', 'retired')"
+                            />
+                        </list>
+                        <!-- The phone shows these cards: the list there cuts the titles short. -->
+                        <kanban class="o_kanban_mobile">
+                            <templates>
+                                <t t-name="card">
+                                    <field name="key" class="text-muted small" />
+                                    <field name="name" class="fw-bolder text-break" />
+                                    <footer>
+                                        <field
+                                            name="state"
+                                            widget="badge"
+                                            class="ms-auto"
+                                            decoration-info="state == 'draft'"
+                                            decoration-success="state == 'accepted'"
+                                            decoration-muted="state in ('superseded', 'retired')"
+                                        />
+                                    </footer>
+                                </t>
+                            </templates>
+                        </kanban>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
