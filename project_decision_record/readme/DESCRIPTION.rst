@@ -59,8 +59,10 @@ states.
 * Superseded and Retired are final: the record no longer changes. A new
   record corrects it.
 * Amends is a link, not a state. The amending record lists the records it
-  amends; they keep their state and show it under Amended By, which is only
-  read.
+  amends; they keep their state and show it under Amended By. Amended By is
+  read-only: the Import dialog does not offer it, a create or a write of it
+  is refused, and the link changes only through the Amends of the amending
+  record.
 * Each change of an Accepted record's body posts an internal note with the
   author, the time and a unified diff of the Markdown before and after.
 * Only a Draft can be deleted. A project cannot be deleted while it holds
@@ -72,6 +74,17 @@ A user finds, reads, changes, creates and deletes a project's records only
 when they can read the project, archived or not: every record rule on
 projects, the company rule included, applies to its records. The rights of
 each group are in *Usage*.
+
+``project.project._may_create_decision_records`` says whether the current
+user may create a record in a project beyond the create right; here every
+user who reads the project may. A module that narrows it words the refusal
+in ``_get_decision_record_create_refusal``. The form and the create follow
+the same answer, a refused create draws no number, and the superuser is
+never refused.
+
+**Editable by Me** (``is_editable``), computed for the current user, makes
+the form's title, body and links read-only to a user who may not change
+them now.
 
 The design record is
 ``docs/adr/0021-decision-records-are-records-of-their-project-keyed-per-project-moving-forward-only.md``

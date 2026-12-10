@@ -98,6 +98,26 @@ of the project, computed from its members and never written directly:
 cannot say about a write is checked in ``create`` and ``write``. The
 superuser and ``sudo()`` pass every check.
 
+Another module puts a model of its own under the roles by overriding hooks
+of ``res.users`` and adding rules that call
+``_project_member_access_domain`` for that model:
+
+* ``_get_project_member_access_paths``: each model with its path to the
+  project and to the task, ``""`` for the record itself and ``None`` for no
+  task;
+* ``_get_project_member_access_own``: the user's own records, by default
+  those of a task the user created, is assigned to or tests; a model
+  without assignees overrides it;
+* ``_get_project_member_access_allow``: the records the user's role allows
+  an operation on, for an internal user who is no settings administrator.
+
+Settings administrators, portal users, *outside* and the grant rule stay
+as above. ``_get_project_member_access_readable``,
+``_get_project_member_access_held`` and
+``_get_project_member_access_outside`` give the parts of the default
+domains. ``project_decision_record_member_access`` uses these hooks for
+decision records.
+
 ``readme/access_model.puml`` draws the model and the rules; the design
 record is ``docs/adr/0013-a-project-s-access-is-a-mode-and-member-roles.md``
 in this repository.
