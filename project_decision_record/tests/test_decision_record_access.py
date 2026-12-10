@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 
 from ..models.project_project import ProjectProject
 from .common import DecisionRecordCommon
