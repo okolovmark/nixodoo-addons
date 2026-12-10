@@ -15,7 +15,9 @@ front-matter header between two ``---`` lines, then the HTML body::
 
 * ``key`` and ``title`` are required; ``summary`` is one line under the
   title. ``tags`` and ``models`` are comma-separated; ``models`` are technical
-  model names, and a name not installed is skipped.
+  model names. A model not installed when the note loads, such as one of a
+  module the same update installs after the holder module, is kept in the
+  note's *Pending models* (see *Publish a note*).
 * Header names are case-insensitive. The file is read as UTF-8.
 * A button is a link with ``class="btn btn-primary"`` and
   ``href="/web#action=<module>.<action xml_id>"``.
@@ -37,7 +39,10 @@ note.
    body in the text editor: a click on a button shows its link, and that link
    opens the screen.
 #. Check *Models*: they decide who is announced the note, and publishing
-   needs at least one.
+   needs at least one. *Pending models*, shown when there are any, lists the
+   models of the file that were not installed when the note loaded: *Publish*
+   adds each one installed by then to *Models*, and keeps the others pending.
+   Remove a name there to leave that model out.
 #. If a video is attached, watch it: every reader of the note can play it.
 #. Press *Publish*.
 

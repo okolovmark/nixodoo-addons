@@ -274,6 +274,29 @@ class TestReleaseNote(TransactionCase):
             note.with_user(self.manager).action_publish()
         self.assertFalse(note.is_published)
 
+    def test_publish_attaches_model_installed_after_loading(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self._write_note_file(
+                folder, "late.html", key="PROJ-LATE", models="res.partner, x_release_note_late, no.such.model"
+            )
+            self._write_note_file(folder, "late_only.html", key="PROJ-LATE-ONLY", models="x_release_note_late")
+            loaded_notes = self.Note._load_release_notes(path=folder)
+        note = loaded_notes.filtered(lambda loaded_note: loaded_note.key == "PROJ-LATE")
+        late_only_note = loaded_notes - note
+        self.assertEqual(note.model_ids, self.partner_model)
+        self.assertFalse(late_only_note.model_ids)
+        # a custom model created after loading stands in for the model of a module
+        # installed later in the same update; the registry keeps it until reset
+        self.addCleanup(self.registry.reset_changes)
+        late_model = self.env["ir.model"].create({"name": "Late model", "model": "x_release_note_late"})
+        loaded_notes.write({"deployer_id": self.manager.id})
+        loaded_notes.with_user(self.manager).action_publish()
+        self.assertTrue(all(loaded_notes.mapped("is_published")))
+        self.assertEqual(note.model_ids, self.partner_model | late_model)
+        self.assertEqual(note.pending_model_names, "no.such.model", "A model still not installed stays pending")
+        self.assertEqual(late_only_note.model_ids, late_model)
+        self.assertFalse(late_only_note.pending_model_names)
+
     def test_publish_fields_not_writable_directly(self):
         note = self._create_note(deployer_id=self.manager.id, model_ids=[Command.set(self.partner_model.ids)])
         manager_note = note.with_user(self.manager)
