@@ -21,7 +21,7 @@ class ProjectModuleMixin(models.AbstractModel):
     def _get_former_modules(self, vals):
         if "module_ids" not in vals:
             return {}
-        # Sudo: a user can write a record they cannot read, such as a task of a project they cannot read.
+        # Sudo: a task's module_ids carry groups; a writer outside them is refused by the write, not this read.
         return {record.id: record.module_ids for record in self.sudo()}
 
     def _get_added_modules(self, former_modules):

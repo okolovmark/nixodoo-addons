@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests.common import Form, tagged
@@ -92,6 +94,13 @@ class TestDecisionRecordAccess(DecisionRecordCommon):
             with self.subTest(user=user.login):
                 new_record = self.DecisionRecord.with_user(user).new({"project_id": self.project.id, "state": "draft"})
                 self.assertEqual(new_record.is_editable, is_editable)
+
+    def test_new_record_is_editable_when_its_project_lets_the_user_create(self):
+        self.assertTrue(self.project.with_user(self.user_dev)._may_create_decision_records())
+        DecisionRecord = self.DecisionRecord.with_user(self.user_dev)
+        self.assertTrue(DecisionRecord.new({"project_id": self.project.id}).is_editable)
+        with patch.object(type(self.project), "_may_create_decision_records", return_value=False):
+            self.assertFalse(DecisionRecord.new({"project_id": self.project.id}).is_editable)
 
     def test_form_fields_readonly_unless_editable(self):
         accepted = self._create_record("Accepted", state="accepted")

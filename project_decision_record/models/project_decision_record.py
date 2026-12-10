@@ -120,8 +120,9 @@ class ProjectDecisionRecord(models.Model):
     @api.depends("state", "project_id", "create_uid")
     @api.depends_context("uid")
     def _compute_is_editable(self):
-        """A Draft follows the write right and the write rules, which another module may shape by
-        role. The form computes a saved record as a new record with that one as its origin.
+        """A saved Draft follows the write right and the write rules, a new one the create right and
+        its project's _may_create_decision_records, which another module may shape by role. The form
+        computes a saved record as a new record with that one as its origin.
         """
         may_create = self.check_access_rights("create", raise_exception=False)
         saved_drafts = self.filtered(lambda record: record._origin and record.state == "draft")._origin
@@ -134,7 +135,9 @@ class ProjectDecisionRecord(models.Model):
             elif record.state == "accepted":
                 record.is_editable = record.is_manageable
             elif not record._origin:
-                record.is_editable = may_create
+                record.is_editable = may_create and (
+                    not record.project_id or record.project_id._may_create_decision_records()
+                )
             else:
                 record.is_editable = record._origin in writable_drafts
 

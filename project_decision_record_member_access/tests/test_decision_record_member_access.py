@@ -1,8 +1,10 @@
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import tagged
+from odoo.tests.common import Form, tagged
 
 from odoo.addons.project_member_access.tests.common import PROJECT_USER, MemberAccessCommon
+
+EDITABLE_FIELD_NAMES = ("name", "body", "amends_ids", "task_ids", "module_ids")
 
 
 @tagged("post_install", "-at_install")
@@ -58,6 +60,34 @@ class TestDecisionRecordMemberAccess(MemberAccessCommon):
         ):
             with self.subTest(user=user.login):
                 self.assertEqual(record.with_user(user).is_editable, is_editable)
+
+    def test_new_record_with_a_draft_origin_is_editable_as_the_draft(self):
+        draft = self._create_record(self.public_project, self.contributor)
+        for user, is_editable in ((self.reader, False), (self.contributor, True)):
+            with self.subTest(user=user.login):
+                self.assertEqual(self.DecisionRecord.with_user(user).new(origin=draft).is_editable, is_editable)
+
+    def test_form_fields_of_a_draft_are_readonly_to_a_reader(self):
+        for project in (self.public_project, self.private_project):
+            draft = self._create_record(project, self.contributor)
+            for user, is_readonly in ((self.reader, True), (self.contributor, False)):
+                record_form = Form(draft.with_user(user))
+                for field_name in EDITABLE_FIELD_NAMES:
+                    with self.subTest(project=project.name, user=user.login, field=field_name):
+                        self.assertEqual(bool(record_form._get_modifier(field_name, "readonly")), is_readonly)
+
+    def test_new_record_is_editable_by_who_may_create_it(self):
+        for project, user, is_editable in (
+            (self.public_project, self.reader, False),
+            (self.private_project, self.reader, False),
+            (self.public_project, self.contributor, True),
+            (self.private_project, self.contributor, True),
+            (self.standard_project, self.reader, True),
+        ):
+            with self.subTest(project=project.name, user=user.login):
+                self.assertEqual(project.with_user(user)._may_create_decision_records(), is_editable)
+                new_record = self.DecisionRecord.with_user(user).new({"project_id": project.id, "state": "draft"})
+                self.assertEqual(new_record.is_editable, is_editable)
 
     def test_contributor_creates_and_edits_own_draft(self):
         record = self._create_record(self.public_project, self.contributor)

@@ -45,6 +45,13 @@ class ProjectProject(models.Model):
         user = self.env.user
         return self.env.su or user._is_system() or user.has_group("project.group_project_manager")
 
+    def _may_create_decision_records(self):
+        """Whether the current user may create a decision record in the project, beyond the create
+        right: the form tells it before the save. Every user who reads the project may here.
+        """
+        self.ensure_one()
+        return True
+
     def _check_may_create_decision_records(self):
         """Refuse the current user a new decision record of the project before its number is drawn:
         a number drawn is never drawn again. Every user who reads the project may create one here.
