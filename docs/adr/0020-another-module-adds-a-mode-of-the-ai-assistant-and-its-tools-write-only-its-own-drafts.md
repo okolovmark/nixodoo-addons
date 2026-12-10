@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-12-01
+areas: [odoo]
+---
 # Another module adds a mode of the AI Assistant, and its tools write only its own drafts
 
 Status: accepted (2026-12-01)

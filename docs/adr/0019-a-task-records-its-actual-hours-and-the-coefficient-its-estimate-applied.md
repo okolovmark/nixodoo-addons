@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-26
+areas: [odoo]
+---
 # A task records its actual hours and the coefficient its estimate applied, and a project marks the stages that need actual hours
 
 Status: accepted (2026-11-26), amended (2026-11-26: from 16.0.2.32.0 the Estimate Coefficient is empty for an estimate not priced from the anchors, and the coefficient leaves out tasks without one and tasks closed with Resolution No change)

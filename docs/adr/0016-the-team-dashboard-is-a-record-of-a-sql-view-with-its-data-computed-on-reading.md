@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-11-19
+modules: [project_member_access, project_team_dashboard]
+areas: [odoo]
+---
 # The Team Dashboard is a record of an SQL view, with its data computed on reading
 
 Status: accepted (2026-11-19)

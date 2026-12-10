@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-17
+areas: [odoo]
+---
 # A note's category is read from its bold first words and stored on the message
 
 Status: accepted (2026-11-17)

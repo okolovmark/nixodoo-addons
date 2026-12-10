@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-11-12
+modules: [project_ai_driven]
+areas: [odoo]
+---
 # project_software becomes project_ai_driven in a release of its own
 
 Status: accepted (2026-11-12)

@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-17
+areas: [odoo]
+---
 # Images in task texts become attachments of the task on save
 
 Status: accepted (2026-11-17), amended (2026-11-20: an image the task has is used again, links by this database's host as the brief reads it, `srcset` and CSS images, file links of a copy, comments left unread)

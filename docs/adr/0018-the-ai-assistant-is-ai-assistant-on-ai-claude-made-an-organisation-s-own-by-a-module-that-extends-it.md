@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-11-23
+modules: [ai_assistant, ai_claude]
+areas: [odoo]
+---
 # The AI Assistant is `ai_assistant` on `ai_claude`, made an organisation's own by a module that extends it
 
 Status: accepted (2026-11-23)

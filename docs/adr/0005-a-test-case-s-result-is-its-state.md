@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-16
+areas: [odoo]
+---
 # A test case's result is its state
 
 Status: accepted (2026-11-16)
