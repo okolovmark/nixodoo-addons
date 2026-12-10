@@ -8,7 +8,6 @@ from odoo.osv import expression
 from odoo.tools.misc import format_datetime
 
 from odoo.addons.project_ai_driven.models.html_markdown import html_to_markdown
-from odoo.addons.project_ai_driven.models.project_task import INSTALLED_MODULE_STATES
 
 STATES = [("draft", "Draft"), ("accepted", "Accepted"), ("superseded", "Superseded"), ("retired", "Retired")]
 # Forward only: Superseded and Retired are final.
@@ -32,7 +31,7 @@ class ProjectDecisionRecord(models.Model):
 
     _name = "project.decision.record"
     _description = "Decision Record"
-    _inherit = ["mail.thread"]
+    _inherit = ["mail.thread", "project.module.mixin"]
     _order = "project_id, number desc"
     _rec_names_search = ["key", "name"]
     _mail_post_access = "read"
@@ -111,11 +110,6 @@ class ProjectDecisionRecord(models.Model):
     def _compute_body_markdown(self):
         for record in self:
             record.body_markdown = html_to_markdown(record.body, base_url=record.get_base_url()) or False
-
-    @api.depends("module_ids.name")
-    def _compute_module_names(self):
-        for record in self:
-            record.module_names = ", ".join(sorted(record.module_ids.mapped("name"))) or False
 
     @api.depends("project_id")
     @api.depends_context("uid")
@@ -441,24 +435,5 @@ class ProjectDecisionRecord(models.Model):
         }
         return Markup("<p>%s</p><pre>%s</pre>") % (heading, body_diff)
 
-    def _get_former_modules(self, vals):
-        if "module_ids" not in vals:
-            return {}
-        return {record.id: record.module_ids for record in self.sudo()}
-
-    def _get_added_modules(self, former_modules):
-        added_modules = self.env["ir.module.module"]
-        for record in self.sudo().filtered(lambda record: record.id in former_modules):
-            added_modules |= record.module_ids - former_modules[record.id]
-        return added_modules
-
-    def _check_modules_installed(self, modules):
-        """Callers pass only the modules they add: one already on a record stays when it is
-        uninstalled. Runs after the write, so the refusal rolls the write back.
-        """
-        not_installed_modules = modules.sudo().filtered(lambda module: module.state not in INSTALLED_MODULE_STATES)
-        if not_installed_modules:
-            raise ValidationError(
-                _("Only an installed module can be added to a decision record. Not installed: %s")
-                % ", ".join(sorted(not_installed_modules.mapped("name")))
-            )
+    def _get_not_installed_modules_message(self):
+        return _("Only an installed module can be added to a decision record. Not installed: %s")
