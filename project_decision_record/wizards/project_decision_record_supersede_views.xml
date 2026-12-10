@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="project_decision_record_supersede_view_form" model="ir.ui.view">
+        <field name="name">project.decision.record.supersede.view.form</field>
+        <field name="model">project.decision.record.supersede</field>
+        <field name="arch" type="xml">
+            <form>
+                <field name="decision_record_id" invisible="1" />
+                <field name="project_id" invisible="1" />
+                <group>
+                    <field name="superseded_by_id" options="{'no_create': True}" />
+                </group>
+                <footer>
+                    <button
+                        name="action_supersede"
+                        string="Supersede"
+                        type="object"
+                        class="btn-primary"
+                        data-hotkey="q"
+                    />
+                    <button string="Cancel" special="cancel" class="btn-secondary" data-hotkey="z" />
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

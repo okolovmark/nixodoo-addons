@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="project_task_view_form_inherit_decision_record" model="ir.ui.view">
+        <field name="name">project.task.view.form.inherit.project_decision_record</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="project.view_task_form2" />
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page
+                    string="Decision Records"
+                    name="decision_records"
+                    attrs="{'invisible': [('is_ai_driven', '=', False), ('decision_record_ids', '=', [])]}"
+                    groups="project.group_project_user"
+                >
+                    <field name="decision_record_ids" options="{'create': False}">
+                        <tree>
+                            <field name="key" />
+                            <field name="name" />
+                            <field
+                                name="state"
+                                widget="badge"
+                                decoration-info="state == 'draft'"
+                                decoration-success="state == 'accepted'"
+                                decoration-muted="state in ('superseded', 'retired')"
+                            />
+                        </tree>
+                        <!-- The phone shows these cards: the list there cuts the titles short. -->
+                        <kanban class="o_kanban_mobile">
+                            <templates>
+                                <t t-name="kanban-box">
+                                    <div class="oe_kanban_global_click">
+                                        <div class="o_kanban_record_top">
+                                            <div class="o_kanban_record_headings">
+                                                <div class="text-muted small">
+                                                    <field name="key" />
+                                                </div>
+                                                <strong class="o_kanban_record_title">
+                                                    <field name="name" />
+                                                </strong>
+                                            </div>
+                                        </div>
+                                        <div class="o_kanban_record_bottom">
+                                            <div class="oe_kanban_bottom_left" />
+                                            <div class="oe_kanban_bottom_right">
+                                                <field
+                                                    name="state"
+                                                    widget="badge"
+                                                    decoration-info="state == 'draft'"
+                                                    decoration-success="state == 'accepted'"
+                                                    decoration-muted="state in ('superseded', 'retired')"
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </t>
+                            </templates>
+                        </kanban>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

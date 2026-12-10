@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <!-- Global rules only, and none for read, which follows the project: a lone group rule
+         would refuse every record of a Standard project. Domains: res.users._project_member_access_domain -->
+    <record id="project_decision_record_rule_member_access_create" model="ir.rule">
+        <field name="name">Decision record: member access, create (all users)</field>
+        <field name="model_id" ref="project_decision_record.model_project_decision_record" />
+        <field name="domain_force">user._project_member_access_domain('project.decision.record', 'create')</field>
+        <field name="perm_read" eval="False" />
+        <field name="perm_write" eval="False" />
+        <field name="perm_create" eval="True" />
+        <field name="perm_unlink" eval="False" />
+    </record>
+    <record id="project_decision_record_rule_member_access_write" model="ir.rule">
+        <field name="name">Decision record: member access, write, unlink (all users)</field>
+        <field name="model_id" ref="project_decision_record.model_project_decision_record" />
+        <field name="domain_force">user._project_member_access_domain('project.decision.record', 'write')</field>
+        <field name="perm_read" eval="False" />
+        <field name="perm_write" eval="True" />
+        <field name="perm_create" eval="False" />
+        <field name="perm_unlink" eval="True" />
+    </record>
+</odoo>
