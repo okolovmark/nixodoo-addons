@@ -1,5 +1,5 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 
 class ProjectProject(models.Model):
@@ -47,16 +47,24 @@ class ProjectProject(models.Model):
 
     def _may_create_decision_records(self):
         """Whether the current user may create a decision record in the project, beyond the create
-        right: the form tells it before the save. Every user who reads the project may here.
+        right: the form tells it before the save, and the create is refused on it. Every user who
+        reads the project may here.
         """
         self.ensure_one()
         return True
 
     def _check_may_create_decision_records(self):
         """Refuse the current user a new decision record of the project before its number is drawn:
-        a number drawn is never drawn again. Every user who reads the project may create one here.
+        a number drawn is never drawn again. The superuser is never refused.
         """
         self.ensure_one()
+        if not self.env.su and not self._may_create_decision_records():
+            raise AccessError(self._get_decision_record_create_refusal())
+
+    def _get_decision_record_create_refusal(self):
+        """The reason a refused create gives, in the terms of the module that refuses it."""
+        self.ensure_one()
+        return _("You cannot create decision records in the project %s.") % self.name
 
     def _check_decision_record_key(self):
         self.ensure_one()
