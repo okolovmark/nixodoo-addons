@@ -27,6 +27,8 @@
                             <field name="summary"/>
                             <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}"/>
                             <field name="model_ids" widget="many2many_tags" groups="release_notes.group_release_note_manager"/>
+                            <field name="pending_model_names" groups="release_notes.group_release_note_manager"
+                                   attrs="{'invisible': [('pending_model_names', '=', False)]}"/>
                         </group>
                         <group>
                             <field name="deployer_id" options="{'no_create': True}"/>
