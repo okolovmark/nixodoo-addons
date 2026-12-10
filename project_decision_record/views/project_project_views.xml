@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="project_project_view_form_inherit_decision_record" model="ir.ui.view">
+        <field name="name">project.project.view.form.inherit.project_decision_record</field>
+        <field name="model">project.project</field>
+        <field name="inherit_id" ref="project.edit_project" />
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button
+                    name="action_view_decision_records"
+                    type="object"
+                    class="oe_stat_button"
+                    icon="fa-gavel"
+                    invisible="not is_ai_driven and not decision_record_count"
+                    groups="project.group_project_user"
+                >
+                    <field name="decision_record_count" widget="statinfo" string="Decision Records" />
+                </button>
+            </xpath>
+        </field>
+    </record>
+</odoo>
