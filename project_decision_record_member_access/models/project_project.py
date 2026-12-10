@@ -14,12 +14,14 @@ class ProjectProject(models.Model):
         )
 
     def _check_may_create_decision_records(self):
-        """The create rule would refuse the record after its number is drawn, and without a reason."""
+        """The create rule, evaluated before the number is drawn: after, it would refuse the record
+        without a reason.
+        """
         super()._check_may_create_decision_records()
-        if self.access_mode not in RESTRICTED_ACCESS_MODES or self.env.su:
+        if self.env.su:
             return
-        user = self.env.user
-        if user in self.contributor_user_ids or user._is_system() or user.has_group("project.group_project_manager"):
+        create_domain = self.env.user._project_member_access_domain("project.decision.record", "create")
+        if self.env["project.decision.record"].new({"project_id": self.id}).filtered_domain(create_domain):
             return
         raise AccessError(
             _(
