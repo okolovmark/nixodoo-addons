@@ -45,6 +45,20 @@ class TestDecisionRecordMemberAccess(MemberAccessCommon):
         with self.assertRaises(AccessError):
             record.with_user(self.reader).write({"name": "Changed"})
 
+    def test_draft_is_editable_by_its_author_editors_and_project_administrators(self):
+        record = self._create_record(self.public_project, self.contributor)
+        self.assertNotIn(self.manager, self.public_project.member_user_ids)
+        for user, is_editable in (
+            (self.reader, False),
+            (self.contributor_b, False),
+            (self.contributor, True),
+            (self.editor, True),
+            (self.admin, True),
+            (self.manager, True),
+        ):
+            with self.subTest(user=user.login):
+                self.assertEqual(record.with_user(user).is_editable, is_editable)
+
     def test_contributor_creates_and_edits_own_draft(self):
         record = self._create_record(self.public_project, self.contributor)
         record.with_user(self.contributor).write({"name": "Own draft", "body": "<p>Own text</p>"})

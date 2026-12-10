@@ -1,6 +1,6 @@
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import tagged
+from odoo.tests.common import Form, tagged
 
 from .common import DecisionRecordCommon
 
@@ -66,6 +66,40 @@ class TestDecisionRecordAccess(DecisionRecordCommon):
         replacement.with_user(self.manager).action_retire()
         self.assertEqual(record.name, "Edited once accepted")
         self.assertEqual((record.state, replacement.state), ("superseded", "retired"))
+
+    def test_editable_flag_follows_the_state_and_who_manages(self):
+        draft = self._create_record(user=self.user_dev)
+        accepted = self._create_record("Accepted", state="accepted")
+        superseded = self._create_record("Superseded", state="superseded", superseded_by_id=accepted.id)
+        retired = self._create_record("Retired", state="retired")
+        for user, record, is_editable in (
+            (self.user_dev, draft, True),
+            (self.user_dev, accepted, False),
+            (self.manager, accepted, True),
+            (self.user_dev, superseded, False),
+            (self.manager, superseded, False),
+            (self.user_dev, retired, False),
+            (self.manager, retired, False),
+        ):
+            with self.subTest(user=user.login, record=record.name):
+                self.assertEqual(record.with_user(user).is_editable, is_editable)
+
+    def test_new_record_is_editable_with_the_create_right(self):
+        employee = self._create_user(
+            "Decision Employee", "project_decision_record_employee", "decision.employee@example.com"
+        )
+        for user, is_editable in ((self.user_dev, True), (employee, False)):
+            with self.subTest(user=user.login):
+                new_record = self.DecisionRecord.with_user(user).new({"project_id": self.project.id, "state": "draft"})
+                self.assertEqual(new_record.is_editable, is_editable)
+
+    def test_form_fields_readonly_unless_editable(self):
+        accepted = self._create_record("Accepted", state="accepted")
+        for user, is_readonly in ((self.user_dev, True), (self.manager, False)):
+            record_form = Form(accepted.with_user(user))
+            for field_name in ("name", "body", "amends_ids", "task_ids", "module_ids"):
+                with self.subTest(user=user.login, field=field_name):
+                    self.assertEqual(bool(record_form._get_modifier(field_name, "readonly")), is_readonly)
 
     def test_portal_user_reads_nothing(self):
         record = self._create_record()

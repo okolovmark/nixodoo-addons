@@ -33,6 +33,7 @@
                 </header>
                 <sheet>
                     <field name="is_manageable" invisible="1" />
+                    <field name="is_editable" invisible="1" />
                     <div class="oe_title">
                         <div class="text-muted fw-bold">
                             <field name="key" />
@@ -41,7 +42,7 @@
                             <field
                                 name="name"
                                 placeholder="e.g. Keep decision records in the project"
-                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
                             />
                         </h1>
                     </div>
@@ -87,13 +88,13 @@
                                 widget="many2many_tags"
                                 domain="[('id', '!=', id)]"
                                 options="{'no_create': True}"
-                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
                             />
                             <field
                                 name="task_ids"
                                 widget="many2many_tags"
                                 options="{'no_create': True}"
-                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
                             />
                             <field
                                 name="module_ids"
@@ -105,7 +106,7 @@
                                     'kanban_view_ref': 'project_ai_driven.ir_module_module_view_kanban_task_picker'
                                 }"
                                 domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]"
-                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
                             />
                         </group>
                     </group>
@@ -114,7 +115,7 @@
                             <field
                                 name="body"
                                 placeholder="Context, decision and consequences..."
-                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
                             />
                         </page>
                     </notebook>

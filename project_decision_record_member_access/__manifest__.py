@@ -1,7 +1,7 @@
 {
     "name": "Project Decision Records - Member Access",
     "summary": "The decision records of a Public or Private project created and changed by member role",
-    "version": "16.0.1.0.0",
+    "version": "16.0.1.1.0",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",

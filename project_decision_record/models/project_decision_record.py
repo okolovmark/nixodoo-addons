@@ -93,6 +93,11 @@ class ProjectDecisionRecord(models.Model):
         compute="_compute_is_manageable",
         help="Whether you may accept, supersede and retire the record and change it once accepted.",
     )
+    is_editable = fields.Boolean(
+        string="Editable by Me",
+        compute="_compute_is_editable",
+        help="Whether you may change the title, body and links of the record now.",
+    )
 
     _sql_constraints = [("key_unique", "UNIQUE(key)", "A decision record key is given to one record only.")]
 
@@ -117,6 +122,27 @@ class ProjectDecisionRecord(models.Model):
     def _compute_is_manageable(self):
         for record in self:
             record.is_manageable = bool(record.project_id) and record.project_id._may_manage_decision_records()
+
+    @api.depends("state", "project_id", "create_uid")
+    @api.depends_context("uid")
+    def _compute_is_editable(self):
+        """A Draft follows the write right and the write rules, which another module may shape by
+        role. The form computes a saved record as a new record with that one as its origin.
+        """
+        may_create = self.check_access_rights("create", raise_exception=False)
+        saved_drafts = self.filtered(lambda record: record._origin and record.state == "draft")._origin
+        writable_drafts = saved_drafts.browse()
+        if saved_drafts and self.check_access_rights("write", raise_exception=False):
+            writable_drafts = saved_drafts._filter_access_rules_python("write")
+        for record in self:
+            if record.state in FINAL_STATES:
+                record.is_editable = False
+            elif record.state == "accepted":
+                record.is_editable = record.is_manageable
+            elif not record._origin:
+                record.is_editable = may_create
+            else:
+                record.is_editable = record._origin in writable_drafts
 
     @api.depends("key", "name")
     def _compute_display_name(self):
