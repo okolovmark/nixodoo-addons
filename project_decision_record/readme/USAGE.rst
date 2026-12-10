@@ -31,6 +31,12 @@ Superseded read-only
 Retired    read-only
 ========== ============================================================
 
+The form shows the title, body, Amends, tasks and modules read-only to a
+user who may not change them now: a Superseded or Retired record to
+everyone, an Accepted one to those who do not manage the records, a Draft
+to those the record rules do not let write it, and a new record to those
+who may not create one in its project.
+
 Posting in the chatter and following stay open in every state to everyone
 who reads the record.
 
@@ -52,7 +58,8 @@ its tasks follow the rules of its state.
 
 A manager imports existing decisions with their numbers through Odoo's
 Import dialog: each keeps its number, and new records continue after the
-highest one.
+highest one. The dialog does not offer Amended By, which is read-only: the
+Amends of the amending record carries the link.
 
 With ``project_member_access`` installed,
 ``project_decision_record_member_access`` installs itself and gives the

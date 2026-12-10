@@ -58,6 +58,10 @@ class TestDecisionRecordLinks(DecisionRecordCommon):
         with self.assertRefused(AMENDED_BY_REFUSAL):
             self._create_record("User default", user=self.user_dev)
 
+    def test_amended_by_is_readonly_so_the_import_dialog_leaves_it_out(self):
+        field_description = self.DecisionRecord.fields_get(["amended_by_ids"], ["readonly"])["amended_by_ids"]
+        self.assertTrue(field_description["readonly"])
+
     def test_record_cannot_amend_itself(self):
         record = self._create_record(user=self.user_dev)
         with self.assertRefused("cannot amend itself"):

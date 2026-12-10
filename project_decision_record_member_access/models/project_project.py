@@ -1,5 +1,4 @@
 from odoo import _, models
-from odoo.exceptions import AccessError
 
 from odoo.addons.project_member_access.models.project_member import RESTRICTED_ACCESS_MODES
 
@@ -13,15 +12,17 @@ class ProjectProject(models.Model):
             self.access_mode in RESTRICTED_ACCESS_MODES and self.env.user in self.editor_user_ids
         )
 
-    def _check_may_create_decision_records(self):
-        """The create rule would refuse the record after its number is drawn, and without a reason."""
-        super()._check_may_create_decision_records()
-        if self.access_mode not in RESTRICTED_ACCESS_MODES or self.env.su:
-            return
-        user = self.env.user
-        if user in self.contributor_user_ids or user._is_system() or user.has_group("project.group_project_manager"):
-            return
-        raise AccessError(
+    def _may_create_decision_records(self):
+        """The create rule, evaluated on a new record of the project."""
+        may_create = super()._may_create_decision_records()
+        if not may_create or self.env.su:
+            return may_create
+        create_domain = self.env.user._project_member_access_domain("project.decision.record", "create")
+        return bool(self.env["project.decision.record"].new({"project_id": self.id}).filtered_domain(create_domain))
+
+    def _get_decision_record_create_refusal(self):
+        self.ensure_one()
+        return (
             _(
                 "Only a Contributor, Editor or Admin of the project %s can create decision records in it. Ask an"
                 " Admin of the project for the role."

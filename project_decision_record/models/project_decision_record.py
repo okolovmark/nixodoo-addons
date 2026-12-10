@@ -8,7 +8,6 @@ from odoo.osv import expression
 from odoo.tools.misc import format_datetime
 
 from odoo.addons.project_ai_driven.models.html_markdown import html_to_markdown
-from odoo.addons.project_ai_driven.models.project_task import INSTALLED_MODULE_STATES
 
 STATES = [("draft", "Draft"), ("accepted", "Accepted"), ("superseded", "Superseded"), ("retired", "Retired")]
 # Forward only: Superseded and Retired are final.
@@ -32,7 +31,7 @@ class ProjectDecisionRecord(models.Model):
 
     _name = "project.decision.record"
     _description = "Decision Record"
-    _inherit = ["mail.thread"]
+    _inherit = ["mail.thread", "project.module.mixin"]
     _order = "project_id, number desc"
     _rec_names_search = ["key", "name"]
     _mail_post_access = "read"
@@ -85,12 +84,18 @@ class ProjectDecisionRecord(models.Model):
         "amended_record_id",
         "decision_record_id",
         string="Amended By",
+        readonly=True,
         copy=False,
     )
     is_manageable = fields.Boolean(
         string="Manageable by Me",
         compute="_compute_is_manageable",
         help="Whether you may accept, supersede and retire the record and change it once accepted.",
+    )
+    is_editable = fields.Boolean(
+        string="Editable by Me",
+        compute="_compute_is_editable",
+        help="Whether you may change the title, body and links of the record now.",
     )
 
     _sql_constraints = [("key_unique", "UNIQUE(key)", "A decision record key is given to one record only.")]
@@ -106,16 +111,35 @@ class ProjectDecisionRecord(models.Model):
         for record in self:
             record.body_markdown = html_to_markdown(record.body, base_url=record.get_base_url()) or False
 
-    @api.depends("module_ids.name")
-    def _compute_module_names(self):
-        for record in self:
-            record.module_names = ", ".join(sorted(record.module_ids.mapped("name"))) or False
-
     @api.depends("project_id")
     @api.depends_context("uid")
     def _compute_is_manageable(self):
         for record in self:
             record.is_manageable = bool(record.project_id) and record.project_id._may_manage_decision_records()
+
+    @api.depends("state", "project_id", "create_uid")
+    @api.depends_context("uid")
+    def _compute_is_editable(self):
+        """A saved Draft follows the write right and the write rules. A new one follows the create
+        right and its project's _may_create_decision_records: another module may shape that hook by
+        role. The form computes a saved record as a new record with that one as its origin.
+        """
+        may_create = self.check_access_rights("create", raise_exception=False)
+        saved_drafts = self.filtered(lambda record: record._origin and record.state == "draft")._origin
+        writable_drafts = saved_drafts.browse()
+        if saved_drafts and self.check_access_rights("write", raise_exception=False):
+            writable_drafts = saved_drafts._filter_access_rules_python("write")
+        for record in self:
+            if record.state in FINAL_STATES:
+                record.is_editable = False
+            elif record.state == "accepted":
+                record.is_editable = record.is_manageable
+            elif not record._origin:
+                record.is_editable = may_create and (
+                    not record.project_id or record.project_id._may_create_decision_records()
+                )
+            else:
+                record.is_editable = record._origin in writable_drafts
 
     @api.depends("key", "name")
     def _compute_display_name(self):
@@ -129,6 +153,7 @@ class ProjectDecisionRecord(models.Model):
                     _("Number %s cannot be given to a decision record: numbers start at 1. Leave it empty instead.")
                     % record.number
                 )
+            # Sudo: a number is free only if no record of the project holds it, one hidden by a read rule too.
             taking_record = self.sudo().search(
                 [("project_id", "=", record.project_id.id), ("number", "=", record.number), ("id", "!=", record.id)],
                 limit=1,
@@ -145,6 +170,7 @@ class ProjectDecisionRecord(models.Model):
     @api.constrains("state", "superseded_by_id")
     def _check_superseded_by(self):
         state_labels = dict(self._fields["state"]._description_selection(self.env))
+        # Sudo: a replacement of a project the writer cannot read is refused below with its reason.
         for record in self.sudo():
             replacement = record.superseded_by_id
             if record.state != "superseded":
@@ -190,7 +216,7 @@ class ProjectDecisionRecord(models.Model):
 
     @api.constrains("amends_ids", "amended_by_ids")
     def _check_amends_itself(self):
-        for record in self.sudo():
+        for record in self:
             if record in record.amends_ids:
                 raise ValidationError(_("%s cannot amend itself. Remove it from Amends.") % record.display_name)
 
@@ -265,6 +291,7 @@ class ProjectDecisionRecord(models.Model):
         # not an ir.rule, so _flush_search does not flush the field it filters on
         self.flush_model(["project_id"])
         readable_projects = self.env["project.project"].with_context(active_test=False)._search([], order="id")
+        # Sudo, as core parses a rule: the domain of a rule is not filtered by the reader's rules again.
         expression.expression([("project_id", "in", readable_projects)], self.sudo(), self._table, query)
 
     def _filter_access_rules_python(self, operation):
@@ -414,24 +441,5 @@ class ProjectDecisionRecord(models.Model):
         }
         return Markup("<p>%s</p><pre>%s</pre>") % (heading, body_diff)
 
-    def _get_former_modules(self, vals):
-        if "module_ids" not in vals:
-            return {}
-        return {record.id: record.module_ids for record in self.sudo()}
-
-    def _get_added_modules(self, former_modules):
-        added_modules = self.env["ir.module.module"]
-        for record in self.sudo().filtered(lambda record: record.id in former_modules):
-            added_modules |= record.module_ids - former_modules[record.id]
-        return added_modules
-
-    def _check_modules_installed(self, modules):
-        """Callers pass only the modules they add: one already on a record stays when it is
-        uninstalled. Runs after the write, so the refusal rolls the write back.
-        """
-        not_installed_modules = modules.sudo().filtered(lambda module: module.state not in INSTALLED_MODULE_STATES)
-        if not_installed_modules:
-            raise ValidationError(
-                _("Only an installed module can be added to a decision record. Not installed: %s")
-                % ", ".join(sorted(not_installed_modules.mapped("name")))
-            )
+    def _get_not_installed_modules_message(self):
+        return _("Only an installed module can be added to a decision record. Not installed: %s")
