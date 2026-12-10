@@ -40,6 +40,11 @@ class ReleaseNote(models.Model):
         string="Models",
         help="Business models the change is about; users who can read one of them are notified.",
     )
+    pending_model_names = fields.Char(
+        string="Pending models",
+        help="Models the note file names that were not installed when it was loaded. "
+        "Publish adds each one installed by then to Models.",
+    )
     is_published = fields.Boolean(string="Published", copy=False, tracking=True)
     published_by_id = fields.Many2one("res.users", string="Published by", readonly=True, copy=False)
     published_date = fields.Datetime(readonly=True, copy=False)
@@ -141,7 +146,8 @@ class ReleaseNote(models.Model):
         """Publish the notes; each one is announced in its users' main menu.
 
         Only the note's Deployed by user may publish, and the note needs at least
-        one installed model: the models decide who is announced the note.
+        one installed model: the models decide who is announced the note. Its
+        pending models installed by now are added to its models first.
         """
         self.check_access("write")
         for note in self:
@@ -151,8 +157,9 @@ class ReleaseNote(models.Model):
                 )
             if note.deployer_id != self.env.user:
                 raise UserError(self.env._("Only %s, who deployed this update, can publish it.", note.deployer_id.name))
-            if not note.sudo().model_ids.filtered(lambda model: model.model in self.env):
-                raise UserError(self.env._("Set at least one model before publishing: it decides who is notified."))
+        self._attach_pending_models()
+        if any(not note.sudo().model_ids.filtered(lambda model: model.model in self.env) for note in self):
+            raise UserError(self.env._("Set at least one model before publishing: it decides who is notified."))
         self.sudo().write(
             {
                 "is_published": True,
@@ -300,6 +307,33 @@ class ReleaseNote(models.Model):
         )
         return candidate_users.filtered(lambda user: self._is_about_a_model_of(user))
 
+    def _attach_pending_models(self):
+        """Add the pending models of these notes that are installed now to their models.
+
+        The loader runs when the holder module loads, so the models of a module
+        installed later in the same update are not there yet: it keeps their names.
+        """
+        pending_notes = self.sudo().filtered("pending_model_names")
+        if not pending_notes:
+            return
+        names_by_note = {note: self._split_header_list(note.pending_model_names) for note in pending_notes}
+        pending_names = [name for names in names_by_note.values() for name in names]
+        installed_models = self.env["ir.model"].sudo().search([("model", "in", pending_names)])
+        for note, model_names in names_by_note.items():
+            note_models = installed_models.filtered_domain([("model", "in", model_names)])
+            if note_models:
+                note.write(
+                    {
+                        "model_ids": [Command.link(model.id) for model in note_models],
+                        "pending_model_names": self._get_pending_model_names(model_names, note_models),
+                    }
+                )
+
+    @api.model
+    def _get_pending_model_names(self, model_names, installed_models):
+        installed_names = set(installed_models.mapped("model"))
+        return ", ".join(name for name in model_names if name not in installed_names) or False
+
     @api.model
     def _load_release_notes(self, module=None, path=None):
         """Create an unpublished note for every file in a notes folder whose key is new.
@@ -309,7 +343,8 @@ class ReleaseNote(models.Model):
         skipped, so a note is never overwritten from its file. A file that cannot
         be read as a note (no valid header, not UTF-8), or that declares a key an
         earlier file already has, is logged as an error and skipped: the other
-        notes load and the update goes on, so a note never stops a deploy.
+        notes load and the update goes on, so a note never stops a deploy. A
+        model name that is not installed is kept as a pending model of the note.
 
         :param module: name of the module whose `notes/` folder is read
         :param path: folder to read instead of a module's `notes/`
@@ -391,4 +426,5 @@ class ReleaseNote(models.Model):
             "body": note["body"],
             "tag_ids": [Command.set(tags.ids)],
             "model_ids": [Command.set(business_models.ids)],
+            "pending_model_names": self._get_pending_model_names(note["models"], business_models),
         }

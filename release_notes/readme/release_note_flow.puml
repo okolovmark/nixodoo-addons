@@ -25,7 +25,9 @@ if (key already in Odoo?) then (yes)
 else (no)
   :create release.note
 is_published = False
-(visible to managers only);
+(visible to managers only;
+a model not installed yet is kept
+in Pending models);
 endif
 :Deployed by is set
 = the user who ran the deploy;
@@ -37,6 +39,8 @@ may be attached to the note;
 read the note, watch the video,
 press each button, check Models;
 :press Publish;
+:Pending models installed by now
+are added to Models;
 if (current user = Deployed by
 and at least one model?) then (yes)
   :is_published, Published by,
