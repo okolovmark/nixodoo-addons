@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-13
+areas: [odoo]
+---
 # The size of a task follows its estimate in hours, and a project marks the stages that need a type and an estimate
 
 Status: accepted (2026-11-13), amended (2026-11-20: the creation of the next task of a recurrence is not checked; a change saved for several tasks of a recurrence is checked on each)

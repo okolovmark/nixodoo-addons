@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-16
+areas: [odoo]
+---
 # The checklist is project.task.checklist.item, without an alias
 
 Status: accepted (2026-11-16)

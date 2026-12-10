@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-11-18
+modules: [project_ai_driven, project_team_dashboard, project_team_dashboard_timeline]
+areas: [odoo]
+---
 # The Team Dashboard needs no project_timeline and adopts its records by external id
 
 Status: accepted (2026-11-18)

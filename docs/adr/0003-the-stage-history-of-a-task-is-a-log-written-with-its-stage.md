@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-13
+areas: [odoo]
+---
 # The stage history of a task is a log written with its stage, not read from the chatter
 
 Status: accepted (2026-11-13)

@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-11-17
+modules: [project_ai_driven, project_decision_record_member_access, project_member_access]
+areas: [odoo]
+---
 # A project's access is a mode and member roles, decided by global rules inside Public and Private projects only
 
 Status: accepted (2026-11-17), amended (2026-11-20: a change applied to several tasks of a recurrence is checked on each; the next task of a recurrence in a Private project takes its member assignees only)

@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-18
+areas: [odoo]
+---
 # A task brief computed for the reader, in Markdown
 
 Status: accepted (2026-11-18), amended (2026-11-20: ids, spans and list numbers read as the editor writes them; a rowspan fills the rows its row group has; a list right after one of its kind takes the other marker)

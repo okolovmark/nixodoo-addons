@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-11-18
+modules: [project_ai_driven, project_member_access]
+areas: [odoo]
+---
 # Task keys live in project_ai_driven, under the names of OCA project_key
 
 Status: accepted (2026-11-18), amended (2026-11-20: the other tasks of a recurrence a write reaches are found before the write, from the recurrence as it stands; 2026-11-21: a refused create spends the key it drew and names the task by its name only)

@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-12-10
+modules: [project_ai_driven, project_decision_record, project_decision_record_member_access, project_member_access]
+areas: [odoo]
+---
 # Decision records are records of their project, keyed per project, moving forward only
 
 Status: accepted (2026-12-10), amended (2026-12-10: the form shows only what the user may change; Amended By is read-only; the bridge declares its model through hooks of project_member_access)

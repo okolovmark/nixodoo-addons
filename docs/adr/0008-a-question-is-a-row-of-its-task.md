@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-17
+areas: [odoo]
+---
 # A question is a row of its task
 
 Status: accepted (2026-11-17)

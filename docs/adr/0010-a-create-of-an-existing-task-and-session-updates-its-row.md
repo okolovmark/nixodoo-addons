@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-11-17
+modules: [project_member_access]
+areas: [odoo]
+---
 # A create of an existing task and session updates its row
 
 Status: accepted (2026-11-17)

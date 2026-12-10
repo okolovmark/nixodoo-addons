@@ -1,3 +1,9 @@
+---
+state: accepted
+date: 2026-11-19
+modules: [project_member_access, project_support_request]
+areas: [odoo]
+---
 # A filer reads their own support requests in any company, through a read-only exception to the company rule of tasks
 
 Status: accepted (2026-11-19)

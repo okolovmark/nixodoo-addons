@@ -1,3 +1,8 @@
+---
+state: accepted
+date: 2026-11-16
+areas: [odoo]
+---
 # A checklist item follows the access of its task
 
 Status: accepted (2026-11-16)
