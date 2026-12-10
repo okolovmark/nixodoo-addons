@@ -19,7 +19,9 @@ class TestDecisionRecordStates(DecisionRecordCommon):
         as_dev = record.with_user(self.user_dev)
         as_dev.message_post(body="Still open to notes", attachments=[("note.txt", b"note")])
         as_dev.message_subscribe(partner_ids=self.user_dev.partner_id.ids)
-        self.assertTrue(record.message_main_attachment_id)
+        # Odoo 20 keeps the main attachment in mail.thread.main.attachment, which this model
+        # does not inherit: the note's file is attached to the record all the same.
+        self.assertEqual(record.message_attachment_count, 1)
         self.assertIn(self.user_dev.partner_id, record.message_partner_ids)
 
     def test_draft_edit_posts_no_note(self):
