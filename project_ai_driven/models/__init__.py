@@ -1,5 +1,6 @@
 from . import ir_module_module
 from . import mail_message
+from . import project_module_mixin
 from . import project_project
 from . import project_project_key
 from . import project_pull_request
