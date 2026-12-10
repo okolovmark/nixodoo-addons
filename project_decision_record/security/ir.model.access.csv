@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_project_decision_record_user,project.decision.record.user,model_project_decision_record,project.group_project_user,1,1,1,1
+access_project_decision_record_supersede_user,project.decision.record.supersede.user,model_project_decision_record_supersede,project.group_project_user,1,1,1,1

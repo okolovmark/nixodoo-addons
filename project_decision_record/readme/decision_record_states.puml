@@ -1,0 +1,21 @@
+@startuml decision_record_states
+' States of project.decision.record (project_decision_record).
+' Preview: Alt+D (PlantUML extension)
+
+hide empty description
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+
+state "Draft" as Draft : changed by Project / User\ndeleted by Project / User
+state "Accepted" as Accepted : changed by managers\nbody change posts a diff note
+state "Superseded" as Superseded : final, read-only\nsuperseded_by_id set
+state "Retired" as Retired : final, read-only
+
+[*] --> Draft : create\n(next number of the project)
+Draft --> Accepted : Accept\n(date_accepted: today)
+Accepted --> Superseded : Supersede\n(replacement: Accepted or Superseded,\nsame project)
+Accepted --> Retired : Retire
+Draft --> [*] : delete
+
+note "Managers may create a record in any state\nor with a number of its own (an import).\nChatter posts and following stay open in every state." as N1
+@enduml

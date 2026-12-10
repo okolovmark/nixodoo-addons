@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="project_decision_record_view_form" model="ir.ui.view">
+        <field name="name">project.decision.record.view.form</field>
+        <field name="model">project.decision.record</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button
+                        name="action_accept"
+                        string="Accept"
+                        type="object"
+                        class="oe_highlight"
+                        attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('is_manageable', '=', False)]}"
+                        data-hotkey="v"
+                    />
+                    <button
+                        name="action_supersede"
+                        string="Supersede"
+                        type="object"
+                        attrs="{'invisible': ['|', ('state', '!=', 'accepted'), ('is_manageable', '=', False)]}"
+                        data-hotkey="u"
+                    />
+                    <button
+                        name="action_retire"
+                        string="Retire"
+                        type="object"
+                        confirm="Retire this decision record? A retired record can no longer be changed."
+                        attrs="{'invisible': ['|', ('state', '!=', 'accepted'), ('is_manageable', '=', False)]}"
+                        data-hotkey="r"
+                    />
+                    <field name="state" widget="statusbar" />
+                </header>
+                <sheet>
+                    <field name="is_manageable" invisible="1" />
+                    <div class="oe_title">
+                        <div class="text-muted fw-bold">
+                            <field name="key" />
+                        </div>
+                        <h1>
+                            <field
+                                name="name"
+                                placeholder="e.g. Keep decision records in the project"
+                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                            />
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field
+                                name="project_id"
+                                domain="[('key', '!=', False)]"
+                                attrs="{'readonly': [('id', '!=', False)]}"
+                            />
+                            <field
+                                name="create_uid"
+                                string="Author"
+                                widget="many2one_avatar_user"
+                                readonly="1"
+                                attrs="{'invisible': [('id', '=', False)]}"
+                            />
+                            <field
+                                name="date_accepted"
+                                attrs="{'readonly': ['|', ('is_manageable', '=', False), ('state', '!=', 'accepted')]}"
+                            />
+                            <field
+                                name="superseded_by_id"
+                                readonly="1"
+                                attrs="{'invisible': [('superseded_by_id', '=', False)]}"
+                            />
+                            <field
+                                name="supersede_ids"
+                                widget="many2many_tags"
+                                readonly="1"
+                                attrs="{'invisible': [('supersede_ids', '=', [])]}"
+                            />
+                            <field
+                                name="amended_by_ids"
+                                widget="many2many_tags"
+                                readonly="1"
+                                attrs="{'invisible': [('amended_by_ids', '=', [])]}"
+                            />
+                        </group>
+                        <group>
+                            <field
+                                name="amends_ids"
+                                widget="many2many_tags"
+                                domain="[('id', '!=', id)]"
+                                options="{'no_create': True}"
+                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                            />
+                            <field
+                                name="task_ids"
+                                widget="many2many_tags"
+                                options="{'no_create': True}"
+                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                            />
+                            <field
+                                name="module_ids"
+                                widget="many2many_tags"
+                                options="{'no_create': True}"
+                                context="{
+                                    'module_technical_name': True,
+                                    'tree_view_ref': 'project_ai_driven.ir_module_module_view_tree_task_picker',
+                                    'kanban_view_ref': 'project_ai_driven.ir_module_module_view_kanban_task_picker'
+                                }"
+                                domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]"
+                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                            />
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Body" name="body">
+                            <field
+                                name="body"
+                                placeholder="Context, decision and consequences..."
+                                attrs="{'readonly': ['|', ('state', 'in', ('superseded', 'retired')), '&amp;', ('state', '=', 'accepted'), ('is_manageable', '=', False)]}"
+                            />
+                        </page>
+                    </notebook>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids" />
+                    <field name="message_ids" />
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <record id="project_decision_record_view_tree" model="ir.ui.view">
+        <field name="name">project.decision.record.view.tree</field>
+        <field name="model">project.decision.record</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="key" />
+                <field name="name" />
+                <field name="project_id" optional="show" />
+                <field
+                    name="state"
+                    widget="badge"
+                    decoration-info="state == 'draft'"
+                    decoration-success="state == 'accepted'"
+                    decoration-muted="state in ('superseded', 'retired')"
+                />
+                <field name="date_accepted" optional="show" />
+                <field
+                    name="module_ids"
+                    widget="many2many_tags"
+                    context="{'module_technical_name': True}"
+                    optional="show"
+                />
+            </tree>
+        </field>
+    </record>
+
+    <!-- The phone opens the kanban: a list there cuts keys and titles short. -->
+    <record id="project_decision_record_view_kanban" model="ir.ui.view">
+        <field name="name">project.decision.record.view.kanban</field>
+        <field name="model">project.decision.record</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_mobile">
+                <templates>
+                    <t t-name="kanban-box">
+                        <div class="oe_kanban_global_click">
+                            <div class="o_kanban_record_top">
+                                <div class="o_kanban_record_headings">
+                                    <div class="text-muted small">
+                                        <field name="key" />
+                                    </div>
+                                    <strong class="o_kanban_record_title">
+                                        <field name="name" />
+                                    </strong>
+                                </div>
+                            </div>
+                            <div class="o_kanban_record_body">
+                                <field name="project_id" />
+                            </div>
+                            <div class="o_kanban_record_bottom">
+                                <div class="oe_kanban_bottom_left">
+                                    <field name="date_accepted" />
+                                </div>
+                                <div class="oe_kanban_bottom_right">
+                                    <field
+                                        name="state"
+                                        widget="badge"
+                                        decoration-info="state == 'draft'"
+                                        decoration-success="state == 'accepted'"
+                                        decoration-muted="state in ('superseded', 'retired')"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="project_decision_record_view_search" model="ir.ui.view">
+        <field name="name">project.decision.record.view.search</field>
+        <field name="model">project.decision.record</field>
+        <field name="arch" type="xml">
+            <search>
+                <field
+                    name="name"
+                    string="Decision Record"
+                    filter_domain="['|', ('key', 'ilike', self), ('name', 'ilike', self)]"
+                />
+                <field name="module_ids" context="{'module_technical_name': True}" />
+                <field name="project_id" />
+                <filter string="Draft" name="draft" domain="[('state', '=', 'draft')]" />
+                <filter string="Accepted" name="accepted" domain="[('state', '=', 'accepted')]" />
+                <filter string="Superseded" name="superseded" domain="[('state', '=', 'superseded')]" />
+                <filter string="Retired" name="retired" domain="[('state', '=', 'retired')]" />
+                <group expand="0" string="Group By">
+                    <filter string="Project" name="group_project" context="{'group_by': 'project_id'}" />
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="project_decision_record_action" model="ir.actions.act_window">
+        <field name="name">Decision Records</field>
+        <field name="res_model">project.decision.record</field>
+        <field name="view_mode">tree,kanban,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Record a decision of a project</p>
+            <p>A decision record states what was decided, why, and what follows from it.</p>
+        </field>
+    </record>
+
+    <menuitem
+        id="project_decision_record_menu"
+        name="Decision Records"
+        parent="project.menu_main_pm"
+        action="project_decision_record_action"
+        sequence="50"
+        groups="project.group_project_user"
+    />
+</odoo>
