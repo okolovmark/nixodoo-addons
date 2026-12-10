@@ -85,6 +85,7 @@ class ProjectDecisionRecord(models.Model):
         "amended_record_id",
         "decision_record_id",
         string="Amended By",
+        readonly=True,
         copy=False,
     )
     is_manageable = fields.Boolean(
