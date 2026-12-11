@@ -12,4 +12,5 @@
         "security/project_member_access_security.xml",
         "views/project_project_views.xml",
     ],
+    "installable": False,
 }

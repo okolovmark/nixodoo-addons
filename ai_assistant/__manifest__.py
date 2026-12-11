@@ -85,4 +85,5 @@ it may export its data to xlsx.
     },
     "pre_init_hook": "pre_init_hook",
     "post_init_hook": "post_init_hook",
+    "installable": False,
 }

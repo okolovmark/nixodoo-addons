@@ -3,10 +3,10 @@ name: tests
 on:
   pull_request:
     branches:
-      - "16.0*"
+      - "17.0*"
   push:
     branches:
-      - "16.0"
+      - "17.0"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -29,8 +29,8 @@ jobs:
 
   test:
     runs-on: ubuntu-22.04
-    container: ghcr.io/oca/oca-ci/py3.10-odoo16.0:latest
-    name: test with Odoo 16.0
+    container: ghcr.io/oca/oca-ci/py3.10-odoo17.0:latest
+    name: test with Odoo 17.0
     services:
       postgres:
         image: postgres:12
@@ -62,8 +62,8 @@ jobs:
 
   test-deny-list-extras:
     runs-on: ubuntu-22.04
-    container: ghcr.io/oca/oca-ci/py3.10-odoo16.0:latest
-    name: test the AI deny list with Odoo 16.0's Philippine localization, live chat, mailing lists, surveys and tier validation
+    container: ghcr.io/oca/oca-ci/py3.10-odoo17.0:latest
+    name: test the AI deny list with Odoo 17.0's Philippine localization, live chat, mailing lists, surveys and tier validation
     services:
       postgres:
         image: postgres:12

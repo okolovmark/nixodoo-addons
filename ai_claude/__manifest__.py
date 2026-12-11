@@ -20,4 +20,5 @@ limits and breaker for one chain.
         "views/ai_conversation_views.xml",
     ],
     "pre_init_hook": "pre_init_hook",
+    "installable": False,
 }

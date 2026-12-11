@@ -35,4 +35,5 @@
         ],
     },
     "application": True,
+    "installable": False,
 }

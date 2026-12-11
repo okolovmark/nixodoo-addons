@@ -13,4 +13,5 @@
             "project_timesheet_systray/static/src/**/*",
         ],
     },
+    "installable": False,
 }

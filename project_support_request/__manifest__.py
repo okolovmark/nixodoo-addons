@@ -22,4 +22,5 @@
         ],
     },
     "uninstall_hook": "uninstall_hook",
+    "installable": False,
 }
