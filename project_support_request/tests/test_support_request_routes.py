@@ -1,4 +1,5 @@
 import json
+from contextlib import nullcontext
 from unittest.mock import patch
 
 from odoo import Command
@@ -32,9 +33,17 @@ class TestSupportRequestRoutes(HttpCase):
         cls.internal_user = new_test_user(cls.env, login="support_route_internal", groups="base.group_user")
         cls.portal_user = new_test_user(cls.env, login="support_route_portal", groups="base.group_portal")
 
-    def _call(self, url, **params):
+    def _call(self, url, context=None, **params):
+        """Odoo 17 applies no context a JSON request sends: the switch of the task keys under
+        test_enable, which the request turned on with test_project_key, is patched instead.
+        """
         payload = {"id": 0, "jsonrpc": "2.0", "method": "call", "params": params}
-        response = self.url_open(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+        keys_on = (context or {}).get("test_project_key")
+        project_model = type(self.env["project.project"])
+        with patch.object(project_model, "_is_task_key_off", return_value=False) if keys_on else nullcontext():
+            response = self.url_open(
+                url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}
+            )
         self.assertEqual(response.status_code, 200, url)
         return response.json()
 
@@ -54,6 +63,7 @@ class TestSupportRequestRoutes(HttpCase):
         config = self._result(CONFIG_URL)
         self.assertEqual(config["project_id"], self.project.id)
         self.assertEqual(config["uid"], self.internal_user.id)
+        self.assertEqual(config["closed_list_view_id"], self.env.ref("project.project_task_view_tree_base").id)
         self.assertIn("bug", [task_type["value"] for task_type in config["task_types"]])
 
         ticket = self._result(CREATE_URL, name="Filed over JSON-RPC", task_type="bug")

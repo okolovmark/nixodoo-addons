@@ -91,7 +91,7 @@ class TestSupportRequestAccess(TransactionCase):
                 task.read(["name"])
 
     def _update_security_data(self):
-        convert_file(self.env.cr, "project_support_request", "security/project_task_security.xml", {}, mode="update")
+        convert_file(self.env, "project_support_request", "security/project_task_security.xml", {}, mode="update")
 
     def test_a_filer_reads_their_request_in_a_company_they_have_no_access_to(self):
         self.assertNotIn(self.support_company, self.filer.company_ids)
@@ -205,7 +205,7 @@ class TestSupportRequestAccess(TransactionCase):
         core_rule = self.env.ref(TASK_COMPANY_RULE)
         self.assertFalse(core_rule.perm_read)
 
-        uninstall_hook(self.env.cr, self.env.registry)
+        uninstall_hook(self.env)
 
         self.assertTrue(core_rule.perm_read)
 
@@ -214,7 +214,7 @@ class TestSupportRequestAccess(TransactionCase):
         renamed_copy = read_rule.copy({"name": "Project/Task: read, edited"})
         visibility_rule = self.env.ref("project.task_visibility_rule")
 
-        uninstall_hook(self.env.cr, self.env.registry)
+        uninstall_hook(self.env)
 
         self.assertRecordValues(
             read_rule | renamed_copy | visibility_rule, [{"active": True}, {"active": False}, {"active": True}]
@@ -226,7 +226,7 @@ class TestSupportRequestAccess(TransactionCase):
         duplicate = core_rule.copy()
         core_rule.active = False
 
-        uninstall_hook(self.env.cr, self.env.registry)
+        uninstall_hook(self.env)
         self.env.ref(READ_RULE).unlink()
 
         tasks = self._as(self.filer, own_company_task | self.own_request | self.colleague_request)
@@ -243,7 +243,7 @@ class TestSupportRequestAccess(TransactionCase):
         copies |= core_rule.copy({"name": "Tasks: shipped domain", "domain_force": SHIPPED_TASK_COMPANY_DOMAIN})
         copies |= core_rule.copy({"domain_force": "[('company_id', 'child_of', company_ids)]"})
 
-        uninstall_hook(self.env.cr, self.env.registry)
+        uninstall_hook(self.env)
 
         self.assertRecordValues(copies, [{"perm_read": True}] * 3)
 
@@ -267,7 +267,7 @@ class TestSupportRequestAccess(TransactionCase):
         archived_copy = core_rule.copy({"active": False})
         read_rule_copy = self.env.ref(READ_RULE).copy({"perm_read": False, "perm_write": True})
 
-        uninstall_hook(self.env.cr, self.env.registry)
+        uninstall_hook(self.env)
 
         self.assertRecordValues(
             unrelated_rule | other_model_rule | group_copy | archived_copy | read_rule_copy, [{"perm_read": False}] * 5
@@ -284,7 +284,7 @@ class TestSupportRequestAccess(TransactionCase):
 
     def test_an_update_splits_core_s_company_rule_again_once_an_update_of_project_recreated_it(self):
         self.env.ref(TASK_COMPANY_RULE).unlink()
-        convert_file(self.env.cr, "project", "security/project_security.xml", {}, mode="update")
+        convert_file(self.env, "project", "security/project_security.xml", {}, mode="update")
         recreated_rule = self.env.ref(TASK_COMPANY_RULE)
         self.assertTrue(recreated_rule.perm_read)
 
