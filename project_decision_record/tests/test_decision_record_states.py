@@ -19,7 +19,7 @@ class TestDecisionRecordStates(DecisionRecordCommon):
         as_dev = record.with_user(self.user_dev)
         as_dev.message_post(body="Still open to notes", attachments=[("note.txt", b"note")])
         as_dev.message_subscribe(partner_ids=self.user_dev.partner_id.ids)
-        self.assertTrue(record.message_main_attachment_id)
+        self.assertTrue(record.message_attachment_count)
         self.assertIn(self.user_dev.partner_id, record.message_partner_ids)
 
     def test_draft_edit_posts_no_note(self):

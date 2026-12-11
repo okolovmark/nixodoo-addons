@@ -251,8 +251,10 @@ class ProjectDecisionRecord(models.Model):
         self._post_body_changes(former_markdowns)
         return result
 
-    def name_get(self):
-        return [(record.id, "%s - %s" % (record.key, record.name) if record.key else record.name) for record in self]
+    @api.depends("key", "name")
+    def _compute_display_name(self):
+        for record in self:
+            record.display_name = "%s - %s" % (record.key, record.name) if record.key else record.name
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_decided(self):
