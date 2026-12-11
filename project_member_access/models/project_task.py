@@ -4,8 +4,8 @@ from odoo.exceptions import AccessError, ValidationError
 from .project_member import RESTRICTED_ACCESS_MODES
 
 ROLE_CHECKED_FIELDS = {"project_id", "user_ids", "uat_user_ids", "stage_id"}
-# The project of a task follows them, and a sub-task without a project of its own follows its parent's.
-PROJECT_MOVING_FIELDS = {"project_id", "parent_id", "display_project_id"}
+# The project of a task follows them, and a sub-task that shows no project of its own follows its parent's.
+PROJECT_MOVING_FIELDS = {"project_id", "parent_id"}
 
 
 class ProjectTask(models.Model):
@@ -34,11 +34,9 @@ class ProjectTask(models.Model):
 
     def write(self, vals):
         """Run the role checks, the access check, the checks of a project move and the token
-        revocation on every task the write reaches: self and, by its recurrence_update, the
-        other tasks of their recurrences (_get_tasks_written_with). One refusal refuses the write.
+        revocation on the tasks written. One refusal refuses the write.
         """
-        # before the write, which removes the recurrence of a write that unticks Recurrent
-        tasks = self._get_tasks_written_with(vals)
+        tasks = self
         is_role_checked = not (self.env.su or self.env.user._is_system())
         if is_role_checked and ROLE_CHECKED_FIELDS & vals.keys():
             # before the checks in sudo, whose messages name the task and its project
