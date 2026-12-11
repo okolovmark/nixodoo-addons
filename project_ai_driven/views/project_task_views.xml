@@ -25,8 +25,7 @@
                 <page
                     string="Technical Solution"
                     name="technical_solution"
-                    attrs="{'invisible': [('is_ai_driven', '=', False)]}"
-                    groups="project.group_project_user"
+                    groups="project.group_project_user" invisible="not is_ai_driven"
                 >
                     <separator string="Questions" />
                     <field name="question_ids" mode="tree,kanban">
@@ -93,8 +92,7 @@
                                     <field
                                         name="state"
                                         widget="radio"
-                                        options="{'horizontal': true}"
-                                        attrs="{'readonly': [('id', '=', False)]}"
+                                        options="{'horizontal': true}" readonly="not id"
                                     />
                                     <field name="answered_by_id" readonly="1" />
                                     <field name="answered_on" readonly="1" />
@@ -118,10 +116,9 @@
             <xpath expr="//page[@name='extra_info']" position="before">
                 <page
                     string="Pull Requests"
-                    name="pull_requests"
-                    attrs="{'invisible': [('is_ai_driven', '=', False)]}"
+                    name="pull_requests" invisible="not is_ai_driven"
                 >
-                    <group attrs="{'invisible': [('pr_legacy', '=', False)]}">
+                    <group invisible="not pr_legacy">
                         <field name="pr_legacy" class="text-break" />
                     </group>
                     <field name="pull_request_ids" mode="tree,kanban">
@@ -141,8 +138,7 @@
                 <page
                     string="Sessions"
                     name="sessions"
-                    attrs="{'invisible': [('is_ai_driven', '=', False)]}"
-                    groups="project.group_project_user"
+                    groups="project.group_project_user" invisible="not is_ai_driven"
                 >
                     <field name="session_ids" mode="tree,kanban">
                         <tree>
@@ -189,40 +185,38 @@
             </xpath>
             <xpath expr="//field[@name='tag_ids']" position="before">
                 <field name="priority_level" string="Priority" />
-                <field name="planned_hours" string="Estimate" widget="float_time" />
+                <field name="allocated_hours" string="Estimate" widget="float_time" />
                 <field
                     name="actual_hours"
-                    widget="float_time"
-                    attrs="{'invisible': [('is_ai_driven', '=', False)], 'required': [('is_actual_hours_required', '=', True)]}"
+                    widget="float_time" invisible="not is_ai_driven" required="is_actual_hours_required"
                 />
                 <field name="tshirt_estimate" />
                 <field name="task_type" string="Task Type" />
-                <field name="resolution" attrs="{'invisible': [('is_ai_driven', '=', False)]}" />
+                <field name="resolution" invisible="not is_ai_driven" />
                 <field
                     name="module_ids"
                     widget="many2many_tags"
-                    attrs="{'invisible': ['|', ('is_ai_driven', '=', False), ('develops_this_odoo', '=', False)]}"
                     options="{'no_create': True}"
                     context="{
                         'module_technical_name': True,
                         'tree_view_ref': 'project_ai_driven.ir_module_module_view_tree_task_picker',
                         'kanban_view_ref': 'project_ai_driven.ir_module_module_view_kanban_task_picker'
                     }"
-                    domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]"
+                    domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]" invisible="not is_ai_driven or not develops_this_odoo"
                 />
             </xpath>
             <!-- the star of the form itself, wherever in the sheet another module puts it -->
             <xpath expr="//sheet//field[@name='priority'][not(ancestor::field)]" position="attributes">
-                <attribute name="attrs">{'invisible': [('is_ai_driven', '=', True)]}</attribute>
+                <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
             <xpath expr="//field[@name='child_ids']/tree/field[@name='priority']" position="attributes">
-                <attribute name="attrs">{'invisible': [('is_ai_driven', '=', True)]}</attribute>
+                <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
             <xpath expr="//field[@name='child_ids']/tree/field[@name='priority']" position="after">
                 <field name="is_ai_driven" invisible="1" />
             </xpath>
             <xpath expr="//field[@name='depend_on_ids']/tree/field[@name='priority']" position="attributes">
-                <attribute name="attrs">{'invisible': [('is_ai_driven', '=', True)]}</attribute>
+                <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
             <xpath expr="//field[@name='depend_on_ids']/tree/field[@name='priority']" position="after">
                 <field name="is_ai_driven" invisible="1" />
@@ -242,14 +236,12 @@
                 <field name="is_estimate_required" invisible="1" />
                 <field
                     name="task_type"
-                    string="Task Type"
-                    attrs="{'invisible': [('is_ai_driven', '=', False)], 'required': [('is_estimate_required', '=', True)]}"
+                    string="Task Type" invisible="not is_ai_driven" required="is_estimate_required"
                 />
                 <field
-                    name="planned_hours"
+                    name="allocated_hours"
                     string="Estimate"
-                    widget="float_time"
-                    attrs="{'invisible': [('is_ai_driven', '=', False)], 'required': [('is_estimate_required', '=', True)]}"
+                    widget="float_time" invisible="not is_ai_driven" required="is_estimate_required"
                 />
             </xpath>
         </field>
@@ -267,7 +259,7 @@
                 <field name="task_type" string="Task Type" optional="show" />
             </xpath>
             <xpath expr="//tree/field[@name='priority']" position="attributes">
-                <attribute name="attrs">{'invisible': [('is_ai_driven', '=', True)]}</attribute>
+                <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
             <xpath expr="//tree/field[@name='priority']" position="after">
                 <field name="is_ai_driven" invisible="1" />
@@ -305,7 +297,7 @@
                 <a t-att-href="record.url.raw_value" class="me-1"><field name="key" /></a>
             </xpath>
             <xpath expr="//div[hasclass('oe_kanban_bottom_left')]/field[@name='priority']" position="attributes">
-                <attribute name="attrs">{'invisible': [('is_ai_driven', '=', True)]}</attribute>
+                <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
         </field>
     </record>
@@ -316,7 +308,7 @@
         <field name="inherit_id" ref="project.view_task_calendar" />
         <field name="arch" type="xml">
             <xpath expr="//calendar/field[@name='priority']" position="attributes">
-                <attribute name="attrs">{'invisible': [('is_ai_driven', '=', True)]}</attribute>
+                <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
             <xpath expr="//calendar/field[@name='priority']" position="after">
                 <field name="is_ai_driven" invisible="1" />

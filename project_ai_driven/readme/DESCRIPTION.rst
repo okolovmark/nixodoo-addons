@@ -18,7 +18,7 @@ tasks get keys, such as ``PROJ-12``, that name them and open them by link.
   Debt), next to the tags on the task form. The type is also a column of the
   task list; its tracking messages name the field **AI-driven Task Type**.
   Neither the type nor the estimate has a default value.
-* **Estimate** is the core field ``planned_hours`` (*Initially Planned
+* **Estimate** is the core field ``allocated_hours`` (*Initially Planned
   Hours*), in hours. **Size** (``tshirt_estimate``) is stored, read-only and
   follows it: XS up to 2 hours, S up to 6, M up to 12, L up to 32, XL up to
   60, XXL above; empty while the estimate is not above zero. A size sent in
@@ -412,7 +412,7 @@ at least 5 such tasks:
 
 A level that needs tags or a type is skipped when the call gives none. Of
 that level it takes the 30 with the latest stage update and returns the
-median of ``actual_hours * estimate_coefficient / planned_hours``: the
+median of ``actual_hours * estimate_coefficient / allocated_hours``: the
 Actual Hours over the anchor price each estimate came from. With fewer than
 5 at every level the coefficient is 1.0 and the level ``False``.
 

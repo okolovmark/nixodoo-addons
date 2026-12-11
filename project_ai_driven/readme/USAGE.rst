@@ -117,14 +117,14 @@ A tool that writes over RPC sets ``pr_uri`` on the task to the link of the
 pull request, one link per write, or ``resolution`` to ``data``,
 ``configuration`` or ``no_change`` when there is none. A write of another
 link adds a second pull request to the task. The estimate is written to
-``planned_hours`` and the type to ``task_type``; a ``tshirt_estimate`` sent
+``allocated_hours`` and the type to ``task_type``; a ``tshirt_estimate`` sent
 with them is ignored. The estimate is a finite number: a NaN or an infinity
 is refused, in any project.
 
 A tool that estimates a task calls ``get_estimate_coefficient`` on
 ``project.task`` with the ids of the task's tags, its ``task_type`` and the
 ids of the users who will do it, then writes the anchor price times the
-returned ``coefficient`` to ``planned_hours`` and that coefficient to
+returned ``coefficient`` to ``allocated_hours`` and that coefficient to
 ``estimate_coefficient``, in one write. Over XML-RPC, for a task tagged 3 and
 7, of type Feature, for user 12::
 
@@ -141,7 +141,7 @@ moves it to a stage that requires them or before it.
 
 A tool that writes an Estimate not priced from the anchors leaves
 ``estimate_coefficient`` out. A task created without it has none, and a
-write that changes ``planned_hours`` without it empties it on each task
+write that changes ``allocated_hours`` without it empties it on each task
 whose Estimate changes; the same Estimate written again keeps it. Writing
 ``0`` or ``False`` to it empties it too.
 

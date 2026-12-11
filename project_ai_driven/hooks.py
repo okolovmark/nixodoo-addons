@@ -359,7 +359,7 @@ FILL_STAGE_LOG = """
           FROM mail_tracking_value tracking
           JOIN mail_message message ON message.id = tracking.mail_message_id
           JOIN unlogged_task task ON task.id = message.res_id
-         WHERE tracking.field = %(stage_field_id)s
+         WHERE tracking.field_id = %(stage_field_id)s
            AND message.model = 'project.task'
            AND message.subtype_id IS DISTINCT FROM %(dependency_subtype_id)s
         WINDOW task_moves AS (PARTITION BY task.id ORDER BY message.date, message.id, tracking.id)
@@ -441,8 +441,8 @@ FILL_STAGE_LOG = """
 # PostgreSQL holds a NaN equal to itself, so IN finds it.
 CLEAR_ESTIMATES_THAT_ARE_NOT_NUMBERS = """
     UPDATE project_task
-       SET planned_hours = 0
-     WHERE planned_hours IN ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
+       SET allocated_hours = 0
+     WHERE allocated_hours IN ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
  RETURNING id
 """
 
@@ -453,12 +453,12 @@ RECOMPUTE_TASK_SIZES = """
       FROM (
             SELECT id,
                    CASE
-                       WHEN COALESCE(planned_hours, 0) <= 0 THEN NULL
-                       WHEN planned_hours <= 2 THEN 'xs'
-                       WHEN planned_hours <= 6 THEN 's'
-                       WHEN planned_hours <= 12 THEN 'm'
-                       WHEN planned_hours <= 32 THEN 'l'
-                       WHEN planned_hours <= 60 THEN 'xl'
+                       WHEN COALESCE(allocated_hours, 0) <= 0 THEN NULL
+                       WHEN allocated_hours <= 2 THEN 'xs'
+                       WHEN allocated_hours <= 6 THEN 's'
+                       WHEN allocated_hours <= 12 THEN 'm'
+                       WHEN allocated_hours <= 32 THEN 'l'
+                       WHEN allocated_hours <= 60 THEN 'xl'
                        ELSE 'xxl'
                    END AS size
               FROM project_task
@@ -569,24 +569,23 @@ TASK_NOTES_OPENING_WITH_A_SPAN_WITHOUT_CATEGORY = sql.SQL(
 )
 
 
-def pre_init_hook(cr):
+def pre_init_hook(env):
     """Give the messages of tasks their task and the internal notes their
     category, see fill_task_messages.
     """
-    fill_task_messages(cr)
+    fill_task_messages(env.cr)
 
 
-def post_init_hook(cr, registry):
+def post_init_hook(env):
     """Migration scripts do not run on an install, and the column of pr_uri
     may hold the values project_task_pull_request stored in it. The tasks
     that exist already have a past to log, too, and hours that are not a
     number. Projects may have no key, where OCA project_key did not run.
     """
-    env = api.Environment(cr, SUPERUSER_ID, {})
     env["project.project"]._set_missing_keys()
     convert_old_pr_uri_values(env)
     fill_stage_log(env)
-    clear_estimates_that_are_not_numbers(cr)
+    clear_estimates_that_are_not_numbers(env.cr)
 
 
 def fill_task_messages(cr):
@@ -687,7 +686,7 @@ def clear_estimates_that_are_not_numbers(cr):
     tasks = env["project.task"].browse(row[0] for row in cr.fetchall())
     # the whole record: a value in the cache equal to the recomputed one would not be written
     tasks.invalidate_recordset()
-    tasks.modified(["planned_hours"])
+    tasks.modified(["allocated_hours"])
     env.flush_all()
     _logger.info("Estimates that were not a number set to zero: %d tasks", len(tasks))
     return len(tasks)
@@ -1303,7 +1302,7 @@ def rename_checklist(cr):
     )
     env.invalidate_all()
     # external ids are cached per registry, and these changed behind the ORM
-    env.registry.clear_caches()
+    env.registry.clear_cache()
     if any(counts.values()):
         _logger.info("Checklist renamed: %s", ", ".join("%d %s" % (count, label) for label, count in counts.items()))
     return counts
@@ -1493,7 +1492,7 @@ def forget_checklist_activities(cr):
     }
     env.invalidate_all()
     # external ids are cached per registry, and these changed behind the ORM
-    env.registry.clear_caches()
+    env.registry.clear_cache()
     if any(counts.values()):
         _logger.info(
             "Checklist activities forgotten: %s", ", ".join("%d %s" % (count, label) for label, count in counts.items())

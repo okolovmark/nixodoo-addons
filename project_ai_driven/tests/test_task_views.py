@@ -1,4 +1,3 @@
-from ast import literal_eval
 
 from lxml import etree
 
@@ -9,7 +8,8 @@ from ..hooks import MODULE
 from .common import ProjectAiDrivenCommon
 
 VIEW_TAGS = ("form", "tree", "kanban", "calendar")
-STARS = "//field[@name='priority'][@widget='priority']"
+# the title's star is a priority_switch in Odoo 17
+STARS = "//field[@name='priority'][@widget='priority' or @widget='priority_switch']"
 TITLE_STAR = "//div[hasclass('oe_title')]//field[@name='priority']"
 FORM_STAR_ANCHOR = "//sheet//field[@name='priority'][not(ancestor::field)]"
 # before the title, where OCA project_task_add_very_high moves the star, and below the inline lists
@@ -21,7 +21,7 @@ STAR_COUNTS = {
     "project.view_task_tree2": 1,
     "project.view_task_calendar": 1,
 }
-HIDDEN_ON_FLAGGED_PROJECTS = {"invisible": [("is_ai_driven", "=", True)]}
+HIDDEN_ON_FLAGGED_PROJECTS = "is_ai_driven"
 # computed from the checklist items and the test cases, whose readers are project users
 LINE_COUNT_FIELDS = (
     "completion",
@@ -49,7 +49,7 @@ class TestTaskViews(TransactionCase):
             self.assertGreaterEqual(len(stars), star_count, xmlid)
             flagged_views = {self._view_node(flag) for flag in arch.xpath("//field[@name='is_ai_driven']")}
             for star in stars:
-                self.assertEqual(literal_eval(star.get("attrs") or "{}"), HIDDEN_ON_FLAGGED_PROJECTS, xmlid)
+                self.assertEqual(star.get("invisible"), HIDDEN_ON_FLAGGED_PROJECTS, xmlid)
                 self.assertIn(self._view_node(star), flagged_views, xmlid)
 
     def _core_form_arch(self):
@@ -75,7 +75,7 @@ class TestTaskViews(TransactionCase):
             stars = arch.xpath(STARS)
             self.assertEqual(len(stars), STAR_COUNTS["project.view_task_form2"], place)
             for star in stars:
-                self.assertEqual(literal_eval(star.get("attrs") or "{}"), HIDDEN_ON_FLAGGED_PROJECTS, place)
+                self.assertEqual(star.get("invisible"), HIDDEN_ON_FLAGGED_PROJECTS, place)
 
     def test_form_shows_the_estimate_the_actual_hours_the_size_and_the_type_together(self):
         arch = self._combined_arch("project.view_task_form2")
@@ -84,7 +84,7 @@ class TestTaskViews(TransactionCase):
         size = actual_hours.getnext()
         self.assertEqual(
             (estimate.get("name"), estimate.get("string"), estimate.get("widget")),
-            ("planned_hours", "Estimate", "float_time"),
+            ("allocated_hours", "Estimate", "float_time"),
         )
         self.assertEqual(
             [actual_hours.get("name"), size.get("name"), size.getnext().get("name")],
@@ -99,12 +99,11 @@ class TestTaskViews(TransactionCase):
         """
         arch = self._combined_arch("project.view_task_form2")
         hours_nodes = [
-            node for node in arch.xpath("//field[@name='planned_hours']") if self._view_node(node).tag == "form"
+            node for node in arch.xpath("//field[@name='allocated_hours']") if self._view_node(node).tag == "form"
         ]
         self.assertIn("Estimate", [node.get("string") for node in hours_nodes])
         for node in hours_nodes:
             self.assertFalse(node.get("readonly"))
-            self.assertNotIn("readonly", node.get("attrs") or "")
 
 
 @tagged("post_install", "-at_install")

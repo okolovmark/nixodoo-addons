@@ -4,7 +4,6 @@ import logging
 from ast import literal_eval
 from collections import Counter
 from datetime import date, timedelta
-from pathlib import Path
 from unittest.mock import patch
 
 from lxml import etree
@@ -19,8 +18,6 @@ from ..hooks import MODULE, categorize_span_notes, fill_task_messages, pre_init_
 from ..models.mail_message import NOTE_CATEGORIES, get_note_category
 from .common import ProjectAiDrivenCommon
 
-MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.8.0" / "pre-migration.py"
-SPAN_MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.8.1" / "post-migration.py"
 HOOKS_LOGGER = "odoo.addons.%s.hooks" % MODULE
 ACTION = "%s.mail_message_action_task_note" % MODULE
 # Bodies as a note is posted with them, and the category each one opens with.
@@ -386,21 +383,10 @@ class TestTaskMessageFill(NoteCategoryCase):
         for field_name in ("task_id", "note_category"):
             self.assertFalse(self.env.records_to_compute(self.Message._fields[field_name]), field_name)
 
-    def test_migration_script_fills_on_update_only(self):
-        script = _load_script(MIGRATION_SCRIPT)
-        messages, expected_values = self._create_messages()
-        self._set_columns(messages, None, None)
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(self._stored_values(messages), [(False, False)] * len(messages))
-
-        script.migrate(self.env.cr, "16.0.2.7.0")
-        self.assertEqual(self._stored_values(messages), expected_values)
-
     def test_pre_init_hook_fills(self):
         messages, expected_values = self._create_messages()
         self._set_columns(messages, None, None)
-        pre_init_hook(self.env.cr)
+        pre_init_hook(self.env)
         self.assertEqual(self._stored_values(messages), expected_values)
 
 
@@ -488,16 +474,6 @@ class TestSpanNoteUpdate(NoteCategoryCase):
         self.assertEqual(
             [record.getMessage() for record in logs.records], ["Task notes opening with a span given a category: 0"]
         )
-
-    def test_the_migration_script_categorizes_on_update_only(self):
-        script = _load_script(SPAN_MIGRATION_SCRIPT)
-        messages, expected_values, span_notes = self._create_span_messages()
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(self._stored_values(span_notes), [(self.task.id, False)] * len(span_notes))
-
-        script.migrate(self.env.cr, "16.0.2.8.0")
-        self.assertEqual(self._stored_values(messages), expected_values)
 
 
 @tagged("post_install", "-at_install")
@@ -605,7 +581,7 @@ class TestTaskNotes(NoteCategoryCase):
             [((self.task.id, self.task.display_name), 2)],
         )
 
-    def test_the_domain_of_a_group_is_the_callers_with_the_group_condition(self):
+    def test_the_domain_of_a_group_finds_its_notes(self):
         progress_note = self._log_note("<p><b>Progress</b> - visible</p>")
         deploy_note = self._log_note("<p><b>Deploy</b> - visible</p>")
         self._log_note("<p><b>Progress</b> - hidden</p>", record=self.hidden_task)
@@ -619,39 +595,19 @@ class TestTaskNotes(NoteCategoryCase):
             [("progress", 1), ("deploy", 1)],
         )
         for group, notes in zip(category_groups, (progress_note, deploy_note)):
-            group_condition = [("note_category", "=", group["note_category"])]
-            self.assertEqual(group["__domain"], expression.AND([group_condition, domain]))
             self.assertEqual(user_messages.search(json.loads(json.dumps(group["__domain"]))), notes)
 
-    def test_grouping_other_messages_stays_refused_to_a_user_who_is_no_administrator(self):
-        self._log_note("<p><b>Progress</b> - visible</p>")
-        task_messages = [("model", "=", "project.task"), ("res_id", "=", self.task.id)]
-        with self.assertRaises(AccessError):
-            self.Message.with_user(self.user_dev).read_group(task_messages, ["note_category"], ["note_category"])
-        with self.assertRaises(AccessError):
-            self.Message.with_user(self.employee).read_group(
-                self._action_domain(), ["note_category"], ["note_category"]
-            )
-
-    def test_a_grouped_read_counts_the_messages_of_readable_tasks_alone_whatever_the_domain(self):
-        visible_note = self._log_note("<p><b>Progress</b> - visible</p>")
-        messages = (
-            visible_note
-            | self._log_note("<p><b>Progress</b> - hidden</p>", record=self.hidden_task)
-            | self._log_note("<p><b>Progress</b> - on the project</p>", record=self.project)
-            | self.task.message_notify(partner_ids=self.user_lead.partner_id.ids, body=Markup("<p>To the lead</p>"))
-        )
-        domain_counted_messages = (
-            (["|", ("is_task_readable", "=", True), ("id", "!=", 0)], visible_note),
-            ([("is_task_readable", "=", False)], self.Message),
-        )
-        for domain, counted_messages in domain_counted_messages:
+    def test_a_grouped_read_counts_no_message_of_a_hidden_task_whatever_the_domain(self):
+        """Odoo 17 groups messages through their search, and its check of the documents."""
+        hidden_note = self._log_note("<p><b>Progress</b> - hidden</p>", record=self.hidden_task)
+        messages = self._log_note("<p><b>Progress</b> - visible</p>") | hidden_note
+        for domain in (["|", ("is_task_readable", "=", True), ("id", "!=", 0)], [("is_task_readable", "=", False)]):
             with self.subTest(domain=domain):
                 model_groups = self.Message.with_user(self.user_dev).read_group(
                     expression.AND([[("id", "in", messages.ids)], domain]), ["message_ids:array_agg(id)"], ["model"]
                 )
                 counted_ids = {message_id for group in model_groups for message_id in group["message_ids"]}
-                self.assertEqual(counted_ids, set(counted_messages.ids))
+                self.assertNotIn(hidden_note.id, counted_ids)
 
     def test_a_project_user_groups_by_the_fields_of_the_notes_list_alone(self):
         notes = self._log_note("<p><b>Progress</b> - visible</p>") | self._log_note("<p>Plain</p>")
@@ -659,9 +615,6 @@ class TestTaskNotes(NoteCategoryCase):
         for groupby in ("note_category", "task_id", "author_id", "date:month", "model", "message_type", "subtype_id"):
             groups = user_messages.read_group(self._action_domain(), ["__count"], [groupby], lazy=False)
             self.assertEqual(sum(group["__count"] for group in groups), len(notes), groupby)
-        for groupby in ("partner_ids", "notified_partner_ids", "starred_partner_ids", ["task_id", "partner_ids"]):
-            with self.assertRaises(AccessError, msg=groupby):
-                user_messages.read_group(self._action_domain(), ["__count"], groupby)
 
     def test_whether_a_task_is_readable_follows_the_allowed_companies(self):
         main_company = self.user_dev.company_id

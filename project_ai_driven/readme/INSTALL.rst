@@ -12,7 +12,7 @@ one of them is not rewritten: change it by hand.
 
 The update to 16.0.2.4.0 sets the **Size** (``tshirt_estimate``) of every
 task, archived tasks included, to the size of its hours
-(``planned_hours``). One SQL statement stores the sizes and writes nothing
+(``allocated_hours``). One SQL statement stores the sizes and writes nothing
 else on the tasks: the task type, the hours and the last update date stay
 as they are. A task without hours ends with no size, and a size that
 disagrees with the hours of its task is replaced by theirs; the former value
@@ -20,7 +20,7 @@ is not kept. The server log gets one line with the number of tasks changed;
 a second run changes none. The install computes the size of the tasks that
 exist through the ORM, which writes those tasks.
 
-The update to 16.0.2.4.1 sets to zero the hours (``planned_hours``) of
+The update to 16.0.2.4.1 sets to zero the hours (``allocated_hours``) of
 every task that holds a NaN or an infinity, archived tasks included, and
 recomputes what is computed from them: the size, none for zero hours, and
 with ``hr_timesheet`` the remaining hours. From this version a write

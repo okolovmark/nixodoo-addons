@@ -1,7 +1,5 @@
-import importlib.util
 import logging
 from datetime import datetime, timedelta
-from pathlib import Path
 
 from odoo import Command
 from odoo.tests.common import tagged
@@ -9,7 +7,6 @@ from odoo.tests.common import tagged
 from ..hooks import PAST_CASES, fill_stage_log, post_init_hook
 from .common import ProjectAiDrivenCommon
 
-MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.2.0" / "post-migration.py"
 CREATED = datetime(2030, 1, 5, 10)
 LATER = CREATED + timedelta(days=3)
 TASK_STATE_QUERIES = (
@@ -38,7 +35,6 @@ class TestStageLogPast(ProjectAiDrivenCommon):
         cls.stage_progress = cls._create_stage("In Progress", 2)
         cls.stage_done = cls._create_stage("Done", 3, fold=True)
         cls.stage_field = cls.env["ir.model.fields"]._get("project.task", "stage_id")
-        cls.dependency_subtype = cls.env.ref("project.mt_task_dependency_change")
         # the tasks of the database have their rows: the counts of a test are those of its own tasks
         fill_stage_log(cls.env)
 
@@ -67,9 +63,7 @@ class TestStageLogPast(ProjectAiDrivenCommon):
                 "tracking_value_ids": [
                     Command.create(
                         {
-                            "field": self.stage_field.id,
-                            "field_desc": "Stage",
-                            "field_type": "many2one",
+                            "field_id": self.stage_field.id,
                             "old_value_integer": old_stage.id,
                             "old_value_char": old_stage.name or "",
                             "new_value_integer": new_stage.id,
@@ -112,7 +106,6 @@ class TestStageLogPast(ProjectAiDrivenCommon):
         task = self._create_past_task(self.stage_done, stage_updated=LATER)
         self._track(task, self.stage_new, self.stage_progress, CREATED + timedelta(days=1))
         self._track(task, self.stage_progress, self.stage_done, LATER, author=self.user_lead.partner_id)
-        self._track(task, self.stage_new, self.stage_done, LATER, subtype=self.dependency_subtype)
 
         self._fill(tracked_task=1, tracked_start=1, tracked_move=2)
 
@@ -192,14 +185,6 @@ class TestStageLogPast(ProjectAiDrivenCommon):
             (CREATED, self.user_lead, self.no_stage, self.stage_new, "New", "tracking"),
             (LATER, self.user_dev, self.stage_new, self.stage_progress, "In Progress", "tracking"),
         )
-
-    def test_stage_change_of_a_predecessor_is_not_one_of_the_task(self):
-        task = self._create_past_task(self.stage_new)
-        self._track(task, self.stage_new, self.stage_done, LATER, subtype=self.dependency_subtype)
-
-        self._fill(creation=1)
-
-        self.assertRows(task, (CREATED, self.user_lead, self.no_stage, self.stage_new, "New", "creation"))
 
     def test_message_without_a_subtype_is_a_change_of_the_task(self):
         task = self._create_past_task(self.stage_progress, stage_updated=LATER)
@@ -381,14 +366,6 @@ class TestStageLogPast(ProjectAiDrivenCommon):
         for task in tasks:
             self.assertRows(task, (CREATED, self.user_lead, self.no_stage, self.stage_new, "New", "creation"))
 
-    def test_task_without_stage_and_tracked_change_gets_nothing(self):
-        task = self._create_past_task(self.no_stage, stage_updated=LATER)
-        self._track(task, self.stage_new, self.stage_done, LATER, subtype=self.dependency_subtype)
-
-        self._fill()
-
-        self.assertFalse(self.Log.search([("task_id", "=", task.id)]))
-
     def test_archived_task(self):
         tracked_task = self._create_past_task(self.stage_progress, stage_updated=LATER, active=False)
         self._track(tracked_task, self.stage_new, self.stage_progress, LATER)
@@ -464,17 +441,5 @@ class TestStageLogPast(ProjectAiDrivenCommon):
 
     def test_post_init_hook_fills(self):
         task = self._create_past_task(self.stage_new)
-        post_init_hook(self.env.cr, self.env.registry)
-        self.assertRows(task, (CREATED, self.user_lead, self.no_stage, self.stage_new, "New", "creation"))
-
-    def test_migration_script_fills_on_update_only(self):
-        spec = importlib.util.spec_from_file_location("post_migration", MIGRATION_SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        task = self._create_past_task(self.stage_new)
-
-        script.migrate(self.env.cr, None)
-        self.assertFalse(self.Log.search([("task_id", "=", task.id)]))
-
-        script.migrate(self.env.cr, "16.0.2.1.0")
+        post_init_hook(self.env)
         self.assertRows(task, (CREATED, self.user_lead, self.no_stage, self.stage_new, "New", "creation"))

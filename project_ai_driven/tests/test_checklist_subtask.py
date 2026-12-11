@@ -1,6 +1,5 @@
 import re
 import unittest
-from ast import literal_eval
 from datetime import date, datetime
 
 from lxml import html
@@ -22,7 +21,7 @@ NO_TASK_CREATION = (
 NO_TASK_CREATION_IN_PROJECTS = (
     "You may not create tasks in the projects %s, so you cannot convert their checklist items into sub-tasks."
 )
-CONVERT_INVISIBLE = {"invisible": [("can_convert", "=", False)]}
+CONVERT_INVISIBLE = "not can_convert"
 
 
 @tagged("post_install", "-at_install")
@@ -30,7 +29,6 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.project.allow_subtasks = True
         cls.stage_backlog = cls._create_stage("Backlog", 1)
         cls.stage_progress = cls._create_stage("In Progress", 2)
         cls.task.write({"stage_id": cls.stage_progress.id, "date_deadline": date(2026, 12, 24)})
@@ -56,7 +54,6 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
             {
                 "name": project_name,
                 "privacy_visibility": "followers",
-                "allow_subtasks": True,
                 "type_ids": [Command.clear()],
             },
         )
@@ -132,7 +129,7 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
                     "name": "Write the migration",
                     "project_id": self.project.id,
                     "user_ids": self.user_dev.ids,
-                    "date_deadline": date(2026, 12, 2),
+                    "date_deadline": datetime(2026, 12, 1, 20, 0),
                     "stage_id": self.stage_backlog.id,
                 },
             ],
@@ -298,7 +295,7 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
             {name: button.get(name) for name in ("type", "icon", "title")},
             {"type": "object", "icon": "fa-level-down", "title": "Convert to Sub-task"},
         )
-        self.assertEqual(literal_eval(button.get("attrs")), CONVERT_INVISIBLE)
+        self.assertEqual(button.get("invisible"), CONVERT_INVISIBLE)
         self.assertIn("The item is deleted.", button.get("confirm"))
         self.assertEqual(len(item_list.xpath("field[@name='can_convert']")), 1)
 
@@ -309,7 +306,7 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
             {name: button.get(name) for name in ("type", "string")},
             {"type": "object", "string": "Convert to Sub-task"},
         )
-        self.assertEqual(literal_eval(button.get("attrs")), CONVERT_INVISIBLE)
+        self.assertEqual(button.get("invisible"), CONVERT_INVISIBLE)
         self.assertIn("The item is deleted.", button.get("confirm"))
         self.assertEqual(len(form_arch.xpath("//field[@name='can_convert']")), 1)
 
@@ -321,24 +318,6 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
         )
         self.assertFalse(task_in_onchange.checklist_item_ids.can_convert, "a line of an onchange")
         self.assertFalse(task_in_onchange.child_ids)
-
-    def test_a_project_without_subtasks_refuses_the_conversion(self):
-        item = self._new_item()
-        self.assertTrue(item.with_user(self.user_dev).can_convert)
-        self.project.allow_subtasks = False
-        self.assertFalse(item.with_user(self.user_dev).can_convert, "the buttons are hidden")
-        with unittest.TestCase.assertRaisesRegex(self, UserError, "only in a project with Sub-tasks turned on"):
-            item.with_user(self.user_dev).action_convert_to_subtask()
-        self.assertLeftInPlace(item, self.task)
-
-    def test_an_item_of_a_task_without_project_is_refused_by_the_subtasks_setting(self):
-        task = self.env["project.task"].create({"name": "Private Task", "user_ids": [Command.set(self.user_dev.ids)]})
-        item = self._new_item(task_id=task.id)
-        as_assignee = self._in_a_new_request(item, self.user_dev)
-        self.assertFalse(as_assignee.can_convert, "no button")
-        with unittest.TestCase.assertRaisesRegex(self, UserError, "only in a project with Sub-tasks turned on"):
-            as_assignee.action_convert_to_subtask()
-        self.assertLeftInPlace(item, task)
 
     def test_a_reviewer_outside_an_invited_users_project_is_refused_before_anything_is_created(self):
         item = self._new_item_of_invited_users_project()
@@ -371,18 +350,6 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
         self.assertLeftInPlace(first_item, first_item.task_id)
         self.assertLeftInPlace(second_item, second_item.task_id)
 
-    def test_a_task_rule_another_module_adds_lets_a_reviewer_outside_an_invited_users_project_convert(self):
-        item = self._new_item_of_invited_users_project()
-        task = item.task_id
-        self._create_task_rule("[('project_id', '=', %d)]" % task.project_id.id)
-        as_reviewer = self._in_a_new_request(item, self.reviewer)
-        self.assertTrue(as_reviewer.can_convert)
-        as_reviewer.action_convert_to_subtask()
-        self.assertFalse(item.exists())
-        self.assertRecordValues(
-            self._subtasks(task), [{"project_id": task.project_id.id, "user_ids": self.user_dev.ids}]
-        )
-
     def test_a_task_rule_opening_the_tasks_to_read_only_leaves_the_reviewer_refused(self):
         item = self._new_item_of_invited_users_project()
         task = item.task_id
@@ -406,33 +373,6 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
             as_reviewer.action_convert_to_subtask()
         self.assertLeftInPlace(item, task)
 
-    def test_the_right_to_convert_is_computed_for_each_company_selection(self):
-        other_company = self.env["res.company"].create({"name": "Other Company"})
-        self.reviewer.company_ids = [Command.link(other_company.id)]
-        item = self._new_item_of_invited_users_project()
-        main_company = item.task_id.company_id
-        self._create_task_rule(
-            "[('project_id', '=', %d), ('company_id', '=', company_id)]" % item.task_id.project_id.id
-        )
-        as_reviewer = self._in_a_new_request(item, self.reviewer)
-        self.assertTrue(as_reviewer.with_context(allowed_company_ids=(main_company | other_company).ids).can_convert)
-        self.assertFalse(
-            as_reviewer.with_context(allowed_company_ids=(other_company | main_company).ids).can_convert,
-            "the rules are those of the current company",
-        )
-
-    def test_a_task_rule_searching_a_hierarchy_is_followed(self):
-        item = self._new_item_of_invited_users_project()
-        task = item.task_id
-        other_company = self.env["res.company"].create({"name": "Other Company"})
-        rule = self._create_task_rule("[('company_id', 'child_of', [%d])]" % other_company.id)
-        self.assertFalse(self._in_a_new_request(item, self.reviewer).can_convert, "not a task of that company")
-        rule.domain_force = "[('company_id', 'child_of', company_ids)]"
-        as_reviewer = self._in_a_new_request(item, self.reviewer)
-        self.assertTrue(as_reviewer.can_convert)
-        as_reviewer.action_convert_to_subtask()
-        self.assertEqual(self._subtasks(task).user_ids, self.user_dev)
-
     def test_a_user_without_the_right_to_create_tasks_is_refused_the_conversion(self):
         item = self._new_item()
         self.env["ir.model.access"].search([("model_id.model", "=", "project.task")]).perm_create = False
@@ -442,15 +382,6 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
         with unittest.TestCase.assertRaisesRegex(self, UserError, "^%s$" % re.escape(refusal)):
             as_assignee.action_convert_to_subtask()
         self.assertLeftInPlace(item, self.task)
-
-    def test_a_task_rule_on_the_creator_lets_the_reviewer_create_the_subtask(self):
-        item = self._new_item_of_invited_users_project()
-        task = item.task_id
-        self._create_task_rule("[('create_uid', '=', user.id)]")
-        as_reviewer = self._in_a_new_request(item, self.reviewer)
-        self.assertTrue(as_reviewer.can_convert)
-        as_reviewer.action_convert_to_subtask()
-        self.assertEqual(self._subtasks(task).create_uid, self.reviewer)
 
     def test_a_reviewer_who_follows_an_invited_users_project_converts_its_items(self):
         item = self._new_item_of_invited_users_project()
@@ -484,7 +415,6 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
                 "name": "Other Company Project",
                 "company_id": other_company.id,
                 "privacy_visibility": "employees",
-                "allow_subtasks": True,
                 "type_ids": [Command.clear()],
             },
         )

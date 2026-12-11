@@ -33,13 +33,13 @@ class TestTaskQuickCreate(ProjectAiDrivenCommon):
         return Form(task_model, view=QUICK_CREATE_VIEW)
 
     def assertShown(self, task_form, is_required):
-        for field_name in ("task_type", "planned_hours"):
+        for field_name in ("task_type", "allocated_hours"):
             self.assertFalse(task_form._get_modifier(field_name, "invisible"), field_name)
             self.assertEqual(task_form._get_modifier(field_name, "required"), is_required, field_name)
 
     def test_marked_column_requires_the_type_and_the_estimate(self):
         task_form = self._open_quick_create(self.project, self.stage_development)
-        task_form.name = "Quick Task"
+        task_form.display_name = "Quick Task"
         self.assertShown(task_form, is_required=True)
         with self.assertRaises(AssertionError) as missing_field:
             task_form.save()
@@ -50,7 +50,7 @@ class TestTaskQuickCreate(ProjectAiDrivenCommon):
         with self.assertRefused(NO_ESTIMATE):
             task_form.save()
 
-        task_form.planned_hours = 1.5
+        task_form.allocated_hours = 1.5
         task = task_form.save()
         self.assertRecordValues(
             task,
@@ -58,7 +58,7 @@ class TestTaskQuickCreate(ProjectAiDrivenCommon):
                 {
                     "stage_id": self.stage_development.id,
                     "task_type": "bug",
-                    "planned_hours": 1.5,
+                    "allocated_hours": 1.5,
                     "tshirt_estimate": "xs",
                 }
             ],
@@ -68,18 +68,18 @@ class TestTaskQuickCreate(ProjectAiDrivenCommon):
         for stage in (self.stage_backlog, self.stage_canceled):
             with self.subTest(stage=stage.name):
                 task_form = self._open_quick_create(self.project, stage)
-                task_form.name = "Quick Task"
+                task_form.display_name = "Quick Task"
                 self.assertShown(task_form, is_required=False)
                 task = task_form.save()
-                self.assertRecordValues(task, [{"stage_id": stage.id, "task_type": False, "planned_hours": 0}])
+                self.assertRecordValues(task, [{"stage_id": stage.id, "task_type": False, "allocated_hours": 0}])
 
     def test_column_marked_for_a_resolution_too_refuses_the_save(self):
         self._skip_next_to_pull_request_module()
         task_form = self._open_quick_create(self.project, self.stage_delivered)
-        task_form.name = "Quick Task"
+        task_form.display_name = "Quick Task"
         self.assertShown(task_form, is_required=True)
         task_form.task_type = "bug"
-        task_form.planned_hours = 2
+        task_form.allocated_hours = 2
         with self.assertRefused("Choose a Resolution"):
             task_form.save()
 
@@ -95,7 +95,7 @@ class TestTaskQuickCreate(ProjectAiDrivenCommon):
         for project in (plain_project, self.env["project.project"]):
             with self.subTest(project=project.name):
                 task_form = self._open_quick_create(project, self.stage_development)
-                for field_name in ("task_type", "planned_hours"):
+                for field_name in ("task_type", "allocated_hours"):
                     self.assertTrue(task_form._get_modifier(field_name, "invisible"), field_name)
                     # the web client of 16 asks for a required field also while it is invisible
                     self.assertFalse(task_form._get_modifier(field_name, "required"), field_name)
@@ -103,15 +103,15 @@ class TestTaskQuickCreate(ProjectAiDrivenCommon):
                     task_form.task_type = "bug"
 
         task_form = self._open_quick_create(plain_project, self.stage_development)
-        task_form.name = "Quick Task"
+        task_form.display_name = "Quick Task"
         self.assertRecordValues(task_form.save(), [{"stage_id": self.stage_development.id, "task_type": False}])
 
     def test_project_user_quick_creates_in_a_marked_column(self):
         task_form = self._open_quick_create(self.project, self.stage_development, user=self.user_dev)
-        task_form.name = "Quick Task of a Developer"
+        task_form.display_name = "Quick Task of a Developer"
         self.assertShown(task_form, is_required=True)
         task_form.task_type = "feature"
-        task_form.planned_hours = 4
+        task_form.allocated_hours = 4
         task = task_form.save()
         self.assertRecordValues(
             task,
@@ -120,7 +120,7 @@ class TestTaskQuickCreate(ProjectAiDrivenCommon):
                     "create_uid": self.user_dev.id,
                     "stage_id": self.stage_development.id,
                     "task_type": "feature",
-                    "planned_hours": 4,
+                    "allocated_hours": 4,
                 }
             ],
         )
@@ -130,7 +130,7 @@ class TestTaskQuickCreate(ProjectAiDrivenCommon):
             {"name": "Saved Task", "project_id": self.project.id, "stage_id": self.stage_backlog.id}
         )
         self.assertFalse(task.is_estimate_required)
-        task.write({"task_type": "bug", "planned_hours": 2, "stage_id": self.stage_development.id})
+        task.write({"task_type": "bug", "allocated_hours": 2, "stage_id": self.stage_development.id})
         self.assertTrue(task.is_estimate_required)
 
         self.project.is_ai_driven = False

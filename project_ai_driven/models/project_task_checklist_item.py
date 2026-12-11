@@ -42,12 +42,11 @@ class ProjectTaskChecklistItem(models.Model):
             else:
                 record.hide_button = False
 
-    @api.depends("reviewer_id", "user_id", "task_id.allow_subtasks", "task_id.project_id.privacy_visibility")
+    @api.depends("reviewer_id", "user_id", "task_id.project_id.privacy_visibility")
     @api.depends_context("uid", "allowed_company_ids")
     def _compute_can_convert(self):
         refused_items = (
             self._filter_items_of_others()
-            | self._filter_items_without_subtasks()
             | self._filter_items_not_deletable()
             | self._filter_items_without_task_creation()
         )
@@ -129,7 +128,6 @@ class ProjectTaskChecklistItem(models.Model):
         """Refuse what can_convert hides, before anything is created."""
         if self._filter_items_of_others():
             raise UserError(_("Only the assignee or the reviewer of a checklist item can convert it into a sub-task."))
-        self._check_subtasks_allowed()
         self.check_access_rights("unlink")
         self.check_access_rule("unlink")
         projects = self._filter_items_without_task_creation().task_id.project_id.sudo()
@@ -153,9 +151,6 @@ class ProjectTaskChecklistItem(models.Model):
     def _filter_items_of_others(self):
         """The items the user is neither the assignee nor the reviewer of."""
         return self.filtered(lambda record: self.env.user not in record.user_id | record.reviewer_id)
-
-    def _filter_items_without_subtasks(self):
-        return self.filtered(lambda record: not record.task_id.allow_subtasks)
 
     def _filter_items_not_deletable(self):
         if not self.check_access_rights("unlink", raise_exception=False):
@@ -204,16 +199,6 @@ class ProjectTaskChecklistItem(models.Model):
             resolved_domain.append(leaf)
         return resolved_domain
 
-    def _check_subtasks_allowed(self):
-        tasks = self._filter_items_without_subtasks().task_id
-        if tasks:
-            raise UserError(
-                _(
-                    "A checklist item becomes a sub-task only in a project with Sub-tasks turned on.\nTasks: %s",
-                    ", ".join(tasks.mapped("display_name")),
-                )
-            )
-
     def _convert_to_subtasks(self):
         """Replace each item with a sub-task of its task and a note on the task
         linking it. As the user: a refused step raises before the items go.
@@ -248,7 +233,8 @@ class ProjectTaskChecklistItem(models.Model):
             "parent_id": self.task_id.id,
             "project_id": self.task_id.project_id.id,
             "user_ids": [Command.set(self.user_id.ids)],
-            "date_deadline": self.deadline and fields.Datetime.context_timestamp(self, self.deadline).date(),
+            # a datetime in Odoo 17, as the deadline of the item
+            "date_deadline": self.deadline,
         }
 
     def _new_subtask_as_read_on_creation(self):

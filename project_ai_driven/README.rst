@@ -42,7 +42,7 @@ tasks get keys, such as ``PROJ-12``, that name them and open them by link.
   Debt), next to the tags on the task form. The type is also a column of the
   task list; its tracking messages name the field **AI-driven Task Type**.
   Neither the type nor the estimate has a default value.
-* **Estimate** is the core field ``planned_hours`` (*Initially Planned
+* **Estimate** is the core field ``allocated_hours`` (*Initially Planned
   Hours*), in hours. **Size** (``tshirt_estimate``) is stored, read-only and
   follows it: XS up to 2 hours, S up to 6, M up to 12, L up to 32, XL up to
   60, XXL above; empty while the estimate is not above zero. A size sent in
@@ -436,7 +436,7 @@ at least 5 such tasks:
 
 A level that needs tags or a type is skipped when the call gives none. Of
 that level it takes the 30 with the latest stage update and returns the
-median of ``actual_hours * estimate_coefficient / planned_hours``: the
+median of ``actual_hours * estimate_coefficient / allocated_hours``: the
 Actual Hours over the anchor price each estimate came from. With fewer than
 5 at every level the coefficient is 1.0 and the level ``False``.
 
@@ -936,7 +936,7 @@ one of them is not rewritten: change it by hand.
 
 The update to 16.0.2.4.0 sets the **Size** (``tshirt_estimate``) of every
 task, archived tasks included, to the size of its hours
-(``planned_hours``). One SQL statement stores the sizes and writes nothing
+(``allocated_hours``). One SQL statement stores the sizes and writes nothing
 else on the tasks: the task type, the hours and the last update date stay
 as they are. A task without hours ends with no size, and a size that
 disagrees with the hours of its task is replaced by theirs; the former value
@@ -944,7 +944,7 @@ is not kept. The server log gets one line with the number of tasks changed;
 a second run changes none. The install computes the size of the tasks that
 exist through the ORM, which writes those tasks.
 
-The update to 16.0.2.4.1 sets to zero the hours (``planned_hours``) of
+The update to 16.0.2.4.1 sets to zero the hours (``allocated_hours``) of
 every task that holds a NaN or an infinity, archived tasks included, and
 recomputes what is computed from them: the size, none for zero hours, and
 with ``hr_timesheet`` the remaining hours. From this version a write
@@ -1633,14 +1633,14 @@ A tool that writes over RPC sets ``pr_uri`` on the task to the link of the
 pull request, one link per write, or ``resolution`` to ``data``,
 ``configuration`` or ``no_change`` when there is none. A write of another
 link adds a second pull request to the task. The estimate is written to
-``planned_hours`` and the type to ``task_type``; a ``tshirt_estimate`` sent
+``allocated_hours`` and the type to ``task_type``; a ``tshirt_estimate`` sent
 with them is ignored. The estimate is a finite number: a NaN or an infinity
 is refused, in any project.
 
 A tool that estimates a task calls ``get_estimate_coefficient`` on
 ``project.task`` with the ids of the task's tags, its ``task_type`` and the
 ids of the users who will do it, then writes the anchor price times the
-returned ``coefficient`` to ``planned_hours`` and that coefficient to
+returned ``coefficient`` to ``allocated_hours`` and that coefficient to
 ``estimate_coefficient``, in one write. Over XML-RPC, for a task tagged 3 and
 7, of type Feature, for user 12::
 
@@ -1657,7 +1657,7 @@ moves it to a stage that requires them or before it.
 
 A tool that writes an Estimate not priced from the anchors leaves
 ``estimate_coefficient`` out. A task created without it has none, and a
-write that changes ``planned_hours`` without it empties it on each task
+write that changes ``allocated_hours`` without it empties it on each task
 whose Estimate changes; the same Estimate written again keeps it. Writing
 ``0`` or ``False`` to it empties it too.
 

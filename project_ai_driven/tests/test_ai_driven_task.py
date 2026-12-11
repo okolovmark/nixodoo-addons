@@ -48,7 +48,7 @@ class TestAiDrivenTask(ProjectAiDrivenCommon):
                 {
                     "task_type": False,
                     "priority_level": "1",
-                    "planned_hours": 0,
+                    "allocated_hours": 0,
                     "tshirt_estimate": False,
                 },
             ],
