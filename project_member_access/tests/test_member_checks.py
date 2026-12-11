@@ -190,6 +190,15 @@ class TestMemberChecks(MemberAccessCommon):
         self.assertFalse(sub_task.display_in_project)
         return sub_task
 
+    def test_a_new_parent_alone_leaves_a_sub_task_in_its_project(self):
+        """Odoo 17 moves a sub-task by its project alone: a parent in a Private project, given
+        by a user with no role there, brings the sub-task nowhere the checks would have to see.
+        """
+        sub_task = self._create_sub_task(self.reader)
+        sub_task.with_user(self.reader).write({"parent_id": self.private_reader_task.id})
+        self.assertEqual(sub_task.project_id, self.standard_project)
+        self.assertNotIn(sub_task, self.private_project.with_context(active_test=False).task_ids)
+
     def test_a_display_project_moves_a_sub_task_in_only_as_the_role_allows(self):
         sub_task = self._create_sub_task(self.reader)
         with self.assertRefused(AccessError, "Only a Contributor, Editor or Admin of Private"):
