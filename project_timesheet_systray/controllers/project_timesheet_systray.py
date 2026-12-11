@@ -147,10 +147,16 @@ class TimesheetSystrayController(http.Controller):
         task = request.env["project.task"].browse(task_id)
         if not task.exists():
             return {"error": _("Task not found")}
-        task_company = task.company_id or task.project_id.company_id
+        # The read of the task's company refuses a task the user cannot read. Sudo then: a follower of a
+        # task of a followers-only project reads the task, and Odoo 17 checks its project on the reads
+        # through it.
+        task.check_access_rights("read")
+        task.check_access_rule("read")
+        task_sudo = task.sudo()
+        # Odoo 17 leaves a task of a project without a company without one: the user's current company then
+        task_company = task_sudo.company_id or task_sudo.project_id.company_id or request.env.company
         # The task list leaves such a task out; one loaded before Timesheets went off still offers it.
-        # After the read above, which refuses a task the user cannot read.
-        if not task.allow_timesheets:
+        if not task_sudo.allow_timesheets:
             return {"error": _("Timesheets are turned off in the project of this task")}
         employee = (
             request.env["hr.employee"]
@@ -162,7 +168,7 @@ class TimesheetSystrayController(http.Controller):
 
         line_vals = {
             "task_id": task.id,
-            "project_id": task.project_id.id,
+            "project_id": task_sudo.project_id.id,
             "employee_id": employee.id,
             "user_id": user.id,
             "name": task.name,
