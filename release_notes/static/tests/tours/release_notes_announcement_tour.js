@@ -1,11 +1,11 @@
 /** @odoo-module */
 
-import tour from "web_tour.tour";
+import {registry} from "@web/core/registry";
 
-tour.register(
-    "release_notes_announcement_tour",
-    {test: true, url: "/web#action=release_notes.release_note_action"},
-    [
+registry.category("web_tour.tours").add("release_notes_announcement_tour", {
+    test: true,
+    url: "/web#action=release_notes.release_note_action",
+    steps: () => [
         {
             content: "Release Notes is open: opening the main menu earlier would race the action",
             trigger: ".o_list_view",
@@ -46,5 +46,5 @@ tour.register(
             extra_trigger: ".o_navbar_apps_menu:not(:has(.o_release_notes_counter))",
             run() {},
         },
-    ]
-);
+    ],
+});

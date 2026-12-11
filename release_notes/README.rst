@@ -81,7 +81,7 @@ The engine loads nothing by itself. Add one module to the project, named
 
       {
           "name": "Acme Release Notes",
-          "version": "16.0.1.0.0",
+          "version": "17.0.1.0.0",
           "license": "LGPL-3",
           "depends": ["release_notes"],
           "data": ["data/release_note_load.xml"],
