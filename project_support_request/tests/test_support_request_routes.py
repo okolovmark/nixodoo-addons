@@ -111,7 +111,7 @@ class TestSupportRequestRoutes(HttpCase):
             lambda selection: selection.value == "bug"
         ).update_field_translations("name", {"fr_FR": "Anomalie"})
         # Selection labels are cached per language, and this translation skips the write that clears them.
-        self.env.registry.clear_caches()
+        self.env.registry.clear_cache()
         filer = new_test_user(self.env, login="support_route_french", groups="base.group_user", lang="fr_FR")
         self.authenticate(filer.login, filer.login)
 

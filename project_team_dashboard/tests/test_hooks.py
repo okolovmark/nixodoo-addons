@@ -103,7 +103,7 @@ class AdoptRecordsCase(TransactionCase):
                     "foreign_keys": ADOPTED_FOREIGN_KEYS,
                 },
             )
-        self.env.registry.clear_caches()
+        self.env.registry.clear_cache()
         return handed_view_ids
 
 
@@ -266,7 +266,7 @@ class TestNothingToAdopt(AdoptRecordsCase):
             "DELETE FROM ir_model_data WHERE module = %s AND model = 'ir.actions.client' AND name = %s",
             (MODULE, "action_team_dashboard"),
         )
-        self.env.registry.clear_caches()
+        self.env.registry.clear_cache()
         state_before = self._database_state()
 
         pre_init_hook(self.env.cr)

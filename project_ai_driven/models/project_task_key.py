@@ -16,6 +16,8 @@ class KeyedByOuterWriteTaskIds(frozenset):
     """The ids of the tasks a write numbers itself, under KEYED_BY_OUTER_WRITE_KEY: a type no call
     over RPC can send.
     """
+
+
 # Only a key ending in a hyphen and a number can collide: a sequence or a rename gave it. A key
 # typed by hand stays, as the rename of a project key leaves it.
 STALE_KEY_TASKS = """

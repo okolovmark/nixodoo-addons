@@ -578,11 +578,16 @@ class ProjectTask(models.Model):
         is compared by equality with the stored one, as the field stores it. A
         portal user's write of the Estimate is left to core to refuse.
         """
-        if "allocated_hours" not in vals or "estimate_coefficient" in vals or self._is_refused_to_portal("allocated_hours"):
+        if (
+            "allocated_hours" not in vals
+            or "estimate_coefficient" in vals
+            or self._is_refused_to_portal("allocated_hours")
+        ):
             return self.browse()
         planned_hours_field = self._fields["allocated_hours"]
         return self.filtered(
-            lambda record: record.allocated_hours != planned_hours_field.convert_to_cache(vals["allocated_hours"], record)
+            lambda record: record.allocated_hours
+            != planned_hours_field.convert_to_cache(vals["allocated_hours"], record)
         )
 
     def _get_not_installed_modules_message(self):

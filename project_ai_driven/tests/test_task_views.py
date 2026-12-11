@@ -1,4 +1,3 @@
-
 from lxml import etree
 
 from odoo.tests.common import TransactionCase, tagged

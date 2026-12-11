@@ -161,7 +161,7 @@ class AdoptRecordsCase(TransactionCase):
                 dict(params, holder_id=self.holder.id, module_id=self.module.id),
             )
         self._hand_over_report_model(HOLDER)
-        self.env.registry.clear_caches()
+        self.env.registry.clear_cache()
         return handed_view_ids
 
     def _hand_over_report_model(self, holder):

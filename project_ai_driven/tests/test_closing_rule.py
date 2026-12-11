@@ -369,9 +369,7 @@ class TestClosingRule(ProjectAiDrivenCommon):
         """Nor do they take the Resolution and the pull requests of the tasks they repeat."""
         self.project.write({"pr_required_states": self.stage_progress.ids})
         closing_values = {"stage_id": self.stage_review.id, "pull_request_ids": [Command.link(self.pull_request.id)]}
-        recurring_task = self._create_task(
-            resolution="code", recurring_task=True, repeat_unit="week", **closing_values
-        )
+        recurring_task = self._create_task(resolution="code", recurring_task=True, repeat_unit="week", **closing_values)
         self._create_task(name="Sub-task", parent_id=recurring_task.id, resolution="data", **closing_values)
 
         next_task = self._create_next_occurrence(recurring_task)
@@ -384,9 +382,7 @@ class TestClosingRule(ProjectAiDrivenCommon):
 
     def test_the_next_occurrence_moved_back_into_a_marked_stage_is_checked(self):
         self.project.write({"pr_required_states": self.stage_progress.ids})
-        recurring_task = self._create_task(
-            stage_id=self.stage_review.id, recurring_task=True, repeat_unit="week"
-        )
+        recurring_task = self._create_task(stage_id=self.stage_review.id, recurring_task=True, repeat_unit="week")
         next_task = self._create_next_occurrence(recurring_task)
         next_task.stage_id = self.stage_review
 

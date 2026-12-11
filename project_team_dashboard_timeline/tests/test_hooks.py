@@ -35,7 +35,7 @@ class TestAdoptViews(TransactionCase):
             "UPDATE ir_model_data SET module = %s WHERE module = %s AND (model, name) IN %s",
             (module_name, from_module, records),
         )
-        self.env.registry.clear_caches()
+        self.env.registry.clear_cache()
 
     def _hand_views_over(self, module_name):
         self._hand_over(module_name, GLUE_RECORDS, GLUE_MODULE)

@@ -230,7 +230,7 @@ def pre_init_hook(cr):
     if givers:
         _logger.info("%s adopted the records of %s", MODULE, ", ".join(givers))
     # external ids and parameters are cached per registry, and these changed behind the ORM
-    api.Environment(cr, SUPERUSER_ID, {}).registry.clear_caches()
+    api.Environment(cr, SUPERUSER_ID, {}).registry.clear_cache()
 
 
 def post_init_hook(cr, registry):
@@ -260,7 +260,7 @@ def post_init_hook(cr, registry):
         )
     cr.execute("DELETE FROM %s" % KEPT_ROWS_TABLE)
     env.invalidate_all()
-    env.registry.clear_caches()
+    env.registry.clear_cache()
 
 
 def _rename_report_model(cr, holder):

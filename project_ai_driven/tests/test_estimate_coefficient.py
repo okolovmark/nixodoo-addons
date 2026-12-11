@@ -164,7 +164,9 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         )
         # created last, closed first: the order is the closing date's
         self._create_closed_tasks([10] * 5, name="Old outlier", days_ago=30)
-        self._create_closed_tasks([10] * 5, name="Open", days_ago=0, stage_id=self.stage_progress.id, state="01_in_progress")
+        self._create_closed_tasks(
+            [10] * 5, name="Open", days_ago=0, stage_id=self.stage_progress.id, state="01_in_progress"
+        )
         self._create_closed_tasks([0], name="No actual hours", days_ago=0)
         self._create_closed_tasks([5], name="No estimate", days_ago=0, allocated_hours=0)
         self._create_closed_tasks([10] * 5, name="Of the lead", days_ago=0, user_ids=[Command.set(self.user_lead.ids)])

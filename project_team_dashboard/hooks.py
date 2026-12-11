@@ -163,7 +163,7 @@ def pre_init_hook(cr):
         _adopt_records(cr, holder, GLUE_MODULE, GLUE_RECORDS)
     _logger.info("%s adopted the records of %s", MODULE, ", ".join(holders))
     # external ids are cached per registry, and these changed behind the ORM
-    api.Environment(cr, SUPERUSER_ID, {}).registry.clear_caches()
+    api.Environment(cr, SUPERUSER_ID, {}).registry.clear_cache()
 
 
 def post_init_hook(cr, registry):
