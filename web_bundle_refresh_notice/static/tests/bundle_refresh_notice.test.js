@@ -90,13 +90,12 @@ test("a baseline file in another version brings Odoo's refresh notice", async ()
     expect.verifySteps([VERSIONS_ROUTE]);
     expect(".o_notification").toHaveCount(1);
     expect(".o_notification_bar").toHaveClass("bg-warning");
-    expect(".o_notification_title").toHaveText("Refresh");
-    expect(".o_notification_content").toHaveText("The page appears to be out of date.");
+    expect(".o_notification_content").toHaveText("Refresh. The page appears to be out of date.");
     expect(".o_notification_buttons").toHaveText("Refresh");
 
     await waitLongest();
     expect(".o_notification").toHaveCount(1, { message: "the notice is sticky" });
-    await contains(".o_notification_buttons .btn-primary").click();
+    await contains(".o_notification_buttons button").click();
     expect.verifySteps(["reload"]);
 });
 
