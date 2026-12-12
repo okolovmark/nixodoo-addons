@@ -2500,34 +2500,33 @@ class TestAiAssistantLinkPaths(AssistantCase):
         )
 
     def test_an_attachment_link_leaves_field_attachments_out_as_reading_it_does(self):
-        if "hr.expense" not in self.env:
-            self.skipTest("hr_expense is not installed")
-        approver = new_test_user(
-            self.env, login="test_assistant_expenses", groups="base.group_user,hr_expense.group_hr_expense_manager"
+        # a journal entry's attachment_ids, and its PDF file, a binary field kept as an attachment
+        if "account.move" not in self.env:
+            self.skipTest("account is not installed")
+        reader = new_test_user(
+            self.env, login="test_assistant_moves", groups="base.group_user,account.group_account_invoice"
         )
-        expense = self.env["hr.expense"].create(
-            {
-                "name": "AI Taxi",
-                "employee_id": self.env["hr.employee"].create({"name": "AI Expense Taker"}).id,
-                "total_amount": 10,
-                "receipt": base64.b64encode(b"AI receipt"),
-            }
-        )
+        journal = self.env["account.journal"].create({"name": "AI Journal", "type": "general", "code": "AIJ"})
+        move = self.env["account.move"].create({"move_type": "entry", "journal_id": journal.id, "ref": "AI Taxi"})
+        move.invoice_pdf_report_file = base64.b64encode(b"AI receipt")
         self.env.invalidate_all()
-        self.assertFalse(expense.with_user(approver).attachment_ids, "reading leaves the receipt out")
-        domain = [["id", "=", expense.id]]
-        self.assertEqual(self._ids(approver, "hr.expense", domain + [["attachment_ids", "=", False]]), expense.ids)
-        self.assertEqual(self._ids(approver, "hr.expense", domain + [["attachment_ids", "!=", False]]), [])
-        self.assertEqual(self._ids(approver, "hr.expense", domain + [["attachment_ids.name", "ilike", "receipt"]]), [])
+        self.assertFalse(move.with_user(reader).attachment_ids, "reading leaves the PDF file out")
+        domain = [["id", "=", move.id]]
+        self.assertEqual(self._ids(reader, "account.move", domain + [["attachment_ids", "=", False]]), move.ids)
+        self.assertEqual(self._ids(reader, "account.move", domain + [["attachment_ids", "!=", False]]), [])
         self.assertEqual(
-            self._ids(approver, "hr.expense", domain + [["attachment_ids.res_field", "=", "receipt"]]),
-            expense.ids,
+            self._ids(reader, "account.move", domain + [["attachment_ids.name", "ilike", "invoice_pdf_report_file"]]),
+            [],
+        )
+        self.assertEqual(
+            self._ids(reader, "account.move", domain + [["attachment_ids.res_field", "=", "invoice_pdf_report_file"]]),
+            move.ids,
             "a path that names res_field reaches field attachments, as Odoo's search",
         )
         self.env["ir.attachment"].create(
-            {"name": "ai-taxi-note.txt", "res_model": "hr.expense", "res_id": expense.id, "raw": b"x"}
+            {"name": "ai-taxi-note.txt", "res_model": "account.move", "res_id": move.id, "raw": b"x"}
         )
-        self.assertEqual(self._ids(approver, "hr.expense", domain + [["attachment_ids", "!=", False]]), expense.ids)
+        self.assertEqual(self._ids(reader, "account.move", domain + [["attachment_ids", "!=", False]]), move.ids)
 
 
 @tagged("post_install", "-at_install")
@@ -3284,8 +3283,12 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         reader_group = (
             "account.group_account_readonly" if "account.move" in cls.env else "analytic.group_analytic_accounting"
         )
+        # Odoo 17 shows an accountant the lines of no project alone: the timesheets take a timesheet group
         cls.accountant = new_test_user(
-            cls.env, login="test_assistant_costs", groups="base.group_user,%s" % reader_group, company_id=cls.company.id
+            cls.env,
+            login="test_assistant_costs",
+            groups="base.group_user,hr_timesheet.group_hr_timesheet_approver,%s" % reader_group,
+            company_id=cls.company.id,
         )
         employee = cls.env["hr.employee"].create({"name": "AI Costed Employee", "hourly_cost": 40})
         cls.project = cls.env["project.project"].create({"name": "AI Costs Project", "allow_timesheets": True})
@@ -3429,12 +3432,13 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
     def test_the_timesheet_attendance_report_s_costs_are_denied_and_its_hours_kept(self):
         if "hr.timesheet.attendance.report" not in self.env:
             self.skipTest("hr_timesheet_attendance is not installed")
-        tools = self._tools(self.administrator)
+        # the report is read by timesheet users, as the accountant here
+        tools = self._tools(self.accountant)
         Report = self.env["hr.timesheet.attendance.report"]
         costs = ("timesheets_cost", "attendance_cost", "cost_difference")
         for name in costs:
             self.assertTrue(tools._denied_field(Report._fields[name]), name)
-            content, is_error = self._search_read(self.administrator, Report._name, [[name, "!=", 0]], ["date"])
+            content, is_error = self._search_read(self.accountant, Report._name, [[name, "!=", 0]], ["date"])
             self.assertTrue(is_error, name)
             self.assertIn("%s.%s is on the AI deny list" % (Report._name, name), content)
         hours = ["total_timesheet", "total_attendance", "total_difference"]
