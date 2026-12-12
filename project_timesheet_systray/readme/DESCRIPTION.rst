@@ -6,6 +6,10 @@ created it and no later line they logged themselves, started by now, follows
 it: one they logged time after was left behind, not left running, and stays
 as it is.
 
+On 19.0 the module is not installable: OCA's
+``project_timesheet_time_control``, which it depends on, has no 19.0
+version.
+
 * With a timer running, the item shows its elapsed time, and its panel the
   task and its project; *Stop* ends the timesheet line. A timer on a project
   with no task, such as *Start work* on a project form leaves, shows the
