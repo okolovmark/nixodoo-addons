@@ -2,9 +2,8 @@ import functools
 from datetime import timedelta
 
 from odoo import api, fields, models, tools
-from odoo.osv import expression
-from odoo.tools import SQL, date_utils
-from odoo.tools.query import Query
+from odoo.fields import Domain
+from odoo.tools import date_utils
 
 MODES = [("project", "Project"), ("manager", "Manager"), ("department", "Department")]
 PERIODS = [("this_week", "This Week"), ("last_week", "Last Week"), ("this_month", "This Month")]
@@ -17,7 +16,17 @@ SCREEN_MODELS = {
 
 # The id is stable from one reading to the next: subject, mode and period.
 BOARD_QUERY = """
-    WITH periods (period, period_number, label) AS (VALUES %(periods)s),
+    WITH RECURSIVE periods (period, period_number, label) AS (VALUES %(periods)s),
+    -- the complete name of a department, as hr computes it: Odoo 19 stores it no more
+    department_names (id, complete_name) AS (
+        SELECT department.id, department.name->>'en_US'
+          FROM hr_department department
+         WHERE department.parent_id IS NULL
+         UNION ALL
+        SELECT department.id, parent.complete_name || ' / ' || (department.name->>'en_US')
+          FROM hr_department department
+          JOIN department_names parent ON parent.id = department.parent_id
+    ),
     subjects AS (
         SELECT 'project' AS mode, 0 AS mode_number, project.id AS subject_id,
                project.id AS project_id, NULL::integer AS manager_user_id,
@@ -39,8 +48,9 @@ BOARD_QUERY = """
                    AND subordinate.user_id IS DISTINCT FROM manager.id
            )
          UNION ALL
-        SELECT 'department', 2, department.id, NULL, NULL, department.id, department.complete_name
+        SELECT 'department', 2, department.id, NULL, NULL, department.id, department_name.complete_name
           FROM hr_department department
+          JOIN department_names department_name ON department_name.id = department.id
          WHERE department.active
     )
     SELECT subject.subject_id * %(rows_per_subject)s + subject.mode_number * %(period_count)s
@@ -64,7 +74,7 @@ class ProjectTeamBoard(models.Model):
     _description = "Team Dashboard board"
     _auto = False
     _depends = {
-        "hr.department": ["active", "complete_name"],
+        "hr.department": ["active", "name", "parent_id"],
         "hr.employee": ["active", "parent_id", "user_id"],
         "project.project": ["active", "name"],
         "res.partner": ["name"],
@@ -99,36 +109,47 @@ class ProjectTeamBoard(models.Model):
         tools.drop_view_if_exists(self.env.cr, self._table)
         self.env.cr.execute("CREATE VIEW %s AS (%s)" % (self._table, self._get_query()))
 
-    def check_field_access_rights(self, operation, field_names):
-        readable_fnames = super().check_field_access_rights(operation, field_names)
-        # a read naming no fields would compute a whole dashboard per row: data only when named
-        if not field_names:
-            return [fname for fname in readable_fnames if fname != "data"]
-        return readable_fnames
+    def read(self, fields=None, load="_classic_read"):
+        return super().read(fields or self._get_fnames_of_a_read_naming_none(), load=load)
 
-    def _apply_ir_rules(self, query, mode="read"):
-        super()._apply_ir_rules(query, mode)
-        if self.env.su:
-            return
-        # not an ir.rule: an ir.rule traverses project_id as superuser, past the project's own rules
-        expression.expression(self._get_openable_domain(), self.sudo(), self._table, query)
+    @api.model
+    def search_read(self, domain=None, fields=None, offset=0, limit=None, order=None, **read_kwargs):
+        fnames = fields or self._get_fnames_of_a_read_naming_none()
+        return super().search_read(domain, fnames, offset=offset, limit=limit, order=order, **read_kwargs)
+
+    @api.model
+    def _get_fnames_of_a_read_naming_none(self):
+        """The fields Odoo 19 reads when a read names none, those of fields_get, but data: it would compute
+        a whole dashboard per row."""
+        return [fname for fname in self.fields_get(attributes=()) if fname != "data"]
+
+    def _search(self, domain, offset=0, limit=None, order=None, *, active_test=True, bypass_access=False):
+        """The rows the screen opens for the user (_get_openable_domain), added as Odoo 19's _search adds the
+        rules' domain: not a rule, which traverses project_id as superuser, past the project's own rules."""
+        query = super()._search(domain, offset, limit, order, active_test=active_test, bypass_access=bypass_access)
+        if self.env.su or bypass_access:
+            return query
+        self_sudo = self.sudo().with_context(active_test=False)
+        openable_domain = Domain(self._get_openable_domain()).optimize_full(self_sudo)
+        query.add_where(openable_domain._to_sql(self_sudo, self._table, query))
+        return query
 
     def _check_access(self, operation):
-        """The rules apply by SQL here, as a search applies them: filtered_domain, which Odoo 18 checks the
-        access of records with, does not hold the openable rows."""
+        """The rules apply by SQL here, as a search applies them, with the rows the screen opens:
+        filtered_domain, which Odoo 19 checks the access of records with, does not hold them."""
         if self.env.su or not any(self._ids):
             return super()._check_access(operation)
         refusal = super(ProjectTeamBoard, self.browse())._check_access(operation)
         if refusal:
             # the access rights of the model refuse them all
             return self, refusal[1]
-        query = Query(self.env, self._table, self._table_sql)
-        self._apply_ir_rules(query, operation)
-        if not query.where_clause:
+        domain = self.env["ir.rule"]._compute_domain(self._name, operation) & Domain(self._get_openable_domain())
+        if domain.is_true():
             return None
         record_ids = tuple(record_id for record_id in self._ids if record_id)
-        query.add_where(SQL("%s IN %s", SQL.identifier(self._table, "id"), record_ids))
-        allowed_ids = {row[0] for row in self.env.execute_query(query.select())}
+        # sudo: the domain is the filter, read as Odoo 19's search reads the rules
+        self_sudo = self.sudo().with_context(active_test=False)
+        allowed_ids = set(self_sudo.search(Domain("id", "in", record_ids) & domain).ids)
         forbidden = self.browse([record_id for record_id in record_ids if record_id not in allowed_ids])
         if not forbidden:
             return None
@@ -163,9 +184,9 @@ class ProjectTeamBoard(models.Model):
             "manager": self._get_openable_manager_domain,
             "department": self._get_openable_department_domain,
         }
-        return expression.OR(
+        return Domain.OR(
             [
-                expression.AND([[("mode", "=", mode)], get_subject_domain()])
+                Domain("mode", "=", mode) & Domain(get_subject_domain())
                 for mode, get_subject_domain in subject_domain_getters.items()
                 if all(self.env[model].browse().has_access("read") for model in SCREEN_MODELS[mode])
             ]

@@ -54,10 +54,11 @@
 * To be notified of checklist items of which you are neither the assignee
   nor the reviewer, edit your follower subscription on the task or on the
   project and tick *All checklist updates*.
-* An integration that writes tasks or checklist items with an account that
-  has no email address passes ``mail_auto_subscribe_no_notify`` in the
-  context; without it Odoo refuses to send the notification and the write
-  fails.
+* An integration that writes tasks or checklist items passes
+  ``mail_auto_subscribe_no_notify`` in the context to post neither Odoo's
+  assignment notice nor the checklist posts. An account without an email
+  address writes without it too: Odoo 19 posts without the author's
+  address.
 * The images that task texts give to attachments follow core's system
   parameters for every attachment upload: an image larger than
   ``base.image_autoresize_max_px`` (``1920x1920`` by default, ``0`` to keep

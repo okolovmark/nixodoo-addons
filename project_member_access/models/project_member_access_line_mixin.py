@@ -24,12 +24,6 @@ class ProjectMemberAccessLineMixin(models.AbstractModel):
             return self, refusal[1]
         return super(ProjectMemberAccessLineMixin, existing_lines)._check_access(operation)
 
-    def _apply_ir_rules(self, query, mode="read"):
-        # the rules of other operations read the stored project of a line, which core flushes for read rules only
-        if mode != "read" and not self.env.su:
-            self.flush_model(["project_id", "task_id"])
-        return super()._apply_ir_rules(query, mode)
-
     def _check_project_is_task_project(self):
         """The rules read the stored project of a line: written without its task, core keeps
         it as given (create recomputes it from the task, so only a write is checked).

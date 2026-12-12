@@ -117,7 +117,7 @@
                 <filter string="My" domain="[('user_id','=',uid)]" name="my" />
                 <separator />
                 <filter string="TODO" domain="[('state','=','todo')]" name="todo" />
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Project" name="project" context="{'group_by':'project_id'}" />
                     <filter string="Task" name="task" context="{'group_by':'task_id'}" />
                     <filter string="User" name="user" context="{'group_by':'user_id'}" />

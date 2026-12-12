@@ -34,7 +34,7 @@ the module's rule is global and combines with every other rule with AND,
 so members may read fewer tasks than before the install.
 
 Archiving or deleting Odoo's rule lifts the company restriction from
-writing tasks only: reads keep the domain Odoo 18 ships its rule with,
+writing tasks only: reads keep the domain Odoo 19 ships its rule with,
 ``[('company_id', 'in', company_ids + [False])]``, and the exception, for
 every user: the groups of an archived Odoo rule no longer count, and users
 outside them, unrestricted while it was active, read by that domain too. A copy of

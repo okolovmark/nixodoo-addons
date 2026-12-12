@@ -60,7 +60,7 @@
                 <field name="model_names"/>
                 <separator/>
                 <filter string="With fallbacks" name="with_fallbacks" domain="[('fallback_count', '&gt;', 0)]"/>
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Assistant" name="group_assistant" context="{'group_by': 'assistant'}"/>
                 </group>
             </search>

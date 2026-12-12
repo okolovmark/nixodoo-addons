@@ -223,7 +223,7 @@ class TestMultiProjectGantt(TeamDashboardCommon):
             {
                 "name": "Child in a readable project",
                 "project_id": self.project.id,
-                # shown in its own project: Odoo 18 takes a sub-task hidden under its parent along when the parent moves
+                # shown in its own project: Odoo 19 takes a sub-task hidden under its parent along when the parent moves
                 "display_in_project": True,
                 "parent_id": followed_parent.id,
                 "stage_id": self.stage_in_progress.id,

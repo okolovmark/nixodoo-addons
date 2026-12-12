@@ -23,7 +23,8 @@ class TestNeutralize(TransactionCase):
         for query in get_neutralization_queries(["ai_assistant"]):
             self.env.cr.execute(query)
         self.env.invalidate_all()
-        self.env.registry.clear_cache()
+        # Odoo 19 caches the parameters apart, in its stable cache.
+        self.env.registry.clear_cache("default", "stable")
 
         for key in BLANKED_KEYS:
             self.assertFalse(icp.get_param(f"ai_assistant.{key}"), key)
@@ -47,7 +48,8 @@ class TestNeutralize(TransactionCase):
             for query in get_neutralization_queries(["ai_assistant"]):
                 self.env.cr.execute(query)
             self.env.invalidate_all()
-            self.env.registry.clear_cache()
+            # Odoo 19 caches the parameters apart, in its stable cache.
+            self.env.registry.clear_cache("default", "stable")
 
             self.assertFalse(icp.get_param("ai_assistant.claude_key_env"))
             self.assertEqual(

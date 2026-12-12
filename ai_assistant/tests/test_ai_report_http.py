@@ -173,8 +173,8 @@ class TestAiReportHttp(HttpCase):
         for method, args, kwargs in (
             ("search_count", [[["spec", "ilike", "partners"]]], {}),
             ("search_count", [[["shared_user_ids", "in", [self.stranger.id]]]], {}),
-            ("read_group", [[], ["conversation_id"], ["conversation_id"]], {}),
-            ("read_group", [[], ["shared_user_ids"], ["shared_user_ids"]], {}),
+            ("formatted_read_group", [[], ["conversation_id"], ["__count"]], {}),
+            ("formatted_read_group", [[], ["shared_user_ids"], ["__count"]], {}),
         ):
             with self.subTest(method=method, args=args):
                 self.assertEqual(self._error("ai.report", method, args, kwargs), "odoo.exceptions.AccessError")

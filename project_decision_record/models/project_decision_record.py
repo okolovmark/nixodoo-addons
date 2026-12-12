@@ -5,7 +5,7 @@ from markupsafe import Markup
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.osv import expression
+from odoo.fields import Domain
 from odoo.tools.misc import format_datetime
 
 from odoo.addons.project_ai_driven.models.html_markdown import html_to_markdown
@@ -99,7 +99,7 @@ class ProjectDecisionRecord(models.Model):
         help="Whether you may change the title, body and links of the record now.",
     )
 
-    _sql_constraints = [("key_unique", "UNIQUE(key)", "A decision record key is given to one record only.")]
+    _key_unique = models.Constraint("UNIQUE(key)", "A decision record key is given to one record only.")
 
     @api.depends("project_id.key", "number")
     def _compute_key(self):
@@ -286,16 +286,20 @@ class ProjectDecisionRecord(models.Model):
     def action_retire(self):
         self.write({"state": "retired"})
 
-    def _apply_ir_rules(self, query, mode="read"):
-        """check_access does not come through here: see _check_access."""
-        super()._apply_ir_rules(query, mode)
-        if self.env.su:
-            return
-        # not an ir.rule, so _flush_search does not flush the field it filters on
+    def _search(self, domain, offset=0, limit=None, order=None, *, active_test=True, bypass_access=False):
+        """The records of the projects the user reads, added as Odoo 19's _search adds the rules' domain;
+        check_access does not come through here: see _check_access."""
+        query = super()._search(domain, offset, limit, order, active_test=active_test, bypass_access=bypass_access)
+        if self.env.su or bypass_access:
+            return query
+        # not a rule, so the search does not flush the field it filters on
         self.flush_model(["project_id"])
         readable_projects = self.env["project.project"].with_context(active_test=False)._search([], order="id")
         # Sudo, as core parses a rule: the domain of a rule is not filtered by the reader's rules again.
-        expression.expression([("project_id", "in", readable_projects)], self.sudo(), self._table, query)
+        self_sudo = self.sudo().with_context(active_test=False)
+        project_domain = Domain("project_id", "in", readable_projects).optimize_full(self_sudo)
+        query.add_where(project_domain._to_sql(self_sudo, self._table, query))
+        return query
 
     def _check_access(self, operation):
         if self.env.su:

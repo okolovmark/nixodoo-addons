@@ -1,6 +1,6 @@
 from odoo.tests.common import HttpCase, new_test_user, tagged
 
-RECORD_URL = "/web#id=%s&view_type=form&model=%s&action=%s"
+RECORD_URL = "/odoo/action-%s/%s"
 
 
 @tagged("post_install", "-at_install")
@@ -15,7 +15,7 @@ class TestTaskKeyRoutes(HttpCase):
         self.authenticate("project_ai_driven_key_routes", "project_ai_driven_key_routes")
 
     def _record_url(self, record_id, model_name, action_xmlid):
-        return RECORD_URL % (record_id, model_name, self.env.ref(action_xmlid).id)
+        return RECORD_URL % (self.env.ref(action_xmlid).id, record_id)
 
     def _open(self, path):
         response = self.url_open(path, allow_redirects=False)
@@ -38,7 +38,9 @@ class TestTaskKeyRoutes(HttpCase):
 
     def test_an_unknown_key_opens_an_empty_form(self):
         self.assertTrue(
-            self._open("/tasks/ZQROUTE-99").endswith(self._record_url(-1, "project.task", "project.action_view_task"))
+            self._open("/tasks/ZQROUTE-99").endswith(
+                self._record_url("new", "project.task", "project.action_view_task")
+            )
         )
 
     def test_the_redirect_ends_on_the_web_client(self):
@@ -54,11 +56,11 @@ class TestTaskKeyRoutes(HttpCase):
         for path in ("/tasks/zqroute_1", "/tasks/%25", "/tasks/ZQROUTE-%25"):
             with self.subTest(path=path):
                 self.assertTrue(
-                    self._open(path).endswith(self._record_url(-1, "project.task", "project.action_view_task"))
+                    self._open(path).endswith(self._record_url("new", "project.task", "project.action_view_task"))
                 )
         self.assertTrue(
             self._open("/projects/zqrout_").endswith(
-                self._record_url(-1, "project.project", "project.open_view_project_all_config")
+                self._record_url("new", "project.project", "project.open_view_project_all_config")
             )
         )
 
@@ -71,11 +73,11 @@ class TestTaskKeyRoutes(HttpCase):
 
         self.assertTrue(
             self._open("/tasks/%s" % hidden_task.key).endswith(
-                self._record_url(-1, "project.task", "project.action_view_task")
+                self._record_url("new", "project.task", "project.action_view_task")
             )
         )
         self.assertTrue(
             self._open("/projects/zqhidden").endswith(
-                self._record_url(-1, "project.project", "project.open_view_project_all_config")
+                self._record_url("new", "project.project", "project.open_view_project_all_config")
             )
         )

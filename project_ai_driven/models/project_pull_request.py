@@ -1,9 +1,10 @@
 import re
+from collections.abc import Set as AbstractSet
 from typing import NamedTuple
 
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
-from odoo.osv import expression
+from odoo.fields import Domain
 
 
 class PullRequestLink(NamedTuple):
@@ -65,10 +66,6 @@ def parse_single_pull_request_link(text):
     return links[0]
 
 
-def _negate(domain):
-    return [expression.NOT_OPERATOR, *expression.normalize_domain(domain)]
-
-
 class ProjectPullRequest(models.Model):
     _name = "project.pull.request"
     _description = "Pull Request"
@@ -88,9 +85,7 @@ class ProjectPullRequest(models.Model):
         string="Tasks",
     )
 
-    _sql_constraints = [
-        ("url_unique", "UNIQUE(url)", "A pull request with this link already exists."),
-    ]
+    _url_unique = models.Constraint("UNIQUE(url)", "A pull request with this link already exists.")
 
     @api.depends("url")
     def _compute_repository(self):
@@ -114,49 +109,37 @@ class ProjectPullRequest(models.Model):
 
     @api.model
     def _search_display_name(self, operator, value):
-        # a domain on a many2many passes one name with in as written, and core's in takes only a list
-        if operator in ("in", "not in") and isinstance(value, str):
-            value = [value]
-        shown_name_domain = self._get_shown_name_domain(value, operator)
-        if not shown_name_domain:
+        if operator in Domain.NEGATIVE_OPERATORS:
+            # the ORM then searches the positive operator and negates the result, shown names included
+            return NotImplemented
+        shown_name_domain = self._get_shown_name_domain(operator, value)
+        if shown_name_domain is None:
             return super()._search_display_name(operator, value)
         return shown_name_domain
 
     @api.model
-    def _get_shown_name_domain(self, name, operator):
-        """Return the domain of the records name matches, or None when name
-        holds no name written the way a record is shown, "owner/repo#12".
-
-        A negative operator excludes what its positive one finds: a domain on a
-        many2one passes it here as written. A list, for in and not in, may mix
-        shown names with urls.
+    def _get_shown_name_domain(self, operator, value):
+        """Return the domain of the records value finds, for a positive
+        operator, or None when value holds no name written the way a record is
+        shown, "owner/repo#12". The other names of a collection stay a search
+        of the url.
         """
-        if operator in ("in", "not in"):
-            return self._get_shown_names_domain(name, operator) if isinstance(name, (list, tuple)) else None
-        shown_name = isinstance(name, str) and SHOWN_NAME.fullmatch(name)
-        if not shown_name:
+        # Odoo 19 hands "=" to a search method as "in", with the names in a collection
+        names = value if operator == "in" else [value]
+        if not isinstance(names, (list, tuple, AbstractSet)):
             return None
-        if operator in expression.NEGATIVE_TERM_OPERATORS:
-            positive_operator = expression.TERM_OPERATORS_NEGATION[operator]
-            return _negate(self._get_one_shown_name_domain(shown_name, positive_operator))
-        return self._get_one_shown_name_domain(shown_name, operator)
-
-    @api.model
-    def _get_shown_names_domain(self, names, operator):
-        """The names that are not shown names stay a search of the url."""
         shown_names = [isinstance(name, str) and SHOWN_NAME.fullmatch(name) for name in names]
         if not any(shown_names):
             return None
-        urls = [name for name, shown_name in zip(names, shown_names) if not shown_name]
-        url_domains = [[("url", "in", urls)]] if urls else []
-        domain = expression.OR(
-            url_domains + [self._get_one_shown_name_domain(shown_name, "=") for shown_name in shown_names if shown_name]
+        repository_operator = "=" if operator == "in" else operator
+        domain = Domain.OR(
+            Domain("repository", repository_operator, shown_name["repository"])
+            & Domain("number", "=", int(shown_name["number"]))
+            for shown_name in shown_names
+            if shown_name
         )
-        return _negate(domain) if operator == "not in" else domain
-
-    @api.model
-    def _get_one_shown_name_domain(self, shown_name, operator):
-        return [("repository", operator, shown_name["repository"]), ("number", "=", int(shown_name["number"]))]
+        urls = [name for name, shown_name in zip(names, shown_names) if not shown_name]
+        return (domain | Domain("url", "in", urls)) if urls else domain
 
     @api.model
     def _with_canonical_url(self, vals):

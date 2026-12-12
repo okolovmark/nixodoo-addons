@@ -45,7 +45,7 @@ class ReviewCase(AppCase):
     def setUpClass(cls):
         super().setUpClass()
         # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
-        # which Odoo 18 keeps on the company's alias domain.
+        # which Odoo 19 keeps on the company's alias domain.
         alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
         cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 
@@ -261,7 +261,7 @@ class TestAiAssistantNewAnswer(ReviewCase):
         menu = self.env.ref(f"{APP}.ai_assistant_app_menu")
         self.assertEqual(
             link,
-            f"{original.get_base_url()}/web#action=ai_assistant.app&conversation_id={conversation.id}"
+            f"{original.get_base_url()}/odoo/action-ai_assistant.app?conversation_id={conversation.id}"
             f"&menu_id={menu.id}",
             "the app opened on the conversation",
         )
@@ -399,11 +399,11 @@ class TestAiAssistantNewAnswer(ReviewCase):
         hr_record = self.env["hr.employee"].create({"name": "AI Asked Employee"})
         on_hr_record = self._answered(user=self.hr_officer, record=hr_record)
         on_hr_record.sudo().feedback = "down"
-        self.env.ref("hr.group_hr_user").write({"users": [Command.unlink(self.hr_officer.id)]})
+        self._leave_group("hr.group_hr_user", self.hr_officer)
         assert_refused(on_hr_record, "may no longer Ask AI on this record")
 
         left_the_group = self._flagged("Left?")
-        self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.employee.id)]})
+        self._leave_group(ASSISTANT_GROUP, self.employee)
         assert_refused(left_the_group, "Erin Employee no longer has access to the AI Assistant")
         self.assertEqual((elsewhere | archived | on_hr_record | left_the_group).mapped("review_state"), [False] * 4)
 
@@ -473,7 +473,7 @@ class TestAiAssistantNewAnswer(ReviewCase):
         (ask_ai_original | app_original).sudo().write({"feedback": "down"})
         ask_ai_reply, ask_ai_trap = self._send_new_answer(ask_ai_original)
         app_reply, app_trap = self._send_new_answer(app_original)
-        self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.employee.id)]})
+        self._leave_group(ASSISTANT_GROUP, self.employee)
 
         ask_ai_trap.perform_enqueued_jobs()
         app_trap.perform_enqueued_jobs()
@@ -497,7 +497,7 @@ class TestAiAssistantNewAnswer(ReviewCase):
         original.sudo().write({"feedback": "down"})
         reply, _trap = self._send_new_answer(original)
         if not keeps_assistant:
-            self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.employee.id)]})
+            self._leave_group(ASSISTANT_GROUP, self.employee)
         reply._close_stuck(error="no answer within 1800 s")
         self.assertFalse(self._bot_posts(conversation), "no notification of the app's conversation")
         app_payloads = self._bus_payloads(self.employee.partner_id, APP_ANSWER_NOTIFICATION)
@@ -627,7 +627,7 @@ class TestAiAssistantConversationAccess(ReviewCase):
         conversation, _exchange = self._app_answered()
         menu = self.env.ref(f"{APP}.ai_assistant_app_menu")
         app_url = (
-            f"{conversation.get_base_url()}/web#action=ai_assistant.app&conversation_id={conversation.id}"
+            f"{conversation.get_base_url()}/odoo/action-ai_assistant.app?conversation_id={conversation.id}"
             f"&menu_id={menu.id}"
         )
         self.assertEqual(

@@ -1,4 +1,5 @@
 from odoo import api, fields, models
+from odoo.tools.misc import split_every
 
 INSERT_ROWS = """
     INSERT INTO project_task_stage_log
@@ -92,5 +93,5 @@ class ProjectTaskStageLog(models.Model):
     def _insert_live_rows(self, query, tasks, params):
         cr = self.env.cr
         params = dict(params, date=fields.Datetime.now(), now=cr.now())
-        for task_ids in cr.split_for_in_conditions(tasks.ids):
+        for task_ids in split_every(cr.IN_MAX, tasks.ids):
             cr.execute(query, dict(params, task_ids=task_ids))

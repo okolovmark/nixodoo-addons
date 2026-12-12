@@ -2,7 +2,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from odoo import Command
-from odoo.osv import expression
+from odoo.fields import Domain
 from odoo.tests.common import TransactionCase
 
 PROJECT_USER = "project.group_project_user"
@@ -62,7 +62,7 @@ class MemberAccessCommon(TransactionCase):
                     "name": login.capitalize(),
                     "login": "member_access_%s" % login,
                     "email": "%s@example.com" % login,
-                    "groups_id": [Command.set(groups)],
+                    "group_ids": [Command.set(groups)],
                 }
             )
         )
@@ -78,13 +78,13 @@ class MemberAccessCommon(TransactionCase):
         """Whether user may apply operation to all of records, by the rules alone.
         Both evaluations of a rule's domain must agree: SQL and filtered_domain.
         """
-        domain = self.env["ir.rule"].with_user(user)._compute_domain(records._name, operation) or []
+        domain = self.env["ir.rule"].with_user(user)._compute_domain(records._name, operation)
         as_rule_user = records.with_user(user).sudo().with_context(active_test=False)
-        by_sql = len(as_rule_user.search(expression.AND([[("id", "in", records.ids)], domain]))) == len(records)
+        by_sql = len(as_rule_user.search(Domain("id", "in", records.ids) & domain)) == len(records)
         by_python = as_rule_user.filtered_domain(domain) == as_rule_user
         self.assertEqual(by_sql, by_python, "%s %s %s" % (user.login, operation, records))
         # the rules and what the model adds to them, as a line its task's access, without the access
-        # rights of the model, which Odoo 18's _filtered_access checks first
+        # rights of the model, which Odoo 19's _filtered_access checks first
         as_user = records.with_user(user)
         with patch.object(type(self.env["ir.model.access"]), "check", lambda *args, **kwargs: True):
             return as_user._filtered_access(operation) == as_user

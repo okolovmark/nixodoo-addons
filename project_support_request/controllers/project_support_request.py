@@ -20,7 +20,7 @@ class SupportRequestController(http.Controller):
         support_project = request.env["project.project"].sudo().search([("develops_this_odoo", "=", True)], limit=1)
         return support_project.id or 0
 
-    @http.route("/project_support_request/systray", type="json", auth="user", methods=["POST"])
+    @http.route("/project_support_request/systray", type="jsonrpc", auth="user", methods=["POST"])
     def get_systray_requests(self, tab="bugs", limit=5, **kwargs):
         """The user's open requests (UAT user, unfolded stage) of the active tab, "bugs" or
         "others", with the counts of both tabs; `limit` 0 returns them all.
@@ -64,7 +64,7 @@ class SupportRequestController(http.Controller):
             "total": total,
         }
 
-    @http.route("/project_support_request/config", type="json", auth="user", methods=["POST"])
+    @http.route("/project_support_request/config", type="jsonrpc", auth="user", methods=["POST"])
     def get_config(self, **kwargs):
         """The support project, the user and the task types the widget builds its domains and
         its type picker from, labelled in the user's language.
@@ -74,7 +74,7 @@ class SupportRequestController(http.Controller):
         task_types = [
             {"value": value, "label": label} for value, label in task_type_field._description_selection(request.env)
         ]
-        # Odoo 18's task list groups by stage: the closed requests open in the flat list it extends
+        # Odoo 19's task list groups by stage: the closed requests open in the flat list it extends
         closed_list_view = request.env.ref("project.project_task_view_tree_base", raise_if_not_found=False)
         return {
             "project_id": project_id or False,
@@ -83,7 +83,7 @@ class SupportRequestController(http.Controller):
             "closed_list_view_id": closed_list_view.id if closed_list_view else False,
         }
 
-    @http.route("/project_support_request/create", type="json", auth="user", methods=["POST"])
+    @http.route("/project_support_request/create", type="jsonrpc", auth="user", methods=["POST"])
     def create_request(self, name="", task_type="bug", description="", **kwargs):
         """File a request in the first unfolded stage of the support project, the user as its
         UAT user and nobody assigned. Sudo: the Support button is open to every internal user,

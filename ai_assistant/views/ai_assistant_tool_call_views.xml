@@ -82,7 +82,7 @@
                 <field name="conversation_id"/>
                 <filter string="Denied" name="outcome_denied" domain="[('outcome', '=', 'denied')]"/>
                 <filter string="Errors" name="outcome_error" domain="[('outcome', '=', 'error')]"/>
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Employee" name="group_user" context="{'group_by': 'user_id'}"/>
                     <filter string="Model" name="group_model" context="{'group_by': 'model_name'}"/>
                     <filter string="Outcome" name="group_outcome" context="{'group_by': 'outcome'}"/>

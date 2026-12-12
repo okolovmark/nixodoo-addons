@@ -1,5 +1,4 @@
 from odoo import Command
-from odoo.exceptions import UserError
 from odoo.tests.common import tagged
 
 from .common import ProjectAiDrivenCommon
@@ -8,8 +7,8 @@ from .common import ProjectAiDrivenCommon
 @tagged("post_install", "-at_install")
 class TestAssignmentNotification(ProjectAiDrivenCommon):
     """Core project notifies a new assignee straight from create() and write(),
-    without the mail_auto_subscribe_no_notify check mail.thread makes, so a user
-    with no email cannot assign a task at all.
+    unless mail_auto_subscribe_no_notify is set; Odoo 19 posts it without the
+    author's email address too.
     """
 
     @classmethod
@@ -28,9 +27,10 @@ class TestAssignmentNotification(ProjectAiDrivenCommon):
             [("model", "=", "project.task"), ("res_id", "=", task.id), ("message_type", "=", "user_notification")],
         )
 
-    def test_assigning_without_email_fails_without_the_flag(self):
-        with self.assertRaises(UserError):
-            self.service_task.with_user(self.user_no_email).write({"user_ids": [Command.set(self.user_dev.ids)]})
+    def test_assigning_without_email_notifies_without_the_flag(self):
+        self.service_task.with_user(self.user_no_email).write({"user_ids": [Command.set(self.user_dev.ids)]})
+        self.assertEqual(self.service_task.user_ids, self.user_dev)
+        self.assertTrue(self._assignment_notifications(self.service_task))
 
     def test_assigning_without_email_works_with_the_flag(self):
         self.service_task.with_user(self.user_no_email).with_context(mail_auto_subscribe_no_notify=True).write(

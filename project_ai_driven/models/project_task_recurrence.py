@@ -7,7 +7,7 @@ OCCURRENCE_LINE_FIELDS = ("checklist_item_ids", "testcase_ids")
 
 
 def is_next_occurrence_creation(env):
-    """Whether env is that of core's creation of the next occurrence of a recurrence (_create_next_occurrence)."""
+    """Whether env is that of core's creation of the next occurrences of recurrences (_create_next_occurrences)."""
     return env.context.get("project_ai_driven_next_occurrence") is NEXT_OCCURRENCE_CREATION
 
 
@@ -22,28 +22,32 @@ class ProjectTaskRecurrence(models.Model):
         """
         return [*super()._get_recurring_fields_to_copy(), "task_type", "estimate_coefficient"]
 
-    def _create_next_occurrence_values(self, occurrence_from):
+    @api.model
+    def _create_next_occurrences_values(self, recurrence_by_task):
         """The next task of a recurrence, and each of its sub-tasks (core builds
         their values with this method too), takes the checklist items and the
         test cases of the task it repeats from zero, and no question row. Sudo,
         as core reads the task: whoever closes it, the occurrence gets them.
         """
-        values = super()._create_next_occurrence_values(occurrence_from)
-        for field_name in OCCURRENCE_LINE_FIELDS:
-            lines = occurrence_from.sudo()[field_name]
-            values[field_name] = [Command.create(line_values) for line_values in lines._get_copy_values_from_zero()]
-        return values
+        values_list = super()._create_next_occurrences_values(recurrence_by_task)
+        for task, values in zip(recurrence_by_task, values_list):
+            for field_name in OCCURRENCE_LINE_FIELDS:
+                lines = task.sudo()[field_name]
+                values[field_name] = [Command.create(line_values) for line_values in lines._get_copy_values_from_zero()]
+        return values_list
 
-    def _create_next_occurrence(self, occurrence_from):
+    @api.model
+    def _create_next_occurrences(self, occurrences_from):
         """Core creates the next task of a recurrence, its sub-tasks included,
         when the task it repeats closes, in the first stage of its project, or
         in the stage of that task when the project lists none. None of the
         three stage rules checks that creation, whichever the stage: a refusal
         would take the closing of the task it repeats with it.
         """
-        # Odoo 18 copies the task repeated, and its sub-tasks, in its own env: the key goes on it too.
-        # Core returns None: no task created under the key reaches a caller that would write it unchecked.
+        # Odoo 19 builds the next tasks from the copy data of the tasks repeated, in their env: the key goes on
+        # them too. The tasks go back to the caller without it: a write of theirs is checked as any.
         marked_context = {"project_ai_driven_next_occurrence": NEXT_OCCURRENCE_CREATION}
-        return super(ProjectTaskRecurrence, self.with_context(**marked_context))._create_next_occurrence(
-            occurrence_from.with_context(**marked_context)
+        next_tasks = super(ProjectTaskRecurrence, self.with_context(**marked_context))._create_next_occurrences(
+            occurrences_from.with_context(**marked_context)
         )
+        return next_tasks.with_env(self.env)

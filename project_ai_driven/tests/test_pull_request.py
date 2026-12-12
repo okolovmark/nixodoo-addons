@@ -219,15 +219,15 @@ class TestPullRequest(ProjectAiDrivenCommon):
         shown_name = (self.pull_request.id, "owner/repo#12")
 
         for name in ("owner/repo#12", " Owner/Repo#12 ", "repo#12"):
-            self.assertEqual(PullRequest.name_search(name, args=created_here), [shown_name], name)
+            self.assertEqual(PullRequest.name_search(name, domain=created_here), [shown_name], name)
         self.assertEqual(
-            PullRequest.name_search("owner/#12", args=created_here),
+            PullRequest.name_search("owner/#12", domain=created_here),
             [shown_name, (same_number_pull_request.id, "owner/other#12")],
         )
-        self.assertEqual(PullRequest.name_search("owner/repo#12", args=created_here, operator="="), [shown_name])
-        self.assertFalse(PullRequest.name_search("repo#12", args=created_here, operator="="))
-        self.assertFalse(PullRequest.name_search("owner/repo#1", args=created_here))
-        self.assertFalse(PullRequest.name_search("owner/repo#12", args=[("id", "=", next_pull_request.id)]))
+        self.assertEqual(PullRequest.name_search("owner/repo#12", domain=created_here, operator="="), [shown_name])
+        self.assertFalse(PullRequest.name_search("repo#12", domain=created_here, operator="="))
+        self.assertFalse(PullRequest.name_search("owner/repo#1", domain=created_here))
+        self.assertFalse(PullRequest.name_search("owner/repo#12", domain=[("id", "=", next_pull_request.id)]))
 
     def test_negative_operator_excludes_the_name_it_shows(self):
         PullRequest = self.env["project.pull.request"]
@@ -239,11 +239,11 @@ class TestPullRequest(ProjectAiDrivenCommon):
 
         for operator in ("not ilike", "not like", "!="):
             self.assertEqual(
-                PullRequest.name_search("owner/repo#12", args=created_here, operator=operator), other_names, operator
+                PullRequest.name_search("owner/repo#12", domain=created_here, operator=operator), other_names, operator
             )
-        self.assertEqual(PullRequest.name_search("repo#12", args=created_here, operator="not ilike"), other_names)
+        self.assertEqual(PullRequest.name_search("repo#12", domain=created_here, operator="not ilike"), other_names)
         self.assertEqual(
-            PullRequest.name_search("repo#12", args=created_here, operator="!="), [shown_name, *other_names]
+            PullRequest.name_search("repo#12", domain=created_here, operator="!="), [shown_name, *other_names]
         )
 
     def test_list_of_urls_and_shown_names(self):
@@ -254,11 +254,11 @@ class TestPullRequest(ProjectAiDrivenCommon):
         names = [url_pull_request.url, "owner/repo#12", "not a link"]
 
         self.assertEqual(
-            PullRequest.name_search(names, args=created_here, operator="in"),
+            PullRequest.name_search(names, domain=created_here, operator="in"),
             [(self.pull_request.id, "owner/repo#12"), (url_pull_request.id, "owner/repo#13")],
         )
         self.assertEqual(
-            PullRequest.name_search(names, args=created_here, operator="not in"),
+            PullRequest.name_search(names, domain=created_here, operator="not in"),
             [(other_pull_request.id, "owner/other#12")],
         )
 
@@ -280,11 +280,11 @@ class TestPullRequest(ProjectAiDrivenCommon):
 
         for names, found_with_in, found_with_not_in in cases:
             with self.subTest(names=names):
-                self.assertEqual(PullRequest.name_search(names, args=created_here, operator="in"), found_with_in)
+                self.assertEqual(PullRequest.name_search(names, domain=created_here, operator="in"), found_with_in)
                 self.assertEqual(
-                    PullRequest.name_search(names, args=created_here, operator="not in"), found_with_not_in
+                    PullRequest.name_search(names, domain=created_here, operator="not in"), found_with_not_in
                 )
-                # Odoo 18 searches a name as the display name
+                # Odoo 19 searches a name as the display name
                 self.assertEqual(
                     PullRequest.search([*created_here, ("display_name", "in", names)]).ids,
                     [pull_request_id for pull_request_id, __ in found_with_in],
@@ -544,7 +544,7 @@ class TestPullRequestAccess(ProjectAiDrivenCommon):
                     "name": "Portal User",
                     "login": "project_ai_driven_portal",
                     "email": "portal@example.com",
-                    "groups_id": [Command.set(cls.env.ref("base.group_portal").ids)],
+                    "group_ids": [Command.set(cls.env.ref("base.group_portal").ids)],
                 },
             )
         )

@@ -27,7 +27,7 @@ class TestDashboardManagerMode(TeamDashboardCommon):
                 "name": "Manager User",
                 "login": "manager_test_sw",
                 "email": "manager@test.com",
-                "groups_id": [
+                "group_ids": [
                     (
                         6,
                         0,
@@ -68,7 +68,7 @@ class TestDashboardManagerMode(TeamDashboardCommon):
                 "name": "Dev Three",
                 "login": "dev3_test_sw",
                 "email": "dev3@test.com",
-                "groups_id": [
+                "group_ids": [
                     (
                         6,
                         0,
@@ -314,7 +314,7 @@ class TestDashboardManagerMode(TeamDashboardCommon):
                 "name": "Idle Dev",
                 "login": "idle_test_sw",
                 "email": "idle@test.com",
-                "groups_id": [
+                "group_ids": [
                     (
                         6,
                         0,
@@ -609,7 +609,7 @@ class TestDashboardModeAccessControl(TeamDashboardCommon):
                 "name": "Project Only User",
                 "login": "proj_only_test",
                 "email": "projonly@test.com",
-                "groups_id": [
+                "group_ids": [
                     (
                         6,
                         0,

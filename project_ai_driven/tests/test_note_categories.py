@@ -10,8 +10,8 @@ from lxml import etree
 from markupsafe import Markup
 
 from odoo import Command
-from odoo.exceptions import AccessError, UserError
-from odoo.osv import expression
+from odoo.exceptions import AccessError
+from odoo.fields import Domain
 from odoo.tests.common import tagged
 
 from ..hooks import MODULE, categorize_span_notes, fill_task_messages, pre_init_hook
@@ -219,9 +219,9 @@ class TestNoteCategory(NoteCategoryCase):
 
     def test_an_edited_note_is_categorized_again(self):
         note = self._log_note("<p><b>Progress</b> - in review</p>")
-        self.task._message_update_content(note, Markup("<p><b>Deploy</b> - prod</p>"))
+        self.task._message_update_content(note, body=Markup("<p><b>Deploy</b> - prod</p>"))
         self.assertEqual(note.note_category, "deploy")
-        self.task._message_update_content(note, Markup("<p>Nothing to report</p>"))
+        self.task._message_update_content(note, body=Markup("<p>Nothing to report</p>"))
         self.assertFalse(note.note_category)
 
     def test_a_message_moved_or_resubtyped_gets_its_task_and_category_again(self):
@@ -560,24 +560,28 @@ class TestTaskNotes(NoteCategoryCase):
         messages = task_note | project_note
         former_name = self.task.display_name
         self.task.name = "Renamed Task"
-        self.assertEqual(task_note.record_name, former_name)
+        # Odoo 19 computes record_name from the record: it shows the current name
+        self.assertEqual(task_note.record_name, "Renamed Task")
         self.assertEqual((task_note.task_id, project_note.task_id), (self.task, self.env["project.task"]))
         self.assertEqual(self.Message.search([("task_id", "in", self.task.ids)]), self.task.message_ids)
         self.assertEqual(self.Message.search([("task_id", "ilike", "Renamed Task")]), self.task.message_ids)
         self.assertFalse(self.Message.search([("task_id", "ilike", former_name), ("id", "in", messages.ids)]))
         self.assertEqual(self.Message.search([("task_id", "=", False), ("id", "in", messages.ids)]), project_note)
         self.assertEqual(self.Message.search([("task_id", "!=", False), ("id", "in", messages.ids)]), task_note)
-        with self.assertRaises(UserError):
-            self.Message.search([("is_task_readable", "in", [True])])
+        # Odoo 19 hands a boolean's condition over as in [True]
+        self.assertEqual(
+            self.Message.search([("is_task_readable", "in", [True]), ("id", "in", messages.ids)]), task_note
+        )
 
     def test_a_project_user_groups_the_notes_of_a_task_under_its_current_name(self):
-        notes = self._log_note("<p><b>Progress</b> - visible</p>") | self._log_note("<p><b>Deploy</b> - visible</p>")
+        self._log_note("<p><b>Progress</b> - visible</p>") | self._log_note("<p><b>Deploy</b> - visible</p>")
         self._log_note("<p><b>Progress</b> - hidden</p>", record=self.hidden_task)
         self.task.name = "Renamed Task"
-        task_groups = self.Message.with_user(self.user_dev).read_group(self._action_domain(), ["task_id"], ["task_id"])
-        self.assertNotEqual(set(notes.mapped("record_name")), {self.task.display_name})
+        task_groups = self.Message.with_user(self.user_dev).formatted_read_group(
+            self._action_domain(), ["task_id"], ["__count"]
+        )
         self.assertEqual(
-            [(group["task_id"], group["task_id_count"]) for group in task_groups],
+            [(group["task_id"], group["__count"]) for group in task_groups],
             [((self.task.id, self.task.display_name), 2)],
         )
 
@@ -588,32 +592,36 @@ class TestTaskNotes(NoteCategoryCase):
         domain = self._action_domain()
         user_messages = self.Message.with_user(self.user_dev)
 
-        category_groups = user_messages.read_group(domain, ["note_category"], ["note_category"])
+        # as Odoo 19's web client groups a list
+        category_groups = user_messages.with_context(read_group_expand=True).formatted_read_group(
+            domain, ["note_category"], ["__count"]
+        )
 
         self.assertEqual(
-            [(group["note_category"], group["note_category_count"]) for group in category_groups],
+            [(group["note_category"], group["__count"]) for group in category_groups],
             [("progress", 1), ("deploy", 1)],
         )
         for group, notes in zip(category_groups, (progress_note, deploy_note)):
-            self.assertEqual(user_messages.search(json.loads(json.dumps(group["__domain"]))), notes)
+            group_domain = Domain(domain) & Domain(json.loads(json.dumps(group["__extra_domain"])))
+            self.assertEqual(user_messages.search(group_domain), notes)
 
     def test_a_grouped_read_counts_no_message_of_a_hidden_task_whatever_the_domain(self):
-        """Odoo 18 groups messages through their search, and its check of the documents."""
+        """Odoo 19 groups messages through their search, and its check of the documents."""
         hidden_note = self._log_note("<p><b>Progress</b> - hidden</p>", record=self.hidden_task)
         messages = self._log_note("<p><b>Progress</b> - visible</p>") | hidden_note
         for domain in (["|", ("is_task_readable", "=", True), ("id", "!=", 0)], [("is_task_readable", "=", False)]):
             with self.subTest(domain=domain):
-                model_groups = self.Message.with_user(self.user_dev).read_group(
-                    expression.AND([[("id", "in", messages.ids)], domain]), ["message_ids:array_agg(id)"], ["model"]
+                model_groups = self.Message.with_user(self.user_dev).formatted_read_group(
+                    Domain("id", "in", messages.ids) & Domain(domain), ["model"], ["id:array_agg"]
                 )
-                counted_ids = {message_id for group in model_groups for message_id in group["message_ids"]}
+                counted_ids = {message_id for group in model_groups for message_id in group["id:array_agg"]}
                 self.assertNotIn(hidden_note.id, counted_ids)
 
     def test_a_project_user_groups_by_the_fields_of_the_notes_list_alone(self):
         notes = self._log_note("<p><b>Progress</b> - visible</p>") | self._log_note("<p>Plain</p>")
         user_messages = self.Message.with_user(self.user_dev)
         for groupby in ("note_category", "task_id", "author_id", "date:month", "model", "message_type", "subtype_id"):
-            groups = user_messages.read_group(self._action_domain(), ["__count"], [groupby], lazy=False)
+            groups = user_messages.formatted_read_group(self._action_domain(), [groupby], ["__count"])
             self.assertEqual(sum(group["__count"] for group in groups), len(notes), groupby)
 
     def test_whether_a_task_is_readable_follows_the_allowed_companies(self):
@@ -650,8 +658,8 @@ class TestTaskNotes(NoteCategoryCase):
             },
             expected_messages,
         )
-        with self.assertRaises(UserError):
-            user_messages.search([("is_task_readable", "=", 2)])
+        # Odoo 19 reads any value of a boolean's condition as true or false before the search method
+        self.assertEqual(user_messages.search([("is_task_readable", "=", 2), ("id", "in", messages.ids)]), visible_note)
 
     def test_categories_group_in_the_order_of_the_selection_the_notes_without_one_last(self):
         notes = (
@@ -659,13 +667,16 @@ class TestTaskNotes(NoteCategoryCase):
             | self._log_note("<p>Plain</p>")
             | self._log_note("<p><b>Progress</b> - in review</p>")
         )
-        category_groups = self.Message.read_group([("id", "in", notes.ids)], ["note_category"], ["note_category"])
+        # as Odoo 19's web client groups a list
+        category_groups = self.Message.with_context(read_group_expand=True).formatted_read_group(
+            [("id", "in", notes.ids)], ["note_category"]
+        )
         self.assertEqual([group["note_category"] for group in category_groups], ["progress", "deploy", False])
         self.assertEqual(self.Message._fields["note_category"].string, "Category")
 
     def test_the_menu_is_for_project_users(self):
         menu = self.env.ref("%s.mail_message_menu_task_note" % MODULE)
-        self.assertEqual((menu.action, menu.groups_id), (self.action, self.env.ref("project.group_project_user")))
+        self.assertEqual((menu.action, menu.group_ids), (self.action, self.env.ref("project.group_project_user")))
 
     def test_the_search_view_filters_and_groups_by_category_and_task(self):
         arch = etree.fromstring(self.action.search_view_id.arch)

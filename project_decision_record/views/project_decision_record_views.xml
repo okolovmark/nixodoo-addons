@@ -181,7 +181,7 @@
                 <filter string="Accepted" name="accepted" domain="[('state', '=', 'accepted')]" />
                 <filter string="Superseded" name="superseded" domain="[('state', '=', 'superseded')]" />
                 <filter string="Retired" name="retired" domain="[('state', '=', 'retired')]" />
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Project" name="group_project" context="{'group_by': 'project_id'}" />
                     <filter string="Status" name="group_state" context="{'group_by': 'state'}" />
                 </group>

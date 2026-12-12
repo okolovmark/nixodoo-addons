@@ -123,7 +123,8 @@ tried with its kind, latency, tool calls, cost and error.
 ``_claude_incident_check(prefix, exchanges, assistant_name, recipients)``
 mails the recipients once when Claude answered none of at least 3 of the
 exchanges given, with the reasons found in their attempts and a link to one
-of the conversations, and once more when Claude answers again. The mail says
+of the conversations (``<web.base.url>/odoo/ai.conversation/<id>``), and
+once more when Claude answers again. The mail says
 *another model answered them, or nothing did*. An exchange whose last Claude
 step ended in *tool_limit* counts for neither; no exchange is silence. With
 Claude not configured, an open incident closes without a mail. Without

@@ -196,7 +196,7 @@ class TestSupportRequestAccess(TransactionCase):
     def test_core_s_company_rule_given_groups_restricts_reading_for_their_members_only(self):
         self.env.ref(TASK_COMPANY_RULE).groups = self.env.ref("project.group_project_user")
         tasks = self.own_request | self.colleague_request | self.other_project_task
-        self.assertNotIn(self.env.ref("project.group_project_user"), self.colleague.groups_id)
+        self.assertNotIn(self.env.ref("project.group_project_user"), self.colleague.all_group_ids)
 
         self.assertEqual(self._as(self.filer, tasks).search([("id", "in", tasks.ids)]), self.own_request)
         with self.assertRaises(AccessError):

@@ -53,7 +53,7 @@ class TeamBoardCase(TeamDashboardCommon):
                 ("perm_read", "=", True),
                 "|",
                 ("group_id", "=", False),
-                ("group_id", "in", user.groups_id.ids),
+                ("group_id", "in", user.all_group_ids.ids),
             ]
         ).active = False
         self.assertFalse(self.env[model_name].with_user(user).browse().has_access("read"))
@@ -380,8 +380,8 @@ class TestTeamBoardAccess(TeamBoardCase):
     def test_hidden_rows_stay_out_of_counts_and_groups(self):
         Board = self.env["project.team.board"].with_user(self.user_member)
         self.assertEqual(Board.search_count(self.fixture_domain), 18)
-        groups = Board.read_group(self.fixture_domain, ["mode"], ["mode"])
-        self.assertEqual({group["mode"]: group["mode_count"] for group in groups}, dict.fromkeys(SUBJECT_FIELDS, 6))
+        groups = Board.formatted_read_group(self.fixture_domain, ["mode"], ["__count"])
+        self.assertEqual({group["mode"]: group["__count"] for group in groups}, dict.fromkeys(SUBJECT_FIELDS, 6))
         self.assertEqual(Board.name_search("Boss", self.fixture_domain), [])
 
     def test_reading_a_hidden_row_raises(self):

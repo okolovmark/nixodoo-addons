@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <!-- Odoo 19's task form reads the project roles, which project users alone read: a requester, who reads their
+         requests without being one, would be refused the form. -->
+    <record id="view_task_form2_roles_for_project_users" model="ir.ui.view">
+        <field name="name">project.task.form.roles.project_support_request</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="project.view_task_form2" />
+        <field name="arch" type="xml">
+            <field name="role_ids" position="attributes">
+                <attribute name="groups">project.group_project_user</attribute>
+            </field>
+        </field>
+    </record>
+</odoo>

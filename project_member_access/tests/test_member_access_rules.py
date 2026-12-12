@@ -414,7 +414,7 @@ class TestMemberAccessRules(MemberAccessCommon):
         if model_name != "project.task.burndown.chart.report":
             return Model.search_count(domain)
         # no table behind it: the chart is only read grouped by date and stage
-        groups = Model.read_group(domain, ["project_id"], ["date:month", "stage_id"], lazy=False)
+        groups = Model.formatted_read_group(domain, ["date:month", "stage_id"], ["__count"])
         return sum(group["__count"] for group in groups)
 
     def test_real_operations_follow_the_role(self):

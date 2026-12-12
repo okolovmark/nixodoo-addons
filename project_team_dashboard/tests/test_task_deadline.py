@@ -89,11 +89,12 @@ class TestTaskDeadline(TeamDashboardCommon):
         return fields.Datetime.to_datetime(task_form.date_deadline)
 
     def test_the_deadline_keeps_the_attributes_core_gives_it(self):
+        # Odoo 19 copies no Deadline
         deadline_field = self.Task._fields["date_deadline"]
 
         self.assertEqual(
             (deadline_field.string, deadline_field.index, deadline_field.tracking, deadline_field.copy),
-            ("Deadline", True, True, True),
+            ("Deadline", True, True, False),
         )
         self.assertEqual((deadline_field.store, deadline_field.readonly), (True, False))
 
@@ -437,16 +438,16 @@ class TestTaskDeadline(TeamDashboardCommon):
 
         self.assertEqual(tasks.mapped("date_deadline"), [REPLANNED_END] * 2)
 
-    def test_a_copy_keeps_the_deadline_of_its_source_until_its_planned_end_changes(self):
+    def test_a_copy_takes_its_planned_end_as_deadline_until_its_planned_end_changes(self):
         tasks = self._create_task("Aligned", planned_date_end=MIDDAY_UTC) | self._create_task(
             "Set by hand", planned_date_end=MIDDAY_UTC, date_deadline=TYPED_DEADLINE
         )
 
-        # Odoo 18 copies the Deadline, of several records at once
+        # Odoo 19 copies no Deadline: in an AI-driven project the copy's is its planned end
         copies = tasks.copy()
 
         self.assertEqual(copies.mapped("planned_date_end"), [MIDDAY_UTC] * 2)
-        self.assertEqual(copies.mapped("date_deadline"), [MIDDAY_UTC, TYPED_DEADLINE])
+        self.assertEqual(copies.mapped("date_deadline"), [MIDDAY_UTC] * 2)
         self.assertEqual(self._get_followed_plans(copies), [(MIDDAY_UTC, self.project)] * 2)
 
         copies.planned_date_end = REPLANNED_END

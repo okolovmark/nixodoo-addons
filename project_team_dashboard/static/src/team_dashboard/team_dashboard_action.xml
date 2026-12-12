@@ -104,8 +104,7 @@
                     <AutoComplete id="'o_team_dashboard_project_input'"
                                   value="this.selectedProjectLabel()"
                                   sources="this.projectSources"
-                                  placeholder.translate="Search project..."
-                                  onSelect="(option) => option.onSelect()"/>
+                                  placeholder.translate="Search project..."/>
                 </div>
             </div>
 
@@ -116,8 +115,7 @@
                         <AutoComplete id="'o_team_dashboard_manager_input'"
                                       value="this.selectedManagerName()"
                                       sources="this.managerSources"
-                                      placeholder.translate="Search user..."
-                                      onSelect="(option) => option.onSelect()"/>
+                                      placeholder.translate="Search user..."/>
                     </div>
                 </div>
                 <div class="d-flex align-items-center gap-2">
@@ -140,8 +138,7 @@
                     <AutoComplete id="'o_team_dashboard_department_input'"
                                   value="this.selectedDepartmentLabel()"
                                   sources="this.departmentSources"
-                                  placeholder.translate="Search department..."
-                                  onSelect="(option) => option.onSelect()"/>
+                                  placeholder.translate="Search department..."/>
                 </div>
             </div>
 

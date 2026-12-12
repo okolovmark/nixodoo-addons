@@ -6,7 +6,7 @@ from markupsafe import escape
 
 from odoo import Command, _, api, fields, models
 from odoo.exceptions import ValidationError
-from odoo.osv import expression
+from odoo.fields import Domain
 from odoo.tools.misc import clean_context
 
 from odoo.addons.project.models.project_task import CLOSED_STATES
@@ -303,7 +303,10 @@ class ProjectTask(models.Model):
             pull_request = self.env["project.pull.request"]._find_or_create(links_per_url[url])
             tasks_without_pull_request = tasks.filtered(lambda task: pull_request not in task.pull_request_ids)
             if tasks_without_pull_request:
-                tasks_without_pull_request.write({"pull_request_ids": [Command.link(pull_request.id)]})
+                # Sudo: Odoo 19 refuses a link to a record the user may not read, and the pull request of a
+                # url exists once, also when another module's rules hide it with its tasks; the user's write
+                # of these tasks passed its checks.
+                tasks_without_pull_request.sudo().write({"pull_request_ids": [Command.link(pull_request.id)]})
         # The value written names a pull request to add; the field goes on reading the first one.
         with self.env.protecting([self._fields["pr_uri"]], self):
             self._compute_pr_uri()
@@ -323,7 +326,7 @@ class ProjectTask(models.Model):
     # message_ids clears only the count cached within a transaction: an open form shows a new note on reload
     @api.depends("message_ids")
     def _compute_note_count(self):
-        note_domain = expression.AND([self.env["mail.message"]._get_task_note_domain(), [("task_id", "in", self.ids)]])
+        note_domain = Domain(self.env["mail.message"]._get_task_note_domain()) & Domain("task_id", "in", self.ids)
         # sudo: core groups messages for administrators alone, and these are notes of the tasks read
         note_groups = self.env["mail.message"].sudo()._read_group(note_domain, ["res_id"], ["__count"])
         note_counts = dict(note_groups)
@@ -406,7 +409,7 @@ class ProjectTask(models.Model):
         return result
 
     def copy_data(self, default=None):
-        """Each copy keeps the closing values of its stage (_with_closing_values): Odoo 18 builds the
+        """Each copy keeps the closing values of its stage (_with_closing_values): Odoo 19 builds the
         sub-tasks of a copy from their copy_data alone. The next occurrence of a recurring task is new
         work and takes none."""
         vals_list = super().copy_data(default=default)
@@ -415,20 +418,16 @@ class ProjectTask(models.Model):
         return [task._with_closing_values(vals) for task, vals in zip(self, vals_list)]
 
     def copy(self, default=None):
+        """A copy takes the lines of its source. Odoo 19 creates the next occurrence of a recurring task from
+        copy data, not by a copy: its lines come with its values (project.task.recurrence)."""
         copies = super().copy(default=default)
-        if is_next_occurrence_creation(self.env):
-            # The values of the next occurrence give its lines, from zero. Odoo 18 copies a task with
-            # mail_auto_subscribe_no_notify, which holds back the posts of its items: the occurrence, a
-            # new task to their assignees, posts them. Core copies its sub-tasks one by one, each here.
-            copies.checklist_item_ids.with_context(mail_auto_subscribe_no_notify=False)._notify_checklist_item_change()
-        else:
-            for source, task in zip(self, copies):
-                source._copy_lines_to(task, default or {})
+        for source, task in zip(self, copies):
+            source._copy_lines_to(task, default or {})
         return copies
 
     def _copy_lines_to(self, task, default):
         """Copy the lines of this task to its copy task, and those of its active sub-tasks to theirs,
-        which Odoo 18 creates with the copy, in the order of child_ids."""
+        which Odoo 19 creates with the copy, in the order of child_ids."""
         self.ensure_one()
         for item in self.checklist_item_ids:
             item.copy({"task_id": task.id, "state": item.state})
@@ -466,8 +465,9 @@ class ProjectTask(models.Model):
     def action_open_notes(self):
         self.ensure_one()
         action = self.env["ir.actions.act_window"]._for_xml_id("project_ai_driven.mail_message_action_task_note")
-        action["domain"] = expression.AND(
-            [self.env["mail.message"]._get_task_note_domain(), [("task_id", "=", self.id)]]
+        # a list: the action goes to the web client
+        action["domain"] = list(
+            Domain(self.env["mail.message"]._get_task_note_domain()) & Domain("task_id", "=", self.id)
         )
         return action
 
@@ -510,7 +510,7 @@ class ProjectTask(models.Model):
 
     def _with_closing_values(self, default):
         """Return default for a copy that keeps the stage of its source, as
-        every copy does in Odoo 18 unless default gives another stage: in a
+        every copy does in Odoo 19 unless default gives another stage: in a
         stage of the closing rule it also takes the Resolution and the pull
         requests that let the source in, and in a stage of the actual hours
         rule its Actual Hours, unless default sets them. Without them those
@@ -545,19 +545,15 @@ class ProjectTask(models.Model):
 
     @api.model
     def _is_refused_to_portal(self, field_name):
-        """Whether core refuses the user a write of field_name: the condition of the
-        portal check of core's write, which allows the fields of SELF_WRITABLE_FIELDS.
+        """Whether core refuses the user a write of field_name: the condition of Odoo 19's
+        portal check of a field's access, which allows the fields of TASK_PORTAL_WRITABLE_FIELDS.
         """
-        return (
-            not self.env.su
-            and field_name not in self.SELF_WRITABLE_FIELDS
-            and self.env.user.has_group("base.group_portal")
-        )
+        return not self.env.su and field_name not in self.TASK_PORTAL_WRITABLE_FIELDS and self.env.user._is_portal()
 
     def _get_former_projects_and_stages(self, vals):
         """Return {task id: (project, stage)} for the tasks vals may move to
         another project or stage: a project change recomputes the stage. In
-        Odoo 18 project_id alone moves a task, a sub-task included, which core
+        Odoo 19 project_id alone moves a task, a sub-task included, which core
         then shows in that project. The sub-tasks that follow their parent
         there, which core recomputes (_compute_project_id), stay out, as ADR
         0002 leaves them; so does a new parent_id, and a project and a stage

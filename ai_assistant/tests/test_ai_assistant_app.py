@@ -4,7 +4,6 @@ import requests
 from markupsafe import Markup
 from psycopg2 import errors as pg_errors
 
-from odoo import Command
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 from odoo.tools import plaintext2html
@@ -125,7 +124,7 @@ class TestAiAssistantApp(AppCase):
             Conversation.app_ask("   ")
         trap.assert_jobs_count(0)
         self.assertEqual(self.env["ai.assistant.exchange"]._clean_question("  Why?  "), "Why?")
-        self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.colleague.id)]})
+        self._leave_group(ASSISTANT_GROUP, self.colleague)
         with self.assertRaises(AccessError):
             self.env["ai.conversation"].with_user(self.colleague).app_ask(QUESTION)
         self.assertFalse(self.env["ai.conversation"].sudo().search([("user_id", "=", self.colleague.id)]))
@@ -375,7 +374,7 @@ class TestAiAssistantApp(AppCase):
 
     def test_an_employee_who_left_the_group_is_not_answered_and_their_app_shows_it(self):
         conversation, exchange, trap = self._app_ask()
-        self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.employee.id)]})
+        self._leave_group(ASSISTANT_GROUP, self.employee)
         with self._claude() as claude:
             trap.perform_enqueued_jobs()
         claude.factory.assert_not_called()

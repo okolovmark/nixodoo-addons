@@ -4,7 +4,7 @@ const LIB_URL = "/project_team_dashboard/static/lib/vis-timeline/vis-timeline-gr
 
 /**
  * vis-timeline is loaded on the first Gantt shown, not with the backend assets. Its UMD build,
- * loaded by a script tag, sets `window.vis`: Odoo 18 defines no AMD `define` it could register with.
+ * loaded by a script tag, sets `window.vis`: Odoo 19 defines no AMD `define` it could register with.
  * The build injects its stylesheet itself, as `<style>` elements at the end of the page's head.
  */
 export const visTimeline = {

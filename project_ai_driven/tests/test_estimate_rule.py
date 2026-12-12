@@ -172,7 +172,7 @@ class TestEstimateRule(ProjectAiDrivenCommon):
             repeat_unit="week",
         )
 
-        recurring_task.recurrence_id._create_next_occurrence(
+        recurring_task.recurrence_id._create_next_occurrences(
             recurring_task.recurrence_id.task_ids.filtered(
                 lambda t: t.parent_id.recurrence_id != t.recurrence_id
             ).sorted("id")[-1]
@@ -193,7 +193,7 @@ class TestEstimateRule(ProjectAiDrivenCommon):
                 )
                 self._create_task(name="Sub-task", parent_id=recurring_task.id, stage_id=self.stage_progress.id)
 
-                recurring_task.recurrence_id._create_next_occurrence(
+                recurring_task.recurrence_id._create_next_occurrences(
                     recurring_task.recurrence_id.task_ids.filtered(
                         lambda t: t.parent_id.recurrence_id != t.recurrence_id
                     ).sorted("id")[-1]
