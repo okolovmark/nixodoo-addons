@@ -94,9 +94,18 @@ const PANE = ".o_ai_assistant_app .o_ai_assistant_draft";
 const BANNER = `${PANE} .o_ai_assistant_draft_waiting`;
 const NAME_INPUT = `${PANE} .o_field_widget[name=name] input`;
 const EMAIL_INPUT = `${PANE} .o_field_widget[name=email] input`;
-const DATE_INPUT = `${PANE} .o_field_widget[name=x_ai_tour_date] input`;
+const DATE_FIELD = `${PANE} .o_field_widget[name=x_ai_tour_date]`;
+const DATE_INPUT = `${DATE_FIELD} input`;
 const TYPED_EMAIL = "typed.draft@example.com";
 const SAVED_DATE = "2026-12-01";
+
+/** The date the pane's form shows in the tour's date field, as typed: Odoo 19 shows a date it is not editing as a
+ * button, the date in full in its tooltip. */
+function shownDate() {
+    const field = document.querySelector(DATE_FIELD);
+    const input = field?.querySelector("input");
+    return input ? input.value : field?.querySelector("button")?.dataset.tooltip;
+}
 
 /** Fail unless the pane's form holds the name `name`, and the pane has set up no form since `holdDraftLoad`. */
 function checkFormKept(name) {
@@ -1956,13 +1965,14 @@ registry.category("web_tour.tours").add("ai_assistant_mode_new_chat_while_asking
  * failed request when `hasDialog`, and still there past a notification's own time when `isSticky`; close the dialog,
  * run `afterDialog`, then close the warning. */
 export function noticeSteps(title, question, { hasDialog = true, isSticky = false, afterDialog = [] } = {}) {
-    const notice = `.o_notification:has(.o_notification_title:contains('${title}'))`;
+    // Odoo 19 writes a notification's title in its content, before its message: "Title. message".
+    const notice = `.o_notification:has(.o_notification_content:contains('${title}. '))`;
     const checkOnce = () => {
-        const notices = [...document.querySelectorAll(".o_notification")].filter(
-            (el) => el.querySelector(".o_notification_title")?.textContent.trim() === title
+        const notices = [...document.querySelectorAll(".o_notification")].filter((el) =>
+            el.querySelector(".o_notification_content")?.textContent.trim().startsWith(`${title}. `)
         );
         const content = notices[0]?.querySelector(".o_notification_content")?.textContent.trim();
-        if (notices.length !== 1 || content !== question) {
+        if (notices.length !== 1 || content !== `${title}. ${question}`) {
             throw new Error(`${notices.length} notices "${title}", the first holding "${content}".`);
         }
         const contentStyle = getComputedStyle(notices[0].querySelector(".o_notification_content"));
@@ -2792,7 +2802,7 @@ registry.category("web_tour.tours").add("ai_assistant_mode_typed_date_tour", {
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
         run: () => {
             checkFormKept(DRAFT);
-            const typedDate = document.querySelector(DATE_INPUT).value;
+            const typedDate = shownDate();
             if (typedDate !== formatDate(luxon.DateTime.fromISO(SAVED_DATE))) {
                 throw new Error(`The date of the form under the banner is "${typedDate}".`);
             }
@@ -2831,7 +2841,7 @@ registry.category("web_tour.tours").add("ai_assistant_mode_typed_date_tour", {
         trigger: `${BANNER} .o_ai_assistant_draft_show`,
         run: (actions) => {
             checkFormKept(OTHER_DRAFT);
-            const typedDate = document.querySelector(DATE_INPUT).value;
+            const typedDate = shownDate();
             if (typedDate !== formatDate(luxon.DateTime.fromISO(SAVED_DATE))) {
                 throw new Error(`The date of the form under the banner is "${typedDate}".`);
             }

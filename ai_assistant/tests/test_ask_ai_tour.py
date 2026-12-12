@@ -1,10 +1,11 @@
 import json
 
-from odoo import Command
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from odoo.addons.ai_assistant.models.ai_assistant_exchange import ASK_AI_SUBTYPE, ASSISTANT_GROUP
 from odoo.addons.queue_job.tests.common import trap_jobs
+
+from .test_ai_assistant_tools import leave_group
 
 
 @tagged("post_install", "-at_install")
@@ -50,5 +51,5 @@ class TestAskAiTour(HttpCase):
             return response.json()["result"]["can_ask_ai"]
 
         self.assertTrue(can_ask_ai(), "session_info lets the web client show Ask AI")
-        self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(employee.id)]})
+        leave_group(self.env.ref(ASSISTANT_GROUP), employee)
         self.assertFalse(can_ask_ai(), "session_info hides Ask AI outside the AI Assistant group")

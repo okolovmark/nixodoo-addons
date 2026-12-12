@@ -391,7 +391,7 @@ class TestAiAssistantModeTour(ModeTourCase):
             self._start_tour("ai_assistant_mode_onchange_fails_tour")
 
     def test_a_date_typed_in_the_draft_not_yet_applied_keeps_a_draft_set_meanwhile_waiting_and_show_saves_one(self):
-        # Odoo 18's contact has no date to type: the test gives it one
+        # Odoo 19's contact has no date to type: the test gives it one
         self.env["ir.model.fields"].create(
             {
                 "name": "x_ai_tour_date",

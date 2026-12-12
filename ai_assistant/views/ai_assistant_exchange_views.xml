@@ -152,7 +152,7 @@
                 <filter string="To Review" name="to_review" domain="[('to_review', '=', True)]"/>
                 <filter string="Fixed" name="review_fixed" domain="[('review_state', '=', 'fixed')]"/>
                 <filter string="Dismissed" name="review_dismissed" domain="[('review_state', '=', 'dismissed')]"/>
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Employee" name="group_user" context="{'group_by': 'user_id'}"/>
                     <filter string="Model" name="group_res_model" context="{'group_by': 'res_model'}"/>
                     <filter string="Mode" name="group_assistant_mode" context="{'group_by': 'assistant_mode_label'}"/>

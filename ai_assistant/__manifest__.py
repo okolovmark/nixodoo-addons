@@ -49,7 +49,7 @@ it may export its data to xlsx.
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
     "category": "Productivity",
-    "version": "18.0.1.4.2",
+    "version": "19.0.1.4.2",
     "license": "AGPL-3",
     # hr: the deny list hides the fields of hr.employee that hr.employee.public lacks.
     "depends": ["ai_claude", "hr", "mail", "queue_job", "report_xlsx"],
@@ -83,5 +83,5 @@ it may export its data to xlsx.
             "ai_assistant/static/tests/tours/**/*",
         ],
     },
-    "installable": False,
+    "installable": True,
 }

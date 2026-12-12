@@ -22,7 +22,6 @@ from psycopg2 import errors as pg_errors
 
 from odoo import Command, _, api, fields, models, tools
 from odoo.exceptions import AccessError, MissingError
-from odoo.osv import expression
 from odoo.tools import SQL, frozendict, html2plaintext
 from odoo.tools.pdf import PdfFileReader
 from odoo.tools.query import Query
@@ -30,6 +29,21 @@ from odoo.tools.sql import escape_psql
 
 from odoo.addons.ai_claude.models.ai_claude_gateway import CLAUDE_1M_CONTEXT_MODELS
 
+from ..utils.prefix_domain import (
+    AND,
+    DOMAIN_OPERATORS,
+    FALSE_DOMAIN,
+    FALSE_LEAF,
+    NEGATIVE_TERM_OPERATORS,
+    OR,
+    TERM_OPERATORS,
+    TERM_OPERATORS_NEGATION,
+    TRUE_LEAF,
+    distribute_not,
+    is_leaf,
+    normalize_domain,
+    normalize_leaf,
+)
 from ..utils.report_page import clean_page, page_element_ids
 from ..utils.report_spec import (
     CHART_TYPES,
@@ -69,6 +83,9 @@ AI_DENY_LIST_MODELS = (
     "hr.payslip*",
     "hr.payroll.*",
     "hr.contract*",
+    # Odoo 19's version of an employee: their contract, wage and private data, which hr.employee inherits; its fields
+    # there go by the employee rule.
+    "hr.version",
     "hr.appraisal*",
     "res.partner.bank",
     "res.bank",
@@ -148,7 +165,7 @@ DENY_ROW_PATHS = {
     "sms.sms": (("mail_message_id.model", "mail_message_id.res_id"),),
     "mail.followers": (("res_model", "res_id"),),
     "mail.activity": (("res_model", "res_id"),),
-    # Odoo 18's messages scheduled on a record, with their text and their files (`_deny_row_domain`).
+    # Odoo 19's messages scheduled on a record, with their text and their files (`_deny_row_domain`).
     "mail.scheduled.message": (("model", "res_id"),),
     "ir.attachment": (("res_model", "res_id"),),
     "calendar.event": (("res_model", "res_id"),),
@@ -156,8 +173,10 @@ DENY_ROW_PATHS = {
     "tier.review": (("model", "res_id"),),
 }
 SCHEDULED_MESSAGE_MODEL = "mail.scheduled.message"
-# A message's link previews: kept only for the messages shown (`_shown_preview_message_ids`).
+# A message's link previews: kept only for the messages shown (`_shown_link_rows`). Odoo 19 keeps one preview per URL,
+# which each message that holds the URL links to by a row of its own.
 LINK_PREVIEW_MODEL = "mail.link.preview"
+MESSAGE_LINK_PREVIEW_MODEL = "mail.message.link.preview"
 HIDDEN_LINK_PREVIEW_LABEL = "a link preview of a message the AI deny list leaves out"
 # A display name the AI deny list hides (`_shown_names`).
 DENIED_NAME_LABEL = "a name on the AI deny list"
@@ -189,29 +208,29 @@ MESSAGE_PREVIEW_CHARS = {"preview": 190}
 # The fields a name search coded in a model's `_search_display_name` reads besides its `_rec_names_search` or
 # `_rec_name` (`_name_search_paths`), without a context key that widens it; at the code's path and line.
 NAME_SEARCH_FIELDS = {
-    "account.account": ("code",),  # addons/account/models/account_account.py:817
-    "account.group": ("code_prefix_start",),  # addons/account/models/account_account.py:1488
-    "chatbot.script.answer": ("script_step_id.message",),  # addons/im_livechat/models/chatbot_script_answer.py:40
-    "fleet.vehicle.model": ("brand_id.name",),  # addons/fleet/models/fleet_vehicle_model.py:55
-    "product.product": ("default_code", "barcode"),  # addons/product/models/product_product.py:565
-    # addons/product/models/product_template.py:581, by the variants' name search
+    "account.account": ("code", "description"),  # addons/account/models/account_account.py:864
+    "account.group": ("code_prefix_start",),  # addons/account/models/account_account.py:1566
+    "chatbot.script.answer": ("script_step_id.message",),  # addons/im_livechat/models/chatbot_script_answer.py:38
+    "fleet.vehicle.model": ("brand_id.name",),  # addons/fleet/models/fleet_vehicle_model.py:74
+    "product.product": ("default_code", "barcode"),  # addons/product/models/product_product.py:892
+    # addons/product/models/product_template.py:655, by the variants' name search
     "product.template": ("product_variant_ids.default_code", "product_variant_ids.barcode"),
-    "project.pull.request": ("repository", "number"),  # project_ai_driven/models/project_pull_request.py:116
+    "project.pull.request": ("repository", "number"),  # project_ai_driven/models/project_pull_request.py:111
     "res.bank": ("bic",),  # odoo/addons/base/models/res_bank.py:42
-    "res.company": (),  # odoo/addons/base/models/res_company.py:248
-    "res.country": ("code",),  # odoo/addons/base/models/res_country.py:104
-    "res.country.state": ("code", "country_id.name", "country_id.code"),  # odoo/addons/base/models/res_country.py:205
-    "res.currency.rate": (),  # odoo/addons/base/models/res_currency.py:468
-    "res.partner.category": (),  # odoo/addons/base/models/res_partner.py:178
-    "res.users": ("login",),  # odoo/addons/base/models/res_users.py:834
-    "sale.order": (),  # addons/sale_expense/models/sale_order.py:15
-    "stock.picking.type": ("warehouse_id.name",),  # addons/stock/models/stock_picking.py:301
+    "res.company": (),  # odoo/addons/base/models/res_company.py:265
+    "res.country": ("code",),  # odoo/addons/base/models/res_country.py:107
+    "res.country.state": ("code", "country_id.name", "country_id.code"),  # odoo/addons/base/models/res_country.py:251
+    "res.currency.rate": (),  # odoo/addons/base/models/res_currency.py:480
+    "res.partner.category": (),  # odoo/addons/base/models/res_partner.py:175
+    "res.users": ("login",),  # odoo/addons/base/models/res_users.py:680
+    "sale.order": (),  # addons/sale_expense/models/sale_order.py:20
+    "stock.picking.type": ("warehouse_id.name",),  # addons/stock/models/stock_picking.py:302
     "website.route": (),  # addons/website/models/website_rewrite.py:22
 }
 # Links a display name depends on whose record's own display name it never holds: Odoo declares them to compute the
 # name again on a change of the link, the name reading the linked record's values by fields of its own.
 DISPLAY_NAME_LINKS_NOT_SHOWN = {
-    "product.product": ("product_tmpl_id",),  # addons/product/models/product_product.py:480, name and code related
+    "product.product": ("product_tmpl_id",),  # addons/product/models/product_product.py:827, name and code related
 }
 # Rows that are one contact's own, by the link naming it: a private address's stay out.
 PARTNER_ROW_LINKS = {"mail.followers": "partner_id", "mail.notification": "res_partner_id"}
@@ -350,8 +369,6 @@ REDACTED_TOKEN = "[token-on-the-AI-deny-list]"
 # either side of it meets one.
 FILTER_CHAR = "\x01"
 FILTER_TOKEN = FILTER_CHAR * len(REDACTED_TOKEN)
-# REDACTED_TOKEN in a value Odoo's HTML sanitizer wrote, which percent-encodes its brackets in a link's address.
-SANITIZED_REDACTED_TOKEN_PATTERN = r"(?:\[|%5[Bb])" + re.escape(REDACTED_TOKEN[1:-1]) + r"(?:\]|%5[Dd])"
 # The text types whose values the tools redact URL tokens in.
 TEXT_FIELD_TYPES = ("char", "text", "html")
 # Structured data, as stored in JSON: shown redacted, never a filter, sort key, group or aggregate but a count, which
@@ -360,10 +377,8 @@ TEXT_FIELD_TYPES = ("char", "text", "html")
 STRUCTURED_FIELD_TYPES = {"json": "JSON", "properties": "properties", "properties_definition": "properties definition"}
 NULL_TESTED_FIELD_TYPES = ("json", "properties_definition")
 RANGE_OPERATORS = ("<", ">", "<=", ">=")
-# The operators whose value is a LIKE pattern (`like_runs`).
+# The operators whose value is a LIKE pattern (`like_runs`), which Odoo 19 compares as given (`_compared_value`).
 LIKE_OPERATORS = ("like", "not like", "ilike", "not ilike", "=like", "=ilike")
-# The operators whose value Odoo compares as given, between wildcards (`_compared_value`).
-WILDCARD_OPERATORS = ("like", "not like", "ilike", "not ilike")
 EQUALITY_OPERATORS = ("=", "!=", "in", "not in")
 # Hours times an employee's hourly cost (timesheets), their totals and a text writing them out, by model and path to the
 # employee: masked on the rows that reach one, kept on the others (accounting).
@@ -979,7 +994,7 @@ REPORT_TOOL_DEFINITIONS = [
         " in a sandbox with no network, where nothing outside the page loads. Its figures, tables and charts come from the bindings: give an element an id, such as"
         ' <div id="sales-chart"></div>, and bind it to a dataset; Odoo\'s renderer fills it from the data on every'
         " view and after each Refresh. Never type a figure into the page except in the conclusions, which quote the"
-        " data report_run returned. Charts are Chart.js 4.4.1. Make the page readable 375 px wide and on a desktop,"
+        " data report_run returned. Charts are Chart.js 4.4.5. Make the page readable 375 px wide and on a desktop,"
         " in the language of the question. Your whole reply, page and bindings included, is capped at"
         " {claude_max_tokens} tokens: keep them compact.",
         # Not strict: the API refuses its compiled grammar as too large (400); report_spec validates the input.
@@ -1059,14 +1074,7 @@ def is_name_comparison(operator, value):
 
 def negation(domain):
     """The negation of a domain, in prefix notation."""
-    return ["!", *expression.normalize_domain(domain)]
-
-
-def resolved_group_value(value):
-    """A read_group value as plain data: Odoo 16 names a many2one's group lazily, past every check on a string."""
-    if isinstance(value, tuple) and len(value) == 2 and isinstance(value[1], tools.lazy):
-        return (value[0], str(value[1]))
-    return value
+    return ["!", *normalize_domain(domain)]
 
 
 def is_id_name_pair(value):
@@ -1353,10 +1361,10 @@ class AiAssistantTools(models.AbstractModel):
     ai.assistant.tool.call without the data it read.
 
     Linked rows matched in SQL, without their record rules: on a domain path
-    through an auto_join link (a record's messages or activities, a user's
-    contact), as Odoo joins them, and on a term that compares a link the deny
-    list filters with ids, a range, a name search's result or nothing (= False,
-    != False), as Odoo compares a many2one's column; on an x2many such as
+    through a bypass_search_access link (a record's messages or activities, a
+    user's contact), as Odoo joins them, and on a term that compares a link
+    the deny list filters with ids, a range, a name search's result or nothing
+    (= False, != False), as Odoo compares a many2one's column; on an x2many such as
     activity_ids or attachment_ids Odoo's own search would apply the
     comodel's rules there. The deny list's row filter and the link's own
     domain still hold, and every later hop of a path is resolved with the
@@ -1588,7 +1596,8 @@ class AiAssistantTools(models.AbstractModel):
     @tools.ormcache("model_patterns", "field_patterns")
     def _denied_fields_for(self, model_patterns, field_patterns):
         """The (model, field) pairs the AI deny list hides: a link into a denied model, a field the patterns
-        name, an employee's private field, and a field that copies any of those (`_copied_hops`)."""
+        name, an employee's private field, and a field that copies any of those (`_copied_hops`). An employee
+        field inherited from hr.version, which is denied, goes by the employee rule alone."""
         denied_models = self._denied_model_names_for(model_patterns)
         employee_fields = {*self.env["hr.employee.public"]._fields, *self._employee_work_fields()}
         verdicts = {}
@@ -1597,6 +1606,9 @@ class AiAssistantTools(models.AbstractModel):
             key = (field.model_name, field.name)
             if key not in verdicts:
                 verdicts[key] = False  # until known: a related field whose path comes back to it ends here
+                hops = self._copied_hops(field)
+                if field.inherited and field.model_name == "hr.employee":
+                    hops = hops[1:]
                 verdicts[key] = bool(
                     (field.relational and field.comodel_name in denied_models)
                     or any(fnmatchcase("%s.%s" % key, pattern) for pattern in field_patterns)
@@ -1604,7 +1616,7 @@ class AiAssistantTools(models.AbstractModel):
                         field.model_name == "hr.employee"
                         and (is_hr_only(field.groups) or field.name not in employee_fields)
                     )
-                    or any(is_denied(hop) for hop in self._copied_hops(field))
+                    or any(is_denied(hop) for hop in hops)
                 )
             return verdicts[key]
 
@@ -1726,9 +1738,9 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _find_private_address_ids(self):
-        """None: Odoo 18 keeps an employee's private address in the employee's own fields (private_street,
-        private_email and the like), which go by the employee rule, and has no contact of type private. A module
-        that keeps private addresses as contacts again overrides this."""
+        """None: Odoo 19 keeps an employee's private address in the employee's own fields (private_street,
+        private_email and the like, some on their version), which go by the employee rule, and has no contact of
+        type private. A module that keeps private addresses as contacts again overrides this."""
         return []
 
     @api.model
@@ -1738,13 +1750,13 @@ class AiAssistantTools(models.AbstractModel):
         private address's own, no tracking of a denied field, of a denied model's, of an employee's cost or of one
         the employee may not read, no attachment that holds a denied field, is a request's, names a model that does
         not exist or hangs on a message left out or on a request's, no tier review of a request, no link preview
-        but of a message shown (`_shown_preview_message_ids`)."""
+        nor message's link to one but of a message shown (`_shown_link_rows`)."""
         if model_name == "res.partner":
             return [("id", "not in", self._private_address_ids())]
         domains = []
         for model_path, res_id_path in DENY_ROW_PATHS.get(model_name, ()):
             *link, model_field = model_path.split(".")
-            record_domain = expression.AND(
+            record_domain = AND(
                 [
                     [(model_field, "not in", sorted(self._denied_model_names()))],
                     [
@@ -1756,7 +1768,7 @@ class AiAssistantTools(models.AbstractModel):
             )
             message_model_name = self.env[model_name]._fields[link[0]].comodel_name if link else model_name
             if "message_type" in self.env[message_model_name]._fields:
-                record_domain = expression.AND(
+                record_domain = AND(
                     [
                         record_domain,
                         ["|", (model_field, "not in", self._request_models()), ("message_type", "!=", "email")],
@@ -1768,13 +1780,14 @@ class AiAssistantTools(models.AbstractModel):
                 Linked = self.env[self.env[model_name]._fields[link[0]].comodel_name].with_context(active_test=False)
                 record_domain = [(link[0], "in", self._rows_query(Linked, record_domain))]
                 if not self.env[model_name]._fields[link[0]].required:
-                    record_domain = expression.OR([record_domain, [(link[0], "=", False)]])
+                    record_domain = OR([record_domain, [(link[0], "=", False)]])
             domains.append(record_domain)
-        if model_name == LINK_PREVIEW_MODEL:
+        if model_name in (LINK_PREVIEW_MODEL, MESSAGE_LINK_PREVIEW_MODEL):
             if not self.env[model_name].browse().has_access("read"):
                 # Odoo's search refuses such an employee these rows anyway, before the messages' check.
-                return expression.FALSE_DOMAIN
-            domains.append([("message_id", "in", self._shown_preview_message_ids())])
+                return FALSE_DOMAIN
+            link_ids, preview_ids = self._shown_link_rows()
+            domains.append([("id", "in", preview_ids if model_name == LINK_PREVIEW_MODEL else link_ids)])
         if model_name in PARTNER_ROW_LINKS:
             domains.append([(PARTNER_ROW_LINKS[model_name], "not in", self._private_address_ids())])
         if model_name == "mail.tracking.value":
@@ -1796,32 +1809,35 @@ class AiAssistantTools(models.AbstractModel):
                 Scheduled = self.env[SCHEDULED_MESSAGE_MODEL].with_context(active_test=False)
                 kept_scheduled = self._rows_query(Scheduled, self._deny_row_domain(SCHEDULED_MESSAGE_MODEL))
                 domains.append(["|", ("res_model", "!=", SCHEDULED_MESSAGE_MODEL), ("res_id", "in", kept_scheduled)])
-        return expression.AND(domains) if domains else []
+        return AND(domains) if domains else []
 
     @api.model
-    def _shown_preview_message_ids(self):
-        """The ids of the messages with a link preview that the employee may read and whose text the tools show,
-        once per tool call: an ERP manager reads every preview, which names its message."""
+    def _shown_link_rows(self):
+        """(the mail.message.link.preview ids, the mail.link.preview ids) of the messages with a link preview that the
+        employee may read and whose text the tools show, once per tool call: an ERP manager reads every message's
+        link rows and every preview, which Odoo 19 keeps one of per URL for all the messages that hold it."""
 
-        def find_ids():
-            Preview = self.env[LINK_PREVIEW_MODEL]
-            preview_messages = Query(
-                self.env, "ai_preview", SQL('(SELECT DISTINCT "message_id" AS id FROM "%s")' % Preview._table)
+        def find_rows():
+            Link = self.env[MESSAGE_LINK_PREVIEW_MODEL]
+            link_messages = Query(
+                self.env, "ai_link", SQL('(SELECT DISTINCT "message_id" AS id FROM "%s")' % Link._table)
             )
-            domain = expression.AND(
+            domain = AND(
                 [
-                    [("id", "in", preview_messages)],
+                    [("id", "in", link_messages)],
                     self._deny_row_domain("mail.message"),
                     negation(self._masked_text_domain("mail.message")),
                 ]
             )
-            return self.env["mail.message"].search(domain).ids
+            messages = self.env["mail.message"].search(domain)
+            shown_links = Link.sudo().search([("message_id", "in", messages.ids)])
+            return sorted(shown_links.ids), sorted(shown_links.link_preview_id.ids)
 
-        return self._call_cached(("shown_preview_message_ids", self.env.uid), find_ids)
+        return self._call_cached(("shown_link_rows", self.env.uid), find_rows)
 
     @api.model
     def _tracking_field_type(self, tracking):
-        """The type of the field a tracked change is of, as Odoo 18's chatter formats it: from the field, or from
+        """The type of the field a tracked change is of, as Odoo 19's chatter formats it: from the field, or from
         the information kept of a field since removed."""
         return tracking.field_id.ttype or (tracking.field_info or {}).get("type")
 
@@ -1833,7 +1849,7 @@ class AiAssistantTools(models.AbstractModel):
         denied_model_fields = self._rows_query(
             self.env["ir.model.fields"], [("model", "in", sorted(self._denied_model_names()))]
         )
-        return expression.AND(
+        return AND(
             [[("field_id", "not in", denied_model_fields)], [("field_id", "not in", self._hidden_tracking_field_ids())]]
         )
 
@@ -1887,7 +1903,7 @@ class AiAssistantTools(models.AbstractModel):
         def find_ids():
             Message = self.env["mail.message"].sudo().with_context(active_test=False)
             refused_messages = Message.search(
-                expression.AND(
+                AND(
                     [
                         [("attachment_ids", "!=", False)],
                         ["|", ("model", "in", self._request_models()), "!", *self._deny_row_domain("mail.message")],
@@ -1904,9 +1920,7 @@ class AiAssistantTools(models.AbstractModel):
         if not attachment_ids:
             return set()
         Attachment = self.env["ir.attachment"].sudo()
-        kept = Attachment.search(
-            expression.AND([[("id", "in", sorted(attachment_ids))], self._deny_row_domain("ir.attachment")])
-        )
+        kept = Attachment.search(AND([[("id", "in", sorted(attachment_ids))], self._deny_row_domain("ir.attachment")]))
         return set(attachment_ids) - set(kept.ids)
 
     @api.model
@@ -1917,7 +1931,7 @@ class AiAssistantTools(models.AbstractModel):
             field = self.env[model_name]._fields[name]
             if field.type == "binary" and field.attachment and not field.related:
                 names_by_model.setdefault(model_name, []).append(name)
-        return expression.AND(
+        return AND(
             [
                 ["|", ("res_model", "!=", model_name), ("res_field", "not in", sorted(names))]
                 for model_name, names in sorted(names_by_model.items())
@@ -1934,9 +1948,7 @@ class AiAssistantTools(models.AbstractModel):
             return False
         Model = self.env[model_name].sudo().with_context(active_test=False)
         record_domain = [("id", "=", res_id)]
-        return bool(Model.search_count(record_domain)) and not Model.search_count(
-            expression.AND([record_domain, row_domain])
-        )
+        return bool(Model.search_count(record_domain)) and not Model.search_count(AND([record_domain, row_domain]))
 
     @api.model
     def _guarded_term(self, model_name, path, operator, value, private_ids=None, search_context=None, negated=False):
@@ -1998,13 +2010,11 @@ class AiAssistantTools(models.AbstractModel):
                     break
                 if index:
                     # As the link branch: a masked linked row counts as no match, under the "!" too.
-                    held_domain = self._held_domain(
-                        model_name, steps[:index], expression.AND([step_term, guard]), root_context
-                    )
+                    held_domain = self._held_domain(model_name, steps[:index], AND([step_term, guard]), root_context)
                     return negation(held_domain) if negated else held_domain
                 # A masked value matches neither the term nor its negation.
                 term = negation(step_term) if negated else step_term
-                return expression.AND([term, guard])
+                return AND([term, guard])
             # The context the next model is searched in past this link, as Odoo builds it hop by hop.
             search_context = {**search_context, **self._link_search_context(field)}
             Model = self.env[field.comodel_name]
@@ -2013,19 +2023,17 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _link_search_context(self, field):
         """What a link adds to the context Odoo searches its comodel in on a path: archived records too behind a
-        many2one it searches, nothing behind one it joins (auto_join, as every _inherits link is), the field's
-        context behind an x2many."""
+        many2one, the one it joins (bypass_search_access, as every _inherits link is) too, as Odoo 19 reads the rest
+        of the path there; the field's context behind an x2many."""
         if field.type != "many2one":
             return dict(field.context)
-        if field.auto_join:
-            return {}
         return {"active_test": False}
 
     @api.model
     def _is_row_filtered(self, model_name):
         """Whether the AI deny list's row filter holds back rows of a model; see `_deny_row_domain`."""
         return (
-            model_name in ("res.partner", LINK_PREVIEW_MODEL)
+            model_name in ("res.partner", LINK_PREVIEW_MODEL, MESSAGE_LINK_PREVIEW_MODEL)
             or model_name in DENY_ROW_PATHS
             or model_name in PARTNER_ROW_LINKS
         )
@@ -2067,7 +2075,7 @@ class AiAssistantTools(models.AbstractModel):
             domains.append([("id", "not in", self._employee_cost_rows(model_name, cost_path))])
         elif cost_path:
             domains.append([(cost_path, "=", False)])
-        return expression.AND(domains) if domains else []
+        return AND(domains) if domains else []
 
     @api.model
     def _is_masked_html(self, model_name, name):
@@ -2135,18 +2143,16 @@ class AiAssistantTools(models.AbstractModel):
             for hop in reversed(hops):
                 # Past the linked rows' rules, archived ones too: a copy shows the text whoever may read the row.
                 Comodel = self.env[hop.comodel_name].with_context(active_test=False)
-                link_domain = self._linked_rows_domain(
-                    hop, Comodel, expression.AND([link_domain, self._link_own_domain(hop)])
-                )
+                link_domain = self._linked_rows_domain(hop, Comodel, AND([link_domain, self._link_own_domain(hop)]))
             if hops[0].type == "many2one":
                 # Odoo 16 writes a many2one "in" a query as SQL IN, which a row without a link fails negated too.
-                link_domain = expression.AND([[(hops[0].name, "!=", False)], link_domain])
+                link_domain = AND([[(hops[0].name, "!=", False)], link_domain])
             domains.append(link_domain)
             stored_names = [name for name in names if Model._fields[name].store]
             if len(hops) == 1 and not hops[0].required and stored_names:
-                own_domain = expression.OR([self._refused_text_domain(model_name, name) for name in stored_names])
-                domains.append(expression.AND([[(link, "=", False)], own_domain]))
-        return expression.OR(domains) if domains else expression.FALSE_DOMAIN
+                own_domain = OR([self._refused_text_domain(model_name, name) for name in stored_names])
+                domains.append(AND([[(link, "=", False)], own_domain]))
+        return OR(domains) if domains else FALSE_DOMAIN
 
     @api.model
     def _masked_message_domain(self):
@@ -2156,9 +2162,7 @@ class AiAssistantTools(models.AbstractModel):
         refused_attachments = self._rows_query(
             self.env["ir.attachment"], negation(self._deny_row_domain("ir.attachment"))
         )
-        return expression.OR(
-            [[("attachment_ids", "in", refused_attachments)], self._refused_text_domain("mail.message", "body")]
-        )
+        return OR([[("attachment_ids", "in", refused_attachments)], self._refused_text_domain("mail.message", "body")])
 
     @api.model
     def _refused_text_sql(self, text_sql):
@@ -2236,9 +2240,8 @@ class AiAssistantTools(models.AbstractModel):
         REDACTED_TOKEN meets a token there. A range operator is refused, which compares the texts as a sort does,
         and so is any filter on a mail's own copy of its text, which would read the whole HTML of every mail.
 
-        The value is read as Odoo compares it (`_compared_value`): an HTML one
-        but between wildcards as Odoo's sanitizer writes it. A value that holds
-        FILTER_CHAR is refused. The tokens are read only in the rows the value
+        The value is read as Odoo compares it (`_compared_value`). A value that
+        holds FILTER_CHAR is refused. The tokens are read only in the rows the value
         may meet: an equality with values without a token or REDACTED_TOKEN is
         the term itself, any other value is decided in the rows whose stored
         text holds its literal runs (`_stored_run_domain`). A value without one
@@ -2265,7 +2268,6 @@ class AiAssistantTools(models.AbstractModel):
                 " ilike or =like." % (model_name, name, kind, operator)
             )
         is_html = field.type == "html"
-        is_sanitized = is_html and operator not in WILDCARD_OPERATORS
         compared_value = self._compared_value(Model, name, operator, value)
         compared_items = compared_value if isinstance(compared_value, (list, tuple)) else [compared_value]
         if any(isinstance(item, str) and FILTER_CHAR in item for item in compared_items):
@@ -2276,15 +2278,14 @@ class AiAssistantTools(models.AbstractModel):
         if operator in EQUALITY_OPERATORS and all(
             not isinstance(item, str)
             or (
-                self._filtered_value(operator, item, is_sanitized) == item
-                and self._without_url_tokens(item, is_html=is_html) == item
+                self._filtered_value(operator, item) == item and self._without_url_tokens(item, is_html=is_html) == item
             )
             for item in compared_items
         ):
             return [term]
-        filtered_value = self._filtered_value(operator, compared_value, is_sanitized)
+        filtered_value = self._filtered_value(operator, compared_value)
         Model = Model.with_context(active_test=False)
-        term_sql, term_params = self._filtered_term_sql(Model, name, operator, value, filtered_value)
+        term_sql, term_params = self._filtered_term_sql(Model, name, operator, filtered_value)
         has_token_sql, has_token_params = self._has_token_sql(Model, name)
         redacted_sql, redacted_params = self._redacted_text_match_sql(Model, name, term_sql, term_params)
         shown_domain = self._sql_domain(
@@ -2298,32 +2299,32 @@ class AiAssistantTools(models.AbstractModel):
         stored_run = self._stored_run_domain(Model, name, operator, filtered_value)
         if stored_run is None:
             return shown_domain
-        if operator in expression.NEGATIVE_TERM_OPERATORS:
-            return expression.OR([negation(stored_run), shown_domain])
-        return expression.AND([stored_run, shown_domain])
+        if operator in NEGATIVE_TERM_OPERATORS:
+            return OR([negation(stored_run), shown_domain])
+        return AND([stored_run, shown_domain])
 
     @api.model
     def _compared_value(self, Model, name, operator, value):
-        """A filter's value as Odoo compares it with the text `name`: as given between the wildcards of
-        WILDCARD_OPERATORS, otherwise each text as Odoo writes it to the column, an HTML one sanitized."""
-        if operator in WILDCARD_OPERATORS:
+        """A filter's value as Odoo compares it with the text `name`: as given for a LIKE_OPERATORS pattern, otherwise
+        each text as Odoo writes it to the column, an HTML one as given too: Odoo 19 sanitizes no filter's value."""
+        if operator in LIKE_OPERATORS:
             return value
         field = Model._fields[name]
 
         def compared(item):
             if not isinstance(item, str):
                 return item
-            # Odoo 18 writes a translated text's language values apart (convert_to_column_insert): one value here.
+            # Odoo 19 writes a translated text's language values apart (convert_to_column_insert): one value here.
             return str(field.convert_to_column(item, Model, validate=False))
 
         return type(value)(map(compared, value)) if isinstance(value, (list, tuple)) else compared(value)
 
     @api.model
-    def _filtered_value(self, operator, value, is_sanitized=False):
+    def _filtered_value(self, operator, value):
         """A filter's value as it meets a text whose tokens read FILTER_TOKEN: REDACTED_TOKEN in it, of any ASCII case
-        for an ilike, as FILTER_TOKEN; in a value the HTML sanitizer wrote, its brackets percent-encoded too."""
+        for an ilike, as FILTER_TOKEN."""
         flags = re.IGNORECASE | re.ASCII if "ilike" in operator else 0
-        pattern = SANITIZED_REDACTED_TOKEN_PATTERN if is_sanitized else re.escape(REDACTED_TOKEN)
+        pattern = re.escape(REDACTED_TOKEN)
 
         def filtered(item):
             return re.sub(pattern, FILTER_TOKEN, item, flags=flags) if isinstance(item, str) else item
@@ -2331,19 +2332,13 @@ class AiAssistantTools(models.AbstractModel):
         return type(value)(map(filtered, value)) if isinstance(value, (list, tuple)) else filtered(value)
 
     @api.model
-    def _filtered_term_sql(self, Model, name, operator, value, filtered_value):
+    def _filtered_term_sql(self, Model, name, operator, filtered_value):
         """(SQL, parameters) of Odoo's term on the stored text `name` that compares `filtered_value`, the filter's
-        value as `_compared_value` and `_filtered_value` give it. Odoo's sanitizer drops FILTER_TOKEN, so an HTML
-        value it compares otherwise than given goes to Odoo as given and REDACTED_TOKEN is mapped in the SQL's
-        parameters, the values Odoo sanitized."""
-        is_sanitized = Model._fields[name].type == "html" and operator not in WILDCARD_OPERATORS
-        term_value = value if is_sanitized else filtered_value
+        value as `_compared_value` and `_filtered_value` give it."""
         # A stored column of the table: Odoo's SQL of the term joins nothing.
         _from_clause, term_sql, term_params = self._query_parts(
-            self._rows_query(Model, [(name, operator, term_value)], active_test=False)
+            self._rows_query(Model, [(name, operator, filtered_value)], active_test=False)
         )
-        if is_sanitized:
-            term_params = [self._filtered_value(operator, param, is_sanitized=True) for param in term_params]
         return term_sql, term_params
 
     @api.model
@@ -2358,7 +2353,7 @@ class AiAssistantTools(models.AbstractModel):
         items = list(value) if isinstance(value, (list, tuple)) else [value]
         if not items or not all(isinstance(item, str) for item in items):
             return None
-        # Odoo 18 unaccents the ilike operators only, on any field (odoo/models.py, _condition_to_sql).
+        # Odoo 19 unaccents the ilike operators only, on any field (odoo/orm/fields.py, _condition_to_sql).
         if self.env.registry.has_unaccent and operator.endswith("ilike"):
             self.env.cr.execute("SELECT unaccent(item) FROM unnest(%s::text[]) AS item", [items])
             items = [item for (item,) in self.env.cr.fetchall()]
@@ -2372,7 +2367,7 @@ class AiAssistantTools(models.AbstractModel):
             # The longest first: PostgreSQL tests the others only in the rows that hold it.
             ordered_runs = sorted(runs, key=lambda run: (-len(run), run))
             domains.append([(name, runs_operator, escape_psql(run)) for run in ordered_runs])
-        return expression.OR(domains)
+        return OR(domains)
 
     @api.model
     def _has_token_sql(self, Model, name):
@@ -2428,9 +2423,11 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _rows_query(self, Model, domain, active_test=True):
         """The rows of `Model` that match `domain`, as a query in the employee's environment without the model's
-        record rules or search overrides, as Odoo queries an auto_join link: for rows the caller filters itself."""
-        query = Model._where_calc(domain, active_test=active_test)
-        # Odoo 18 flushes the fields a query reads where env.execute_query runs it: the caller may run it otherwise.
+        record rules or search overrides, as Odoo queries a bypass_search_access link: for rows the caller filters
+        itself."""
+        # Odoo 19 has no _where_calc: base _search, past the model's own override, builds the same query.
+        query = models.BaseModel._search(Model, domain, active_test=active_test, bypass_access=True)
+        # Odoo 19 flushes the fields a query reads where env.execute_query runs it: the caller may run it otherwise.
         self.env.flush_query(query.select())
         return query
 
@@ -2453,13 +2450,11 @@ class AiAssistantTools(models.AbstractModel):
             Model = self.env[link_field.comodel_name]
         for link_field, context in reversed(hops):
             Comodel = self.env[link_field.comodel_name].with_context(**context)
-            if link_field.auto_join:
+            if link_field.bypass_search_access:
                 # Odoo joins the hop's rows past their rules, a many2one's archived ones too, with the link's domain.
-                domain = self._linked_rows_domain(
-                    link_field, Comodel, expression.AND([domain, self._link_own_domain(link_field)])
-                )
+                domain = self._linked_rows_domain(link_field, Comodel, AND([domain, self._link_own_domain(link_field)]))
             else:
-                domain = [(link_field.name, "in", Comodel._search(domain))]
+                domain = [self._link_rows_term(link_field, Comodel._search(domain))]
         return domain
 
     @api.model
@@ -2469,7 +2464,7 @@ class AiAssistantTools(models.AbstractModel):
         is the context Odoo searches the field's model in there."""
         link = field.name
         is_names = not rest and is_name_comparison(operator, value)
-        if field.comodel_name == "mail.message" and (is_names or (rest and not field.auto_join)):
+        if field.comodel_name == "mail.message" and (is_names or (rest and not field.bypass_search_access)):
             # As the employee, mail.message checks each match in Python, which no statement timeout ends.
             raise AiToolError(
                 "Through %s.%s Odoo checks every matching message one by one, longer than the assistant waits: search"
@@ -2501,17 +2496,16 @@ class AiAssistantTools(models.AbstractModel):
                 held_domain = self._correlated_link_domain(
                     Comodel, Holder, join_sql, self._html_name_domain(field.model_name)
                 )
-                rest_domain = expression.AND([rest_domain, negation(held_domain)])
-            if field.auto_join:
-                return self._linked_rows_domain(field, Comodel, expression.AND([rest_domain, *read_domains]))
-            return [(link, "in", Comodel._search(expression.AND([rest_domain, *read_domains])))]
+                rest_domain = AND([rest_domain, negation(held_domain)])
+            if field.bypass_search_access:
+                return self._linked_rows_domain(field, Comodel, AND([rest_domain, *read_domains]))
+            rows = Comodel._search(AND([rest_domain, *read_domains]))
+            return [self._link_rows_term(field, rows)]
         if value is None and field.type != "many2one":
             raise AiToolError("Compare %s.%s with false, not null." % (field.model_name, link))
         if value is False and operator in ("=", "!=") and field.store and field.type != "many2one":
             # Linked to at least one row, archived or not: those the row filter and the field's domain leave.
-            has_rows = self._linked_rows_domain(
-                field, Comodel.with_context(active_test=False), expression.AND(read_domains)
-            )
+            has_rows = self._linked_rows_domain(field, Comodel.with_context(active_test=False), AND(read_domains))
             return has_rows if operator == "!=" else ["!", *has_rows]
         if value is False or value is None:
             if field.type != "many2one" and operator not in ("=", "!="):
@@ -2537,15 +2531,17 @@ class AiAssistantTools(models.AbstractModel):
                 # own hierarchy is matched on the contact, whose row filter applies.
                 return [(link, operator, value)]
             # A private address under a public root never matches, member by member on an x2many. Through a
-            # many2one archived members too, as Odoo 18 walks that hierarchy (child_of_domain).
+            # many2one archived members too, as Odoo 19 walks that hierarchy (odoo/orm/domains.py,
+            # _operator_hierarchy).
             Members = self.env["res.partner"].with_context(**search_context)
             if field.type == "many2one":
                 Members = Members.with_context(active_test=False)
-            return [(link, "in", Members._search([("id", "child_of", value), ("id", "not in", private_ids)]))]
-        is_negative = operator in expression.NEGATIVE_TERM_OPERATORS
-        positive_operator = expression.TERM_OPERATORS_NEGATION[operator] if is_negative else operator
+            members = Members._search([("id", "child_of", value), ("id", "not in", private_ids)])
+            return [self._link_rows_term(field, members)]
+        is_negative = operator in NEGATIVE_TERM_OPERATORS
+        positive_operator = TERM_OPERATORS_NEGATION[operator] if is_negative else operator
         match_term = self._link_match_term(field, Comodel, positive_operator, value, is_names, private_ids)
-        match_domain = expression.AND([[match_term], *link_domains])
+        match_domain = AND([[match_term], *link_domains])
         # Ids, archived ones too, are compared in SQL, as Odoo compares a many2one's column: mail.message's search
         # would check each match in Python.
         matched = self._linked_rows_domain(field, Comodel.with_context(active_test=False), match_domain)
@@ -2559,33 +2555,45 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _link_own_domain(self, field):
         """What an x2many keeps of its comodel's rows: its domain, for a one2many on a reference (message_ids,
-        activity_ids) the rows of its own model among them."""
-        return field.get_domain_list(self.env[field.model_name]) if field.type != "many2one" else []
+        activity_ids) the rows of its own model among them, as a list: Odoo 19 gives it as a Domain."""
+        return list(field.get_comodel_domain(self.env[field.model_name])) if field.type != "many2one" else []
 
     @api.model
     def _linked_rows_domain(self, field, Comodel, domain):
         """A domain on the field's model: linked to a row of `Comodel` that matches `domain`, the linked rows
         matched in SQL without their record rules (see the class); the employee's rights and rules resolve every
-        path in `domain`. A one2many whose inverse Odoo computes, or keeps per company (Odoo 18 stores a
+        path in `domain`. A one2many whose inverse Odoo computes, or keeps per company (Odoo 19 stores a
         company-dependent value as JSON in its own column), is resolved by the employee's search instead, as Odoo
         resolves it."""
         if field.type != "one2many":
             # A joined many2one's own rows are all there, archived ones too: Odoo joins them unfiltered.
-            joined = field.type == "many2one" and field.auto_join
-            return [(field.name, "in", self._rows_query(Comodel, domain, active_test=not joined))]
+            joined = field.type == "many2one" and field.bypass_search_access
+            rows = self._rows_query(Comodel, domain, active_test=not joined)
+            return [self._link_rows_term(field, rows)]
         inverse = Comodel._fields.get(field.inverse_name)
         if not (field.store and inverse and inverse.store and not inverse.company_dependent):
             if inverse:
                 # As Odoo's has-link search on a computed inverse: only the rows that name a record.
-                domain = expression.AND([domain, [(field.inverse_name, "!=", False)]])
-            return [(field.name, "in", Comodel._search(domain))]
+                domain = AND([domain, [(field.inverse_name, "!=", False)]])
+            return [self._link_rows_term(field, Comodel._search(domain))]
         return [("id", "in", self._inverse_query(Comodel, field.inverse_name, self._rows_query(Comodel, domain)))]
+
+    @api.model
+    def _link_rows_term(self, field, rows):
+        """The term on `field`, a link, that it links to a row of `rows`, a query of its comodel: "in" the query, or
+        "any" of its ids where Odoo searches the link by a method of its own, which Odoo 19 hands a query in as
+        "any!", an operator such a method may put in a domain list, which Odoo 19 refuses (mail.thread's
+        message_partner_ids), and reads otherwise than "any" (hr.employee's version_id)."""
+        if field.store or field.related or not field.search:
+            return (field.name, "in", rows)
+        return (field.name, "any", [("id", "in", rows)])
 
     @api.model
     def _inverse_query(self, Comodel, inverse_name, rows_query):
         """The values of `inverse_name` on the rows of `rows_query`, nulls left out, as a query a domain takes as
         ids: Odoo checks the rows of a one2many "in" a query again, as the employee."""
-        rows_sql, rows_params = rows_query.subselect()
+        rows_select = rows_query.subselect()
+        rows_sql, rows_params = rows_select.code, rows_select.params
         inverse_rows = Query(
             self.env,
             "ai_inverse",
@@ -2627,16 +2635,17 @@ class AiAssistantTools(models.AbstractModel):
             shown_domain = self._shown_name_domain(Searched._name, name_operator, value, private_ids, link_path)
             if shown_domain is None:
                 return None
-            matched = [(field.name, "in", Searched._search(shown_domain))]
-            if name_operator in expression.NEGATIVE_TERM_OPERATORS:
+            matched = [self._link_rows_term(field, Searched._search(shown_domain))]
+            if name_operator in NEGATIVE_TERM_OPERATORS:
                 return ["|", *matched, (field.name, "=", False)]
             return matched
-        is_negative = operator in expression.NEGATIVE_TERM_OPERATORS
-        positive_operator = expression.TERM_OPERATORS_NEGATION[operator] if is_negative else operator
+        is_negative = operator in NEGATIVE_TERM_OPERATORS
+        positive_operator = TERM_OPERATORS_NEGATION[operator] if is_negative else operator
         shown_domain = self._shown_name_domain(Comodel._name, positive_operator, value, private_ids, link_path)
         if shown_domain is None:
             return None
-        matched = [(field.name, "in", Comodel._search(expression.AND([shown_domain, self._link_own_domain(field)])))]
+        rows = Comodel._search(AND([shown_domain, self._link_own_domain(field)]))
+        matched = [self._link_rows_term(field, rows)]
         return negation(matched) if is_negative else matched
 
     @api.model
@@ -2656,7 +2665,7 @@ class AiAssistantTools(models.AbstractModel):
         names = Model._rec_names_search or ([Model._rec_name] if Model._rec_name else [])
         if not names or (value == "" and operator in ("like", "ilike")):
             return []
-        aggregator = expression.AND if operator in expression.NEGATIVE_TERM_OPERATORS else expression.OR
+        aggregator = AND if operator in NEGATIVE_TERM_OPERATORS else OR
         domains = []
         for name in names:
             field = self._path_hops(model_name, name)[-1]
@@ -2771,7 +2780,7 @@ class AiAssistantTools(models.AbstractModel):
                 domains.append(self._sql_domain(Text, *self._redacts_text_sql(Text, text.name)))
             if not domains:
                 return False
-            domain = expression.OR(domains)
+            domain = OR(domains)
             for hop in reversed(hops[:-1]):
                 Comodel = self.env[hop.comodel_name].with_context(active_test=False)
                 domain = [(hop.name, "in", self._rows_query(Comodel, domain, active_test=False))]
@@ -2911,21 +2920,22 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _without_hidden_link_previews(self, model_name, rows):
-        """The rows with every link into a link preview the row filter leaves out (`_shown_preview_message_ids`)
-        taken out as `_without_links_into` does."""
+        """The rows with every link into a link preview, or a message's link to one, the row filter leaves out
+        (`_shown_link_rows`) taken out as `_without_links_into` does."""
+        rows = self._without_links_into(
+            model_name,
+            rows,
+            MESSAGE_LINK_PREVIEW_MODEL,
+            lambda link_ids: set(link_ids) - set(self._shown_link_rows()[0]),
+            HIDDEN_LINK_PREVIEW_LABEL,
+        )
         return self._without_links_into(
-            model_name, rows, LINK_PREVIEW_MODEL, self._hidden_preview_ids, HIDDEN_LINK_PREVIEW_LABEL
+            model_name,
+            rows,
+            LINK_PREVIEW_MODEL,
+            lambda preview_ids: set(preview_ids) - set(self._shown_link_rows()[1]),
+            HIDDEN_LINK_PREVIEW_LABEL,
         )
-
-    @api.model
-    def _hidden_preview_ids(self, preview_ids):
-        """The ids among `preview_ids` of the link previews the row filter leaves out."""
-        shown = (
-            self.env[LINK_PREVIEW_MODEL]
-            .sudo()
-            .search([("id", "in", sorted(preview_ids)), ("message_id", "in", self._shown_preview_message_ids())])
-        )
-        return set(preview_ids) - set(shown.ids)
 
     @api.model
     def _without_denied_names(self, model_name, rows):
@@ -3222,7 +3232,8 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _many2one_records(self, pairs):
         """{(model, id): the (model, id) pairs of the records it links to by a stored many2one into a model of
-        `_masked_name_models`, read past the rules} of the records of the (model, id) `pairs` that exist."""
+        `_masked_name_models`, its own or one it inherits (`_is_stored_many2one`), read past the rules} of the records
+        of the (model, id) `pairs` that exist."""
         masked_name_models = self._masked_name_models()
         ids_by_model = defaultdict(set)
         for model_name, record_id in pairs:
@@ -3234,7 +3245,7 @@ class AiAssistantTools(models.AbstractModel):
             links = [
                 field
                 for field in Model._fields.values()
-                if field.type == "many2one" and field.store and field.comodel_name in masked_name_models
+                if self._is_stored_many2one(field) and field.comodel_name in masked_name_models
             ]
             for record in Model.browse(record_ids).exists() if links else ():
                 linked_pairs[model_name, record.id] = {
@@ -3349,8 +3360,12 @@ class AiAssistantTools(models.AbstractModel):
     def _changed_copy_domain(self, model_name, name):
         """The rows whose copy `name`, a field of NAME_COPY_FIELDS, is not empty and reads otherwise than stored
         (`_changed_name_domain`)."""
+        if not self.env[model_name]._fields[name].store:
+            # Odoo 19 computes a message's record_name, and an attachment's res_name, as the record's name now: no row
+            # holds a copy, and Odoo filters, sorts and groups by neither.
+            return FALSE_DOMAIN
         model_path, id_path = NAME_COPY_FIELDS[(model_name, name)]
-        return expression.AND([[(name, "!=", False)], self._changed_name_domain(model_name, model_path, id_path, name)])
+        return AND([[(name, "!=", False)], self._changed_name_domain(model_name, model_path, id_path, name)])
 
     @api.model
     def _name_text_domain(self, model_name):
@@ -3363,7 +3378,7 @@ class AiAssistantTools(models.AbstractModel):
 
         def find_domain():
             if model_name == "mail.message":
-                return expression.OR(
+                return OR(
                     [
                         self._changed_name_domain("mail.message", "model", "res_id", "record_name"),
                         self._many2one_name_domain(),
@@ -3376,7 +3391,7 @@ class AiAssistantTools(models.AbstractModel):
             message_domain = self._correlated_link_domain(
                 Holder, Message, join_sql, self._name_text_domain("mail.message")
             )
-            return expression.OR([message_domain, self._html_name_domain(model_name)])
+            return OR([message_domain, self._html_name_domain(model_name)])
 
         return self._call_cached(("name_text_domain", model_name), find_domain)
 
@@ -3386,19 +3401,20 @@ class AiAssistantTools(models.AbstractModel):
         SQL condition naming both tables, as a domain tested row by row (`_sql_domain`): each row reads its own
         linked rows by an index, where PostgreSQL would read every matching linked row first, or, too many to hash,
         read them again per row."""
-        if linked_domain == expression.FALSE_DOMAIN:
-            return expression.FALSE_DOMAIN
+        if linked_domain == FALSE_DOMAIN:
+            return FALSE_DOMAIN
         from_sql, where_sql, params = self._query_parts(self._rows_query(Linked, linked_domain, active_test=False))
         exists_sql = "EXISTS(SELECT FROM %s WHERE %s AND (%s))" % (from_sql, join_sql, where_sql or "TRUE")
         return self._sql_domain(Model, exists_sql, params)
 
     @api.model
     def _many2one_name_domain(self):
-        """The messages on a record that links a record of `_masked_name_models` by a stored many2one whose display
-        name may read otherwise, as a domain on their rows matched in SQL past the rules, as `_changed_name_domain`
-        decides it: any record of a model whose names `_hidden_names` may mask whole, one of `_denied_name_sources`
-        with a source of its name set (`_changed_name_rows`). One condition per message, which looks up its own record
-        only: a subquery per model, as of every message with a parent, PostgreSQL would cost as read again per row."""
+        """The messages on a record that links a record of `_masked_name_models` by a stored many2one
+        (`_is_stored_many2one`) whose display name may read otherwise, as a domain on their rows matched in SQL past
+        the rules, as `_changed_name_domain` decides it: any record of a model whose names `_hidden_names` may mask
+        whole, one of `_denied_name_sources` with a source of its name set (`_changed_name_rows`). One condition per
+        message, which looks up its own record only: a subquery per model, as of every message with a parent,
+        PostgreSQL would cost as read again per row."""
         masked_name_models = self._masked_name_models()
         source_models = self._record_name_models() & set(self._denied_name_sources())
         changed_rows = {
@@ -3413,44 +3429,62 @@ class AiAssistantTools(models.AbstractModel):
         cases, params = [], []
         for model_name, links in self._many2one_links().items():
             conditions, condition_params = [], []
+            Model = self.env[model_name].with_context(active_test=False)
             for name, comodel_name in links:
-                if comodel_name in source_models:
-                    rows_sql, rows_params = changed_rows[comodel_name]
-                    conditions.append('"ai_linked"."%s" IN (%s)' % (name, rows_sql))
-                    condition_params += rows_params
-                elif comodel_name in masked_name_models:
-                    conditions.append('"ai_linked"."%s" IS NOT NULL' % name)
+                if Model._fields[name].store:
+                    if comodel_name in source_models:
+                        rows_sql, rows_params = changed_rows[comodel_name].code, changed_rows[comodel_name].params
+                        conditions.append('"ai_linked"."%s" IN (%s)' % (name, rows_sql))
+                        condition_params += rows_params
+                    elif comodel_name in masked_name_models:
+                        conditions.append('"ai_linked"."%s" IS NOT NULL' % name)
+                elif comodel_name in source_models or comodel_name in masked_name_models:
+                    # One it inherits, as Odoo 19's employee its job from its version: the rows Odoo finds by it.
+                    if comodel_name in source_models:
+                        Comodel = self.env[comodel_name].with_context(active_test=False)
+                        linked = self._rows_query(Comodel, self._changed_name_rows(comodel_name), active_test=False)
+                        link_domain = [(name, "in", linked)]
+                    else:
+                        link_domain = [(name, "!=", False)]
+                    linking = self._rows_query(Model, link_domain, active_test=False).subselect()
+                    conditions.append('"ai_linked"."id" IN %s' % linking.code)
+                    condition_params += linking.params
             if not conditions:
                 continue
-            Model = self.env[model_name]
-            Model.flush_model([name for name, _comodel_name in links])
-            table_sql = "(%s)" % Model._table_query if Model._table_query else '"%s"' % Model._table
+            Model.flush_model([name for name, _comodel_name in links if Model._fields[name].store])
+            # Odoo 19 gives a report's table query as SQL, with parameters of its own.
+            table = Model._table_sql
+            self.env.flush_query(table)
             cases.append(
                 'WHEN %%s THEN EXISTS(SELECT FROM %s AS "ai_linked" WHERE "ai_linked"."id" = "%s"."res_id" AND (%s))'
-                % (table_sql, Message._table, " OR ".join(conditions))
+                % (table.code, Message._table, " OR ".join(conditions))
             )
-            params += [model_name, *condition_params]
+            params += [model_name, *table.params, *condition_params]
         if not cases:
-            return expression.FALSE_DOMAIN
+            return FALSE_DOMAIN
         Message.flush_model(["model", "res_id"])
         case_sql = 'CASE "%s"."model" %s ELSE FALSE END' % (Message._table, " ".join(cases))
         return self._sql_domain(Message, case_sql, params)
 
     @tools.ormcache()
     def _many2one_links(self):
-        """{model: ((field, comodel), ...)} of the stored many2one links of each model that holds rows, once per
-        registry: finding them walks every field."""
+        """{model: ((field, comodel), ...)} of the stored many2one links of each model that holds rows
+        (`_is_stored_many2one`), once per registry: finding them walks every field."""
         links_by_model = {}
         for model_name in self.env.registry:
             Model = self.env[model_name]
             links = tuple(
-                (name, field.comodel_name)
-                for name, field in Model._fields.items()
-                if field.type == "many2one" and field.store
+                (name, field.comodel_name) for name, field in Model._fields.items() if self._is_stored_many2one(field)
             )
             if links and not Model._abstract:
                 links_by_model[model_name] = links
         return frozendict(links_by_model)
+
+    @api.model
+    def _is_stored_many2one(self, field):
+        """Whether a field is a stored many2one, of its model or of a model it inherits (_inherits), as Odoo 19's
+        employee holds its job on its version."""
+        return field.type == "many2one" and (field.store or (field.inherited and field.base_field.store))
 
     @api.model
     def _html_name_domain(self, model_name):
@@ -3459,7 +3493,7 @@ class AiAssistantTools(models.AbstractModel):
         on each of its rows."""
         masked_name_models = sorted(self._masked_name_models())
         if not masked_name_models:
-            return expression.FALSE_DOMAIN
+            return FALSE_DOMAIN
         Model = self.env[model_name].with_context(active_test=False)
         text_sql = self._text_column_sql(Model, "body" if model_name == "mail.message" else "body_html")
         return self._sql_domain(Model, *self._record_link_sql(text_sql, masked_name_models))
@@ -3485,12 +3519,10 @@ class AiAssistantTools(models.AbstractModel):
                 # A copy Odoo computes, not stored, is the record's own name.
                 if Holder._fields[copy_name].store:
                     stale_domain = self._stale_copy_domain(Holder, id_path, copy_name, named_model)
-                    changed_domain = expression.OR([changed_domain, stale_domain])
-                named_domain = expression.AND(
-                    [self._path_in_domain(Holder, model_path, [named_model]), [(id_path, "!=", False)]]
-                )
-                domains.append(expression.AND([named_domain, changed_domain]))
-            return expression.OR(domains)
+                    changed_domain = OR([changed_domain, stale_domain])
+                named_domain = AND([self._path_in_domain(Holder, model_path, [named_model]), [(id_path, "!=", False)]])
+                domains.append(AND([named_domain, changed_domain]))
+            return OR(domains)
 
         return self._call_cached(("changed_name_domain", model_name, copy_name), find_domain)
 
@@ -3504,14 +3536,29 @@ class AiAssistantTools(models.AbstractModel):
         denied_name_models = self._denied_name_models()
         domains = []
         for path, target in sources[model_name]:
+            path, condition = self._searched_name_path(model_name, path)
             # None and False, a denied record or value, are no model of the sources.
             if target not in sources or target in denied_name_models or target in naming_models:
-                domains.append([(path, "!=", False)])
+                domains.append(AND([condition, [(path, "!=", False)]]))
                 continue
             Target = self.env[target].sudo().with_context(active_test=False)
             target_domain = self._changed_name_rows(target, naming_models | {model_name})
-            domains.append([("%s.id" % path, "in", self._rows_query(Target, target_domain, active_test=False))])
-        return expression.OR(domains) if domains else expression.FALSE_DOMAIN
+            rows = self._rows_query(Target, target_domain, active_test=False)
+            domains.append(AND([condition, [("%s.id" % path, "in", rows)]]))
+        return OR(domains) if domains else FALSE_DOMAIN
+
+    @api.model
+    def _searched_name_path(self, model_name, path):
+        """(the path Odoo searches in place of `path`, a source of a display name, the records whose `path` may hold
+        any, as a domain): a group chat's first members, which Odoo 19 computes without storing or searching them
+        (addons/mail/models/discuss/discuss_channel.py), are among its members, which only a channel of the types
+        Odoo names by their members has; any other path as it is, on every record."""
+        first, _dot, rest = path.partition(".")
+        if (model_name, first) != ("discuss.channel", "channel_name_member_ids"):
+            return path, []
+        Channel = self.env["discuss.channel"]
+        member_path = ".".join(filter(None, ["channel_member_ids", rest]))
+        return member_path, [("channel_type", "in", list(Channel._member_based_naming_channel_types()))]
 
     @api.model
     def _stale_copy_domain(self, Holder, id_path, copy_name, named_model):
@@ -3547,7 +3594,8 @@ class AiAssistantTools(models.AbstractModel):
         Holder.flush_model([id_path, copy_name])
         for hop in hops:
             self.env[hop.model_name].flush_model([hop.name])
-        named_sql, named_params = named_query.select("1")
+        named_select = named_query.select("1")
+        named_sql, named_params = named_select.code, named_select.params
         return self._sql_domain(Holder, "NOT EXISTS(%s)" % named_sql, named_params)
 
     @api.model
@@ -3568,7 +3616,7 @@ class AiAssistantTools(models.AbstractModel):
         otherwise than stored, as a domain matched in SQL past the rules; None for any other field. A mail's text is
         decided on the mail, which reads the names its body_html links, not through its message."""
         if self._is_name_text(model_name, name):
-            return expression.AND([[(name, "!=", False)], self._name_text_domain(model_name)])
+            return AND([[(name, "!=", False)], self._name_text_domain(model_name)])
         steps = self._related_path(model_name, [name])
         hops = self._path_hops(model_name, ".".join(steps))
         if not hops:
@@ -3577,7 +3625,7 @@ class AiAssistantTools(models.AbstractModel):
         if (held_model, held_name) in NAME_COPY_FIELDS:
             changed_domain = self._changed_copy_domain(held_model, held_name)
         elif self._is_name_text(held_model, held_name):
-            changed_domain = expression.AND([[(held_name, "!=", False)], self._name_text_domain(held_model)])
+            changed_domain = AND([[(held_name, "!=", False)], self._name_text_domain(held_model)])
         else:
             return None
         for hop in reversed(hops[:-1]):
@@ -3606,7 +3654,7 @@ class AiAssistantTools(models.AbstractModel):
         if not isinstance(rows, Query):
             return bool(rows)
         rows.order, rows.limit = None, 1
-        self.env.cr.execute(*rows.select("1"))
+        self.env.cr.execute(rows.select("1"))
         return bool(self.env.cr.fetchone())
 
     @api.model
@@ -3616,9 +3664,7 @@ class AiAssistantTools(models.AbstractModel):
         list changes, as it refuses the name itself: the order or the group would show it."""
         changed_domain = self._masked_name_copy_domain(model_name, name)
         Model = self.env[model_name]
-        if changed_domain is not None and self._has_rows(
-            Model, expression.AND([search_domain, changed_domain]), is_grouped
-        ):
+        if changed_domain is not None and self._has_rows(Model, AND([search_domain, changed_domain]), is_grouped):
             raise AiDenyListError(
                 "%s.%s copies the display name of the record a row names, which the AI deny list masks on some of these"
                 " rows: sort, group or aggregate by another field, or leave out the rows of the records whose names it"
@@ -3635,7 +3681,7 @@ class AiAssistantTools(models.AbstractModel):
         masked_ids = set(
             records.sudo()
             .with_context(active_test=False)
-            .search(expression.AND([[("id", "in", records.ids)], self._masked_text_domain(records._name)]))
+            .search(AND([[("id", "in", records.ids)], self._masked_text_domain(records._name)]))
             .ids
         )
         for row in rows:
@@ -3709,7 +3755,7 @@ class AiAssistantTools(models.AbstractModel):
         for step in path.split("."):
             field = Model._fields[step]
             if step == "display_name":
-                # Odoo 18 searches a display name by the model's name search, which matches its texts as stored, a
+                # Odoo 19 searches a display name by the model's name search, which matches its texts as stored, a
                 # URL token's value too: the tools filter on the fields it reads, matched as they show them.
                 name_fields = [
                     name for name in Model._rec_names_search or [Model._rec_name] if name and name != "display_name"
@@ -3763,9 +3809,7 @@ class AiAssistantTools(models.AbstractModel):
         # A thread of messages Odoo would walk past the row filter, then check message by message.
         if not is_walkable or hierarchy_model == "mail.message":
             raise AiToolError("child_of and parent_of need a hierarchy of %s the assistant can walk." % hierarchy_model)
-        kept_ids = set(
-            Hierarchy.search(expression.AND([[("id", "in", roots)], self._deny_row_domain(hierarchy_model)])).ids
-        )
+        kept_ids = set(Hierarchy.search(AND([[("id", "in", roots)], self._deny_row_domain(hierarchy_model)])).ids)
         return [root for root in roots if root in kept_ids]
 
     @api.model
@@ -3813,19 +3857,16 @@ class AiAssistantTools(models.AbstractModel):
             raise AiToolError("The domain is a JSON array.")
         written_domain = []
         for term in domain:
-            if term in expression.DOMAIN_OPERATORS:
+            if term in DOMAIN_OPERATORS:
                 written_domain.append(term)
                 continue
             if isinstance(term, list) and len(term) == 3 and isinstance(term[1], str):
                 if term[1] == "=?":
                     raise AiToolError('"=?" is not taken: use "=" with a value, or leave the condition out.')
                 # As Odoo reads it: "in" false is "=" false, "=" a list is "in" it.
-                term = list(expression.normalize_leaf(tuple(term)))
+                term = list(normalize_leaf(tuple(term)))
             if not (
-                isinstance(term, list)
-                and len(term) == 3
-                and isinstance(term[0], str)
-                and term[1] in expression.TERM_OPERATORS
+                isinstance(term, list) and len(term) == 3 and isinstance(term[0], str) and term[1] in TERM_OPERATORS
             ):
                 raise AiToolError(
                     'Each term of a domain is "&", "|", "!" or [field, operator, value], not %s.' % json.dumps(term)
@@ -3833,13 +3874,13 @@ class AiAssistantTools(models.AbstractModel):
             written_domain.append(tuple(term))
         self._check_domain_arity(written_domain)
         checked_domain, private_ids = [], self._private_address_ids()
-        terms = expression.distribute_not(expression.normalize_domain(written_domain)) if domain else []
+        terms = distribute_not(normalize_domain(written_domain)) if domain else []
         negated = False
         for term in terms:
             if term == "!":
                 negated = True
                 continue
-            if not expression.is_leaf(term) or not isinstance(term[0], str):
+            if not is_leaf(term) or not isinstance(term[0], str):
                 checked_domain.extend(["!", term] if negated else [term])
                 negated = False
                 continue
@@ -3851,27 +3892,33 @@ class AiAssistantTools(models.AbstractModel):
             isinstance(term, list) and term[0] in ("id", "res_field") for term in domain
         ):
             domains.append([("res_field", "=", False)])
-        return expression.AND(domains)
+        return AND(domains)
 
     @api.model
     def _checked_term(self, model_name, term, negated, private_ids):
         """A term as a guarded domain (`_guarded_term`), its path checked; a child_of or parent_of from no root it
         may start from matches nothing. A term on an analytic distribution but a test of it set or not goes to
-        analytic.mixin's own search of it by its accounts, as Odoo 18's `_condition_to_sql` reads it, with a name
-        or a list of ids."""
+        analytic.mixin's own search of it by its accounts, Odoo 19's `_search_analytic_distribution`, with a name or a
+        list of ids."""
         path, operator, value = term
         holder_name = self._check_field_path(model_name, path)
         steps = path.split(".")
         last_field = self.env[holder_name]._fields[steps[-1]]
         if self._is_analytic_distribution(last_field) and not is_set_test(operator, value):
-            is_name = isinstance(value, (str, bool)) and operator in ("=", "!=", "ilike", "not ilike")
-            if not (is_name or (operator == "in" and isinstance(value, (list, tuple)))):
+            # Odoo 19 matches an account's name by ilike only: with "=", "!=" or "in" it reads a name as an id.
+            is_name = isinstance(value, str) and operator in ("ilike", "not ilike")
+            is_ids = (
+                operator == "in"
+                and isinstance(value, (list, tuple))
+                and all(isinstance(item, int) and not isinstance(item, bool) for item in value)
+            )
+            if not (is_name or is_ids):
                 raise AiToolError(
-                    '%s.%s is filtered by its analytic accounts, as Odoo does: by an account\'s name with "=", "!=",'
-                    ' "ilike" or "not ilike", by account ids with "in", or set or not with "=" or "!=" false.'
+                    '%s.%s is filtered by its analytic accounts, as Odoo does: by an account\'s name with "ilike" or'
+                    ' "not ilike", by account ids with "in", or set or not with "=" or "!=" false.'
                     % (holder_name, steps[-1])
                 )
-            if is_name and isinstance(value, str):
+            if is_name:
                 # analytic.mixin names the accounts by Odoo's name search, on their stored name and code.
                 link_path = (holder_name, steps[-1])
                 self._check_not_denied_name_search("account.analytic.account", link_path)
@@ -3897,7 +3944,7 @@ class AiAssistantTools(models.AbstractModel):
         if operator in ("child_of", "parent_of"):
             value = self._hierarchy_roots(holder_name, path, value)
             if not value:
-                return [expression.TRUE_LEAF if negated else expression.FALSE_LEAF]
+                return [TRUE_LEAF if negated else FALSE_LEAF]
         return self._guarded_term(model_name, path, operator, value, private_ids=private_ids, negated=negated)
 
     @api.model
@@ -3993,7 +4040,7 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _display_name_sources(self):
         """{model: paths} of the fields each model builds its display name from besides its `_rec_name`: the
-        depends of its `display_name`, which Odoo 18 computes in `_compute_display_name`, but the links of
+        depends of its `display_name`, which Odoo 19 computes in `_compute_display_name`, but the links of
         `DISPLAY_NAME_LINKS_NOT_SHOWN`."""
         field_depends = self.env.registry.field_depends
         sources = {}
@@ -4150,7 +4197,7 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _check_sortable(self, model_name, name):
-        """Refuse a sort Odoo 18 cannot run, by a field it does not store, which it raises on, past the refusals
+        """Refuse a sort Odoo 19 cannot run, by a field it does not store, which it raises on, past the refusals
         of the AI deny list."""
         Model = self.env[model_name]
         if not Model._fields[name]._description_sortable(self.env):
@@ -4184,7 +4231,7 @@ class AiAssistantTools(models.AbstractModel):
     def _check_not_structured(self, model_name, name, is_filter=False):
         """Refuse structured data (STRUCTURED_FIELD_TYPES) as a filter, sort key, group or aggregate but a count: Odoo
         would compare it as stored, while the rows show its URL tokens redacted. A field Odoo searches by a method
-        of its own compares nothing stored, and neither does a filter on an analytic distribution, which Odoo 18's
+        of its own compares nothing stored, and neither does a filter on an analytic distribution, which Odoo 19's
         analytic.mixin reads by its accounts (`_checked_term` checks it)."""
         field = self.env[model_name]._fields[name]
         if field.type not in STRUCTURED_FIELD_TYPES or (not field.store and field.search):
@@ -4207,8 +4254,8 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _is_analytic_distribution(self, field):
-        """Whether a field is an analytic distribution that Odoo searches by its accounts (Odoo 18's analytic.mixin,
-        which reads it in `_condition_to_sql`), never by its JSON text."""
+        """Whether a field is an analytic distribution that Odoo searches by its accounts (Odoo 19's analytic.mixin,
+        which reads it in `_search_analytic_distribution`), never by its JSON text."""
         return (
             field.name == "analytic_distribution"
             and "distribution_analytic_account_ids" in self.env[field.model_name]._fields
@@ -4223,7 +4270,7 @@ class AiAssistantTools(models.AbstractModel):
         path = self._employee_cost_path(model_name, name)
         masked_domain = [("id", "in", self._employee_cost_rows(model_name, path))] if path else []
         if not masked_domain or not self._has_rows(
-            self.env[model_name], expression.AND([search_domain, masked_domain]), is_grouped
+            self.env[model_name], AND([search_domain, masked_domain]), is_grouped
         ):
             return
         if "." in path:
@@ -4373,7 +4420,7 @@ class AiAssistantTools(models.AbstractModel):
         wanted_ids = list(dict.fromkeys(ids))
         kept_ids = wanted_ids[:max_rows]
         records = Model.with_context(active_test=False).search(
-            expression.AND([[("id", "in", kept_ids)], self._deny_row_domain(model)])
+            AND([[("id", "in", kept_ids)], self._deny_row_domain(model)])
         )
         payload = {"model": model, "records": self._tool_rows(records, field_names)}
         missing_ids = [record_id for record_id in kept_ids if record_id not in records.ids]
@@ -4467,7 +4514,7 @@ class AiAssistantTools(models.AbstractModel):
                 self._check_not_masked_text(model, match.group(1))
                 self._check_not_structured(model, match.group(1))
                 if match.group(1) not in groupby:
-                    # Odoo 16 ignored such a term, Odoo 18 refuses it: checked as before, left out as before.
+                    # Odoo 16 ignored such a term, Odoo 19 refuses it: checked as before, left out as before.
                     continue
             order_terms.append(term.strip())
         orderby = ",".join(order_terms)
@@ -4477,22 +4524,30 @@ class AiAssistantTools(models.AbstractModel):
             orderby = ",".join(f"{spec}:min" if spec in partner_groupby else spec for spec in groupby)
         max_rows = self._max_rows()
         limit = min(limit, max_rows) if limit > 0 else max_rows
-        groups = Model.read_group(
-            search_domain,
-            aggregates or ["__count"],
-            groupby,
-            limit=limit + 1,
-            orderby=orderby or False,
-            lazy=False,
+        # Odoo 19 deprecates read_group: _read_group groups, its rows made as read_group made them.
+        group_specs = {spec: self._read_group_spec(Model, spec) for spec in groupby}
+        aggregate_specs = self._read_group_aggregates(Model, aggregates)
+        order = ",".join(
+            self._read_group_order_term(term, group_specs, aggregate_specs) for term in orderby.split(",") if orderby
         )
-        rows = [
-            {
-                key: resolved_group_value(value)
-                for key, value in group.items()
-                if key == "__count" or not key.startswith("__")
-            }
-            for group in groups[:limit]
+        groups = Model._read_group(
+            search_domain,
+            list(group_specs.values()),
+            ["__count", *aggregate_specs.values()],
+            order=order or ",".join(group_specs.values()) or None,
+            limit=limit + 1,
+        )
+        key_columns = [
+            [self._group_key(Model, spec, value) for value in values]
+            for spec, values in zip(group_specs.values(), zip(*groups[:limit]))
         ]
+        rows = []
+        for index, group in enumerate(groups[:limit]):
+            row = {spec: column[index] for spec, column in zip(group_specs, key_columns)}
+            values = group[len(group_specs) :]
+            row["__count"] = values[0]
+            row.update((name, value) for name, value in zip(aggregate_specs, values[1:]) if not name.startswith("__"))
+            rows.append(row)
         rows = self._without_refused_attachments(model, self._without_private_addresses(model, rows))
         rows = self._without_text_tokens(self._without_denied_names(model, rows))
         if not groupby:
@@ -4503,6 +4558,49 @@ class AiAssistantTools(models.AbstractModel):
             payload["truncated"] = True
             payload["note"] = "More groups exist: only the first %s are here." % limit
         return payload, len(payload["groups"])
+
+    @api.model
+    def _read_group_spec(self, Model, spec):
+        """A group of the read_group tool as _read_group takes it: a date by month unless it names a granularity, as
+        Odoo's read_group grouped it."""
+        if ":" not in spec and Model._fields[spec].type in ("date", "datetime"):
+            return "%s:month" % spec
+        return spec
+
+    @api.model
+    def _read_group_aggregates(self, Model, measures):
+        """{name: aggregate as _read_group takes it} of the read_group tool's measures, each named as Odoo's
+        read_group named it: "field:function" and a field alone by the field, "name:function(field)" by its name. A
+        field alone takes its field's aggregator, and is left out without one, as read_group left it out."""
+        aggregate_specs = {}
+        for spec in measures:
+            output_name, function, field_name = MEASURE_TERM.match(spec).groups()
+            if field_name:
+                aggregate_specs[output_name] = "%s:%s" % (field_name, function)
+            elif function:
+                aggregate_specs[output_name] = spec
+            elif Model._fields[output_name].aggregator:
+                aggregate_specs[output_name] = "%s:%s" % (output_name, Model._fields[output_name].aggregator)
+        return aggregate_specs
+
+    @api.model
+    def _read_group_order_term(self, term, group_specs, aggregate_specs):
+        """A term of the read_group tool's orderby as _read_group takes it: a group's or a measure's name as its spec,
+        any other term as it is."""
+        name, _sep, direction = term.strip().partition(" ")
+        spec = group_specs.get(name) or aggregate_specs.get(name) or name
+        return ("%s %s" % (spec, direction.strip())).strip()
+
+    @api.model
+    def _group_key(self, Model, spec, value):
+        """A group's key as the read_group tool returns it: a link as (id, name), a date as its period's label, an
+        empty key as false, as Odoo's read_group and web client format them."""
+        if value is None or value is False or (isinstance(value, models.BaseModel) and not value):
+            return False
+        formatted = Model._web_read_group_groupby_formatter(spec, [value])(value)[0]
+        if ":" in spec and isinstance(formatted, tuple):
+            return formatted[1]
+        return formatted
 
     @api.model
     def _within_result_cap(self, payload, rows_key):
@@ -4577,7 +4675,7 @@ class AiAssistantTools(models.AbstractModel):
 
         # escape_psql keeps a word's _ and % literal: LIKE would read them as wildcards.
         def any_word(field_name):
-            return expression.OR(
+            return OR(
                 [
                     [(field_name, "=ilike", "%%%s%%" % escape_psql(form))]
                     for forms in forms_by_word.values()
@@ -4597,13 +4695,13 @@ class AiAssistantTools(models.AbstractModel):
         IrModel = self.env["ir.model"].sudo()
         IrField = self.env["ir.model.fields"].sudo()
         labels_by_model = defaultdict(dict)
-        label_domain = expression.AND([any_word("field_description"), [("name", "not in", FIND_MODELS_BUILTIN_FIELDS)]])
+        label_domain = AND([any_word("field_description"), [("name", "not in", FIND_MODELS_BUILTIN_FIELDS)]])
         for row in IrField.search_read(label_domain, ["model", "name", "field_description"]):
             if matched_words(row["field_description"]):
                 labels_by_model[row["model"]][row["name"]] = row["field_description"]
         candidate_names = {
             row["model"]
-            for row in IrModel.search_read(expression.OR([any_word("model"), any_word("name")]), ["model", "name"])
+            for row in IrModel.search_read(OR([any_word("model"), any_word("name")]), ["model", "name"])
             if matched_words("%s %s" % (row["model"], row["name"]))
         }
         readable_names = [
@@ -4704,7 +4802,7 @@ class AiAssistantTools(models.AbstractModel):
             if not action or any(menu_id not in menus_by_id or menu_id in hidden_menu_ids for menu_id in path_ids):
                 continue
             path_menus = [menus_by_id[menu_id] for menu_id in path_ids]
-            if any(item.groups_id and not item.groups_id - developer_group for item in path_menus):
+            if any(item.group_ids and not item.group_ids - developer_group for item in path_menus):
                 continue
             own_words = counted_words("%s %s" % (menu.name, action.name))
             all_words = own_words | counted_words(" ".join(item.name for item in path_menus[:-1]))
@@ -4740,16 +4838,16 @@ class AiAssistantTools(models.AbstractModel):
     def _find_menus_needs(self, path_menus):
         """What a menu the employee cannot open takes, nothing when no group opens it, and else each key only when
         it holds something: needs, the full names of the groups of each menu of `path_menus` that the employee has
-        none of, then of the groups whose access rights read the model of a menu's action that ir.ui.menu checks and
-        the employee may not read, one group of each list being enough, a list holding every group of another left
-        out; roles, by name, those that alone grant a group of each list, at most FIND_MENUS_MAX_ROLES; more_roles,
-        how many more do."""
+        none of, then of the groups whose access rights read the model of the menu's own action that ir.ui.menu
+        checks and the employee may not read, one group of each list being enough, a list holding every group of
+        another left out; roles, by name, those that alone grant a group of each list, at most FIND_MENUS_MAX_ROLES;
+        more_roles, how many more do. Odoo 19 shows the menus above an open one whatever their actions open."""
         developer_group = self.env.ref("base.group_no_one")
-        user_groups = self.env.user.groups_id
-        path_groups = [menu.groups_id - developer_group for menu in path_menus]
+        user_groups = self.env.user.all_group_ids
+        path_groups = [menu.group_ids - developer_group for menu in path_menus]
         missing_groups = [groups for groups in path_groups if groups and not groups & user_groups]
         readable_models = self.env["ir.model.access"]._get_allowed_models("read")
-        for menu in path_menus:
+        for menu in path_menus[-1:]:
             action = menu.action and menu.action.exists()
             if not action or action._name not in MENU_VISIBILITY_ACTION_TYPES:
                 continue
@@ -4779,7 +4877,7 @@ class AiAssistantTools(models.AbstractModel):
             (
                 role
                 for role in self.env["res.users.role"].sudo().search([])
-                if all(role.trans_implied_ids & groups for groups in needed_groups)
+                if all(role.all_implied_ids & groups for groups in needed_groups)
             ),
             key=lambda role: role.name,
         )
@@ -4792,7 +4890,7 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _is_groupable(self, field):
         """Whether the tools group by `field`: a stored column of its table, of the model it is inherited from
-        too, as Odoo 17's groupable read it. Odoo 18 groups by more, through joins the tools do not check."""
+        too, as Odoo 17's groupable read it. Odoo 19 groups by more, through joins the tools do not check."""
         base_field = field.base_field
         return bool(base_field.store and base_field.column_type)
 
@@ -4806,7 +4904,7 @@ class AiAssistantTools(models.AbstractModel):
             if field.type in STRUCTURED_FIELD_TYPES:
                 description.update(searchable=self._is_analytic_distribution(field), sortable=False, groupable=False)
             if name == "display_name":
-                # Odoo 18 searches it by the model's name search, a filter the tools refuse (`_check_searchable`)
+                # Odoo 19 searches it by the model's name search, a filter the tools refuse (`_check_searchable`)
                 description["searchable"] = False
             for attribute in ("help", "selection", "relation"):
                 if not description.get(attribute):
@@ -4854,7 +4952,7 @@ class AiAssistantTools(models.AbstractModel):
             raise AiAccessError(RECORD_UNAVAILABLE_TEXT % (model, res_id))
         max_rows = self._max_rows()
         messages = self.env["mail.message"].search(
-            expression.AND(
+            AND(
                 [
                     [("model", "=", model), ("res_id", "=", res_id), ("message_type", "!=", "user_notification")],
                     self._deny_row_domain("mail.message"),
@@ -4866,9 +4964,7 @@ class AiAssistantTools(models.AbstractModel):
         trackings = (
             self.env["mail.tracking.value"]
             .sudo()
-            .search(
-                expression.AND([[("mail_message_id", "in", messages[:max_rows].ids)], self._hidden_tracking_domain()])
-            )
+            .search(AND([[("mail_message_id", "in", messages[:max_rows].ids)], self._hidden_tracking_domain()]))
         )
         shown_copies = self._shown_name_copies(trackings, ("old_value_char", "new_value_char"))
         private_ids = set(self._private_address_ids())

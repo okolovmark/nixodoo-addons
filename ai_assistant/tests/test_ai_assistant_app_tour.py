@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from lxml import html
 
-from odoo import SUPERUSER_ID, Command, api
+from odoo import SUPERUSER_ID, api
 from odoo.exceptions import UserError
 from odoo.tests import HttpCase, new_test_user, tagged
 from odoo.tools import mute_logger
@@ -22,7 +22,7 @@ from odoo.addons.queue_job.tests.common import trap_jobs
 from .test_ai_assistant_app import AI_CONVERSATION_MODULE
 from .test_ai_assistant_engine import claude_turn, text
 from .test_ai_assistant_mode_tour import ASK_REFUSAL, muting_refusals
-from .test_ai_assistant_tools import ASSISTANT_KEY_ENV
+from .test_ai_assistant_tools import ASSISTANT_KEY_ENV, leave_group
 
 ANSWER_WAIT_SECONDS = 60
 # Long enough for the page to render the app_ask response, the pending question, before the answer.
@@ -46,7 +46,7 @@ class TestAiAssistantAppHttp(HttpCase):
         }.items():
             icp.set_param(f"ai_assistant.{key}", value)
         # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
-        # which Odoo 18 keeps on the company's alias domain.
+        # which Odoo 19 keeps on the company's alias domain.
         alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
         cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 
@@ -171,7 +171,7 @@ class TestAiAssistantAppHttp(HttpCase):
 
     def test_a_refused_asker_sees_the_refusal_in_place_and_no_error(self):
         def leave_the_group(env):
-            env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.owner.id)]})
+            leave_group(env.ref(ASSISTANT_GROUP), env["res.users"].browse(self.owner.id))
 
         with self._answered_while_the_page_is_open(before_the_job=leave_the_group) as trap:
             self.start_tour("/web", "ai_assistant_app_refused_tour", login=self.owner.login)
@@ -216,7 +216,7 @@ class TestAiAssistantAppHttp(HttpCase):
 
         self.authenticate(self.administrator.login, self.administrator.login)
         location = urlsplit(self.url_open(view_url, allow_redirects=False).headers["Location"])
-        self.assertEqual(location.path, f"/odoo/ai.conversation/{conversation.id}", "Odoo 18's link of a record")
+        self.assertEqual(location.path, f"/odoo/ai.conversation/{conversation.id}", "Odoo 19's link of a record")
 
     def test_a_link_to_a_deleted_conversation_opens_the_app_on_its_list(self):
         conversation = self.env["ai.conversation"].sudo().create({"assistant": "app", "user_id": self.owner.id})
