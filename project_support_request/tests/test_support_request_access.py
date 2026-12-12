@@ -93,6 +93,10 @@ class TestSupportRequestAccess(TransactionCase):
     def _update_security_data(self):
         convert_file(self.env, "project_support_request", "security/project_task_security.xml", {}, mode="update")
 
+    def test_the_domain_reads_keep_with_odoo_s_rule_archived_is_the_one_odoo_ships(self):
+        # the install takes Read off the rule and leaves its domain
+        self.assertEqual(self.env.ref(TASK_COMPANY_RULE).domain_force, SHIPPED_TASK_COMPANY_DOMAIN)
+
     def test_a_filer_reads_their_request_in_a_company_they_have_no_access_to(self):
         self.assertNotIn(self.support_company, self.filer.company_ids)
         own_request = self._as(self.filer, self.own_request)
