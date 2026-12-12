@@ -61,7 +61,7 @@ class TestDashboardDays(TeamDashboardCommon):
         (cls.employee_dev1 | cls.employee_dev2 | employee_dev3).write(
             {"parent_id": employee_lead.id, "department_id": cls.department.id, "resource_calendar_id": cls.calendar.id}
         )
-        task_vals = {"project_id": cls.project.id, "stage_id": cls.stage_in_progress.id, "planned_hours": 11.0}
+        task_vals = {"project_id": cls.project.id, "stage_id": cls.stage_in_progress.id, "allocated_hours": 11.0}
         cls.task_dev1, cls.task_dev2, cls.task_dev3, cls.task_without_employee, cls.task_deadline_only = cls.env[
             "project.task"
         ].create(
@@ -83,8 +83,8 @@ class TestDashboardDays(TeamDashboardCommon):
                     planned_date_end="2026-05-31 20:00:00",
                 ),
                 dict(task_vals, name="Undated", user_ids=[Command.set(cls.user_dev3.ids)]),
-                dict(task_vals, name="Of a user without employee", planned_hours=5.7),
-                dict(task_vals, name="Deadline on 31 May", planned_hours=0.0, date_deadline=date(2026, 5, 31)),
+                dict(task_vals, name="Of a user without employee", allocated_hours=5.7),
+                dict(task_vals, name="Deadline on 31 May", allocated_hours=0.0, date_deadline=date(2026, 5, 31)),
             ]
         )
         cls.task_without_employee.user_ids = cls.user_without_employee
@@ -222,7 +222,7 @@ class TestDashboardDays(TeamDashboardCommon):
                 "name": "Eight hours left",
                 "project_id": self.project.id,
                 "stage_id": self.stage_in_progress.id,
-                "planned_hours": 8.0,
+                "allocated_hours": 8.0,
                 "user_ids": [Command.set(member.ids)],
             }
         )

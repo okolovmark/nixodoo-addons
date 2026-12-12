@@ -23,7 +23,7 @@ class TestTeamDashboard(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_in_progress.id,
                 "user_ids": [(6, 0, [cls.user_dev1.id])],
-                "planned_hours": 10.0,
+                "allocated_hours": 10.0,
             },
         )
 
@@ -34,7 +34,7 @@ class TestTeamDashboard(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_backlog.id,
                 "user_ids": [(6, 0, [cls.user_dev1.id])],
-                "planned_hours": 8.0,
+                "allocated_hours": 8.0,
             },
         )
 
@@ -45,7 +45,7 @@ class TestTeamDashboard(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_in_progress.id,
                 "user_ids": [(6, 0, [cls.user_dev2.id])],
-                "planned_hours": 16.0,
+                "allocated_hours": 16.0,
             },
         )
 
@@ -56,7 +56,7 @@ class TestTeamDashboard(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_backlog.id,
                 "user_ids": [(6, 0, [])],
-                "planned_hours": 4.0,
+                "allocated_hours": 4.0,
             },
         )
 
@@ -67,7 +67,7 @@ class TestTeamDashboard(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_other.id,
                 "user_ids": [(6, 0, [cls.user_dev1.id])],
-                "planned_hours": 2.0,
+                "allocated_hours": 2.0,
             },
         )
 
@@ -78,7 +78,7 @@ class TestTeamDashboard(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_done.id,
                 "user_ids": [(6, 0, [cls.user_dev1.id])],
-                "planned_hours": 5.0,
+                "allocated_hours": 5.0,
             },
         )
 
@@ -234,7 +234,7 @@ class TestTaskToDict(TeamDashboardCommon):
                 "name": "Dict Test Task",
                 "project_id": self.project.id,
                 "stage_id": self.stage_in_progress.id,
-                "planned_hours": 10.0,
+                "allocated_hours": 10.0,
                 "user_ids": [(6, 0, [self.user_dev1.id])],
             },
         )

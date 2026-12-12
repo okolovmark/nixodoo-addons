@@ -221,7 +221,7 @@ class TestGanttStageHistory(TeamDashboardCommon):
         self._flush_tracking()
         self.assertNotIn(
             "stage_id",
-            task.message_ids.tracking_value_ids.field.mapped("name"),
+            task.message_ids.tracking_value_ids.field_id.mapped("name"),
             "The chatter holds no record of the move",
         )
         history = task._gantt_stage_history()[task.id]
@@ -238,32 +238,6 @@ class TestGanttStageHistory(TeamDashboardCommon):
         history = task._gantt_stage_history()[task.id]
         self.assertEqual(
             [visit["stage_name"] for visit in history], self._names(self.stage_backlog, self.stage_in_progress)
-        )
-
-    def test_stage_change_of_a_predecessor_adds_no_visit(self):
-        self.project.allow_task_dependencies = True
-        self.env.user.groups_id += self.env.ref("project.group_project_task_dependencies")
-        predecessor = self._create_task("Predecessor", self.stage_backlog)
-        successor = self._create_task("Successor", self.stage_backlog)
-        successor.depend_on_ids = predecessor
-        self._flush_tracking()
-        predecessor.stage_id = self.stage_in_progress
-        self._flush_tracking()
-        dependency_messages = successor.message_ids.filtered(
-            lambda message: message.subtype_id == self.env.ref("project.mt_task_dependency_change")
-        )
-        self.assertIn(
-            "stage_id",
-            dependency_messages.tracking_value_ids.field.mapped("name"),
-            "The predecessor's stage change is posted on the successor",
-        )
-        history_by_task = (predecessor | successor)._gantt_stage_history()
-        self.assertEqual(
-            [visit["stage_name"] for visit in history_by_task[successor.id]], self._names(self.stage_backlog)
-        )
-        self.assertEqual(
-            [visit["stage_name"] for visit in history_by_task[predecessor.id]],
-            self._names(self.stage_backlog, self.stage_in_progress),
         )
 
     def test_stage_history_is_not_computed_unless_asked(self):

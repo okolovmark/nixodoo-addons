@@ -1,5 +1,3 @@
-import importlib.util
-import os
 from collections import deque
 from datetime import date, datetime
 from unittest.mock import patch
@@ -19,14 +17,6 @@ EVENING_UTC = datetime(2026, 3, 2, 17, 30)
 # 2 March from eleven hours behind UTC to eleven hours ahead
 MIDDAY_UTC = datetime(2026, 3, 2, 12)
 GANTT_START = datetime(2026, 2, 27, 9)
-MIGRATION = os.path.join(os.path.dirname(os.path.dirname(__file__)), "migrations", "16.0.1.1.0", "post-migration.py")
-
-
-def _run_update_migration(cr):
-    spec = importlib.util.spec_from_file_location("project_team_dashboard_post_migration", MIGRATION)
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
-    migration.migrate(cr, "16.0.1.0.0")
 
 
 @tagged("post_install", "-at_install")
@@ -35,7 +25,6 @@ class TestTaskDeadline(TeamDashboardCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.Task = cls.env["project.task"]
-        (cls.project | cls.project_plain).allow_subtasks = True
         planner_groups = ["base.group_user", "project.group_project_user"]
         cls.planner_utc_plus_8, cls.planner_utc, cls.planner_without_tz = cls.env["res.users"].create(
             [
@@ -237,35 +226,13 @@ class TestTaskDeadline(TeamDashboardCommon):
         self._move_the_start_alone(subtask)
         self.assertEqual(subtask.date_deadline, date(2026, 3, 6))
 
-    def test_an_occurrence_given_a_deadline_with_its_plan_keeps_it_until_its_plan_changes(self):
-        for recurrence_update in ("subsequent", "all"):
-            with self.subTest(recurrence_update=recurrence_update):
-                recurrence = self.env["project.task.recurrence"].create({"repeat_unit": "week", "mon": True})
-                occurrences = self._create_task("First", planned_date_end=MIDDAY_UTC, recurrence_id=recurrence.id)
-                occurrences |= self._create_task("Second", planned_date_end=MIDDAY_UTC, recurrence_id=recurrence.id)
-
-                occurrences[0].write(
-                    {
-                        "planned_date_end": datetime(2026, 3, 9, 12),
-                        "date_deadline": date(2026, 4, 1),
-                        "recurrence_update": recurrence_update,
-                    }
-                )
-                self._move_the_start_alone(occurrences)
-
-                self.assertEqual(occurrences.mapped("date_deadline"), [date(2026, 4, 1)] * 2)
-
-                occurrences.planned_date_end = datetime(2026, 3, 16, 12)
-
-                self.assertEqual(occurrences.mapped("date_deadline"), [date(2026, 3, 16)] * 2)
-
     def test_the_task_lines_of_the_task_form_carry_the_plan_their_deadline_follows(self):
         # read from the arch: Form cannot edit the Blocked By lines, a many2many
         task_form_arch = self.env.ref("project.view_task_form2")._get_combined_arch()
         for lines_field_name in ("child_ids", "depend_on_ids"):
             with self.subTest(lines=lines_field_name):
                 hidden_columns = task_form_arch.xpath(
-                    "//field[@name='%s']/tree/field[@invisible='1']/@name" % lines_field_name
+                    "//field[@name='%s']/tree/field[@column_invisible='True']/@name" % lines_field_name
                 )
                 self.assertLessEqual(set(DEADLINE_PLAN_FIELDS), set(hidden_columns))
 
@@ -284,9 +251,7 @@ class TestTaskDeadline(TeamDashboardCommon):
             shared_task.read(["date_deadline_planned_end"])
 
     def test_a_deadline_typed_after_a_move_on_the_form_stays_while_a_subtask_is_edited(self):
-        other_project = self.env["project.project"].create(
-            {"name": "Other AI-driven Project", "is_ai_driven": True, "allow_subtasks": True}
-        )
+        other_project = self.env["project.project"].create({"name": "Other AI-driven Project", "is_ai_driven": True})
         parent = self._create_task("Parent")
         self._create_task(
             "Sub-task",
@@ -335,33 +300,6 @@ class TestTaskDeadline(TeamDashboardCommon):
 
         self.assertFalse(undated.date_deadline)
         self.assertEqual(dated.date_deadline, date(2026, 4, 1))
-
-    def test_the_next_occurrence_of_a_recurring_task_starts_unplanned(self):
-        """Odoo 16 gives the next occurrence neither the Deadline nor the planned dates of the task
-        it repeats: no stale plan to move; in an AI-driven project its Deadline follows its first plan."""
-        weekly = {"recurring_task": True, "repeat_unit": "week", "repeat_type": "forever", "mon": True}
-        for project in self.project | self.project_plain:
-            project.allow_recurring_tasks = True
-            for planned_dates in (
-                {"planned_date_start": GANTT_START, "planned_date_end": MIDDAY_UTC},
-                {"planned_date_end": MIDDAY_UTC},
-            ):
-                with self.subTest(project=project.name, planned_dates=list(planned_dates)):
-                    task = self._create_task(
-                        "Weekly", project=project, date_deadline=date(2026, 3, 6), **planned_dates, **weekly
-                    )
-
-                    task.recurrence_id._create_next_task()
-
-                    occurrence = task.recurrence_id.task_ids - task
-                    occurrence_plan = (occurrence.planned_date_start, occurrence.planned_date_end)
-                    self.assertEqual(occurrence_plan, (False, False))
-                    self.assertFalse(occurrence.date_deadline)
-
-                    occurrence.planned_date_end = datetime(2026, 3, 9, 12)
-
-                    expected_deadline = date(2026, 3, 9) if project.is_ai_driven else False
-                    self.assertEqual(occurrence.date_deadline, expected_deadline)
 
     def test_a_rolled_up_parent_follows_its_planned_end_at_every_level(self):
         grandparent = self._create_task("Grandparent", date_deadline=date(2026, 6, 30))
@@ -549,7 +487,7 @@ class TestTaskDeadline(TeamDashboardCommon):
 
         self.assertEqual(self._write_dates(parent), write_dates)
 
-    def test_install_and_update_align_the_open_tasks_of_ai_driven_projects(self):
+    def test_install_aligns_the_open_tasks_of_ai_driven_projects(self):
         stale_deadline = date(2026, 6, 30)
         planner_groups = ["base.group_user", "project.group_project_user"]
         assignee_without_tz, planner_of_an_unknown_zone, archived_planner = self.env["res.users"].create(
@@ -564,10 +502,7 @@ class TestTaskDeadline(TeamDashboardCommon):
         self.env.cr.execute(
             "UPDATE res_partner SET tz = 'Mars/Olympus_Mons' WHERE id = %s", (planner_of_an_unknown_zone.partner_id.id,)
         )
-        for name, align in (
-            ("install", lambda: post_init_hook(self.env.cr, self.env.registry)),
-            ("update", lambda: _run_update_migration(self.env.cr)),
-        ):
+        for name, align in (("install", lambda: post_init_hook(self.env)),):
             with self.subTest(name):
                 open_task = self._create_task("Open", planned_date_end=EVENING_UTC)
                 assigned_task = self._create_task(

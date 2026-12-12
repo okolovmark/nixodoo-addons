@@ -1,7 +1,7 @@
 {
     "name": "Project Team Dashboard",
     "summary": "A Team Dashboard of workload cards, a multi-project Gantt chart with dependency lags and baselines, a Backlog list, and planned dates that roll up from sub-tasks",
-    "version": "16.0.1.2.8",
+    "version": "17.0.1.2.8",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -16,15 +16,23 @@
     ],
     "assets": {
         "web.assets_backend": [
-            "project_team_dashboard/static/src/js/team_dashboard.js",
-            "project_team_dashboard/static/src/css/team_dashboard.css",
-            "project_team_dashboard/static/src/xml/team_dashboard.xml",
+            "project_team_dashboard/static/src/**/*.js",
+            "project_team_dashboard/static/src/**/*.xml",
+            "project_team_dashboard/static/src/**/*.css",
         ],
         "web.qunit_suite_tests": [
-            "project_team_dashboard/static/tests/team_dashboard_tests.js",
+            "project_team_dashboard/static/lib/vis-timeline/vis-timeline-graph2d.js",
+            "project_team_dashboard/static/tests/helpers.js",
+            "project_team_dashboard/static/tests/*_fixtures.js",
+            "project_team_dashboard/static/tests/desktop/**/*.js",
+        ],
+        "web.qunit_mobile_suite_tests": [
+            "project_team_dashboard/static/lib/vis-timeline/vis-timeline-graph2d.js",
+            "project_team_dashboard/static/tests/helpers.js",
+            "project_team_dashboard/static/tests/*_fixtures.js",
+            "project_team_dashboard/static/tests/mobile/**/*.js",
         ],
     },
-    "pre_init_hook": "pre_init_hook",
     "post_init_hook": "post_init_hook",
-    "installable": False,
+    "installable": True,
 }
