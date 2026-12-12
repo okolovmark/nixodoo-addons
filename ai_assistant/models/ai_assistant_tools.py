@@ -211,6 +211,11 @@ NAME_SEARCH_FIELDS = {
     "stock.picking.type": ("warehouse_id.name",),  # addons/stock/models/stock_picking.py:259
     "website.route": (),  # addons/website/models/website_rewrite.py:23
 }
+# Links a display name depends on whose record's own display name it never holds: Odoo declares them to compute the
+# name again on a change of the link, the name reading the linked record's values by fields of its own.
+DISPLAY_NAME_LINKS_NOT_SHOWN = {
+    "product.product": ("product_tmpl_id",),  # addons/product/models/product_product.py:480, name and code related
+}
 # Rows that are one contact's own, by the link naming it: a private address's stay out.
 PARTNER_ROW_LINKS = {"mail.followers": "partner_id", "mail.notification": "res_partner_id"}
 # Copies of a contact's data that are not computed from it, by the link to the contact they copy:
@@ -2351,7 +2356,8 @@ class AiAssistantTools(models.AbstractModel):
         items = list(value) if isinstance(value, (list, tuple)) else [value]
         if not items or not all(isinstance(item, str) for item in items):
             return None
-        if self.env.registry.has_unaccent and Model._fields[name].unaccent:
+        # Odoo 17 unaccents the ilike operators only (odoo/osv/expression.py, _leaf_to_sql).
+        if self.env.registry.has_unaccent and Model._fields[name].unaccent and operator.endswith("ilike"):
             self.env.cr.execute("SELECT unaccent(item) FROM unnest(%s::text[]) AS item", [items])
             items = [item for (item,) in self.env.cr.fetchall()]
         runs_operator = "ilike" if "ilike" in operator else "like"
@@ -3969,15 +3975,17 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _display_name_sources(self):
         """{model: paths} of the fields each model builds its display name from besides its `_rec_name`: the
-        depends of its `display_name`, which Odoo 17 computes in `_compute_display_name`."""
+        depends of its `display_name`, which Odoo 17 computes in `_compute_display_name`, but the links of
+        `DISPLAY_NAME_LINKS_NOT_SHOWN`."""
         field_depends = self.env.registry.field_depends
         sources = {}
         for model_name in self.env.registry:
             Model = self.env[model_name]
             if Model._abstract:
                 continue
+            not_shown = (Model._rec_name, *DISPLAY_NAME_LINKS_NOT_SHOWN.get(model_name, ()))
             paths = tuple(
-                path for path in field_depends.get(Model._fields["display_name"], ()) if path != Model._rec_name
+                path for path in field_depends.get(Model._fields["display_name"], ()) if path not in not_shown
             )
             if paths:
                 sources[model_name] = paths

@@ -24,6 +24,7 @@ from odoo.tools import SQL, email_split, html2plaintext, mute_logger, remove_acc
 from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     ACCESS_DENIED_TEXT,
     DENIED_NAME_LABEL,
+    DISPLAY_NAME_LINKS_NOT_SHOWN,
     EMPLOYEE_COST_LABEL,
     FILTER_TOKEN,
     FIND_MENUS_MAX_MENUS,
@@ -4699,9 +4700,16 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
         if not self.env.registry.has_unaccent:
             self.skipTest("PostgreSQL's unaccent is not enabled")
         partner = self.env["res.partner"].create({"name": "AI Cafe Probe"})
-        for operator, value in (("like", "AI Café Probe"), ("=like", "AI Café%"), ("not like", "AI Café Probe")):
+        # Odoo 17 unaccents the ilike operators only.
+        for operator, value, expected in (
+            ("ilike", "ai café probe", partner.ids),
+            ("=ilike", "AI Café%", partner.ids),
+            ("not ilike", "AI Café Probe", []),
+            ("like", "AI Café Probe", []),
+            ("=like", "AI Café%", []),
+            ("not like", "AI Café Probe", partner.ids),
+        ):
             domain = [["id", "=", partner.id], ["name", operator, value]]
-            expected = [] if operator.startswith("not ") else partner.ids
             self.assertEqual(self.env["res.partner"].search(domain).ids, expected, operator)
             self.assertEqual(self._found(self.employee, "res.partner", domain), expected, operator)
 
@@ -5556,6 +5564,12 @@ class TestAiDenyListNames(DenyListTextCase):
         if "product.product" in self.env:
             self.assertIn("default_code", sources["product.product"])
             self.assertIn("default_code", sources["product.template"])
+            self.assertNotIn("product_tmpl_id", sources["product.product"], "a variant's name holds not its template's")
+        field_depends = self.env.registry.field_depends
+        for model_name, paths in DISPLAY_NAME_LINKS_NOT_SHOWN.items():
+            if model_name in self.env:
+                depends = field_depends.get(self.env[model_name]._fields["display_name"], ())
+                self.assertTrue(set(paths) <= set(depends), "still depended on: %s" % model_name)
         guest = self.env["mail.guest"].create({"name": "AI Named Guest"})
         channel = self.env["discuss.channel"].create({"name": "AI Named Channel", "channel_type": "channel"})
         member = self.env["discuss.channel.member"].create({"channel_id": channel.id, "guest_id": guest.id})
