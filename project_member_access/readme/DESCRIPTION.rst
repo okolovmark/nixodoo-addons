@@ -24,7 +24,7 @@ Inside a Public or Private project:
 
 * Checklist items, question rows, test cases and sessions are read with
   their task, and written, created and deleted by whoever may edit it.
-* Task Analysis, the burndown chart, milestones and project updates are
+* Tasks Analysis, the burndown chart, milestones and project updates are
   read by whoever reads the project; milestones and updates are changed, and
   moved into the project, by its Admins.
 * A pull request is read by whoever reads one of its tasks, and changed,
@@ -44,9 +44,9 @@ Besides the record rules, a create or a write is refused when:
 * anyone but an assignee of the task, an Editor or an Admin sets its UAT
   users: changes or clears them, creates the task with them or moves it in
   with them;
-* a task enters the project, by its own move or its parent's, and the user
-  is not a Contributor, Editor or Admin of it, or not an Admin when the
-  task has assignees;
+* a task enters the project, by its own move or, as a sub-task without a
+  project of its own, by its parent's, and the user is not a Contributor,
+  Editor or Admin of it, or not an Admin when the task has assignees;
 * a task leaves the project and carries along sub-tasks the user may not
   edit there;
 * in a Private project, a user who is not a member is set as assignee or
@@ -56,11 +56,16 @@ Besides the record rules, a create or a write is refused when:
   project is made Public or Private without an Admin;
 * the project that develops this Odoo is made Private.
 
-A change saved for the following or for all tasks of a recurrence is
-checked on each task it reaches, and one refusal refuses the whole change.
-The next task of a recurrence in a Private project, created by Odoo's
-recurrence job, takes only the assignees of the task it repeats who are
-still members of the project; the others are left out rather than refused.
+A sub-task created without a project of its own, or whose project is
+cleared, follows its parent: Odoo 17 writes the parent's new project on it
+in the same change, as the user, and one refusal refuses the whole change.
+A new parent alone moves no sub-task.
+
+The next task of a recurrence in a Private project, which Odoo creates when
+the latest task of the recurrence is closed (Done or Canceled), takes only
+the assignees of the task it repeats who are still members of the project,
+and so do its sub-tasks; the others are left out rather than refused, so
+they never refuse the closing.
 
 A member row keeps its project and its user. Members are added by an Admin
 of the project, or by a Project Administrator to a Standard project and as
