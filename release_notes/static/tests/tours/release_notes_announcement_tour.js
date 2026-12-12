@@ -12,9 +12,10 @@ registry.category("web_tour.tours").add("release_notes_announcement_tour", {
             trigger: ".o_navbar_apps_menu .o_release_notes_counter:contains(2)",
         },
         {
-            // not stepUtils.showAppsMenuItem: web_responsive's tests patch it to a click that opens nothing
+            // not stepUtils.showAppsMenuItem: web_responsive's tests patch it to a click that opens nothing;
+            // web_responsive puts a button of its own in place of Odoo's dropdown on 18.0
             content: "Open the main menu",
-            trigger: ".o_navbar_apps_menu .dropdown-toggle",
+            trigger: ".o_navbar_apps_menu :is(.dropdown-toggle, .o_grid_apps_menu__button)",
             run: "click",
         },
         {
