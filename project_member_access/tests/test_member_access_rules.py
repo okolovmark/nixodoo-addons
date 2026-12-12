@@ -444,6 +444,11 @@ class TestMemberAccessRules(MemberAccessCommon):
     def test_standard_projects_are_left_to_the_other_rules(self):
         """Member rows of a Standard project are inert: the outsider is its Admin and
         still does not see a followers-only Standard project.
+
+        Where the access rights grant the operation: without project_todo, which
+        auto-installs with project, an internal user with no project group may only read
+        tasks, has no group rule of another module for the rest, and the module's grant
+        rules then limit operations the user never holds.
         """
         hidden_project = self.env["project.project"].create(
             {
@@ -460,12 +465,24 @@ class TestMemberAccessRules(MemberAccessCommon):
         )
 
         def matrices():
-            return [self._allowed_matrix(record, self.users) for recordset in records for record in recordset]
+            return [self._granted_matrix(record, self.users) for recordset in records for record in recordset]
 
         with_module_rules = matrices()
         self.env["ir.rule"].search([("id", "in", self._module_rule_ids())]).active = False
         self.assertEqual(with_module_rules, matrices())
         self.assertFalse(with_module_rules[1]["member_access_outsider"][0], "the follower-only project stays hidden")
+
+    def _granted_matrix(self, record, users, operations=("read", "write", "create", "unlink")):
+        """_allowed_matrix, None where the user's access rights refuse the operation."""
+        Access = self.env["ir.model.access"]
+        matrix = self._allowed_matrix(record, users, operations)
+        return {
+            user.login: tuple(
+                allowed if Access.with_user(user).check(record._name, operation, raise_exception=False) else None
+                for allowed, operation in zip(matrix[user.login], operations)
+            )
+            for user in users
+        }
 
     def test_standard_lines_settings_and_reports_are_left_to_the_other_rules(self):
         hidden_project = self.env["project.project"].create(
