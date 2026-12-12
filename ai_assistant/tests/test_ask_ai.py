@@ -763,7 +763,7 @@ class TestAskAi(AskAiCase):
             self.assertEqual(mail.subject, "AI Assistant: Claude is not answering")
             self.assertEqual(mail.email_to, "ai-admin@example.com")
             self.assertIn("the API key or its configuration", mail.body_html)
-            self.assertIn(f"/web#id={conversation.id}&amp;model=ai.conversation", mail.body_html)
+            self.assertIn(f"/odoo/ai.conversation/{conversation.id}", mail.body_html)
 
             Exchange.create(
                 {**common, "state": "answered", "provider": "claude", "attempts": "claude-sonnet-5-5: answered"}
