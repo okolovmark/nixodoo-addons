@@ -385,7 +385,7 @@ can act on:
   a model whose hierarchy is stored or held by a plain link to itself; never
   messages. They start only from roots the employee may read and the deny
   list leaves, and Odoo resolves them with its own rules; a private address
-  under a public contact never matches a ``child_of``;
+  (see AI deny list) under a public contact never matches a ``child_of``;
 * a path through a link to messages that Odoo does not join in SQL, or such a
   link compared with a name: Odoo would check every message one by one;
 * sorting by a contact or a copy of a contact's data, grouping by a path,
@@ -400,7 +400,7 @@ can act on:
   (``task_properties``), which Odoo would compare as stored while the tools
   show its URL tokens redacted (see AI deny list). A JSON or properties
   definition value may be tested set or not (``=`` or ``!=`` false), and an
-  ``analytic_distribution`` is filtered by its analytic accounts as Odoo 16
+  ``analytic_distribution`` is filtered by its analytic accounts as Odoo 17
   does: by an account's name with ``=``, ``!=``, ``ilike`` or ``not
   ilike``, by account ids with ``in``; to count by analytic account, the
   refusal points to the analytic lines' ``account_id``;
@@ -410,7 +410,7 @@ can act on:
   field, or searches in its own code a text the tools show otherwise than
   stored, or in code the deny list does not know (see AI deny list);
 * a link compared with a list that holds a name beside ids, or with a list
-  of names on a one2many or many2many, on which PostgreSQL fails in Odoo 16:
+  of names on a one2many or many2many, on which PostgreSQL fails in Odoo 17:
   one name per term, joined with ``|``;
 * reading a field by a dotted name, and reading a binary field.
 
@@ -472,12 +472,16 @@ is seen by everyone who can see the record, not only by the asker.
   employee may read and whose comments often give the reason. Notes,
   tracked changes and comments without a file stay readable; their reason
   fields go on the deny list with them.
-* **Private addresses**: contacts of type *Private*, employees' home
-  addresses that are not a user's own contact, and every contact under
-  either. They are left out of every read; a link to one reads *a private
-  address, on the AI deny list*, and so does a copy of its data: a related
-  field through it, a stored text computed from it, a name taken from it, a
-  message's sender address, a mail's recipients.
+* **Private addresses**: Odoo 17 has no contact of type *Private*: an
+  employee's private address is kept in the employee's own fields
+  (``private_street``, ``private_email`` and the like), which the
+  *Employees* rule above leaves out. A module that keeps private addresses
+  as contacts names them through
+  ``ai.assistant.tools._find_private_address_ids``. Those contacts, and
+  every contact under them, are left out of every read; a link to one
+  reads *a private address, on the AI deny list*, and so does a copy of its
+  data: a related field through it, a stored text computed from it, a name
+  taken from it, a message's sender address, a mail's recipients.
 * **Timesheet costs**: the ``amount`` of an analytic line that names an
   employee, its hours times the employee's hourly cost, reads *an employee's
   cost, on the AI deny list* and matches no filter, negated or not; it is
@@ -489,8 +493,10 @@ is seen by everyone who can see the record, not only by the asker.
   account with at least one line that names an employee, even a line the
   asker may not read, read the same: the account's ``balance``, ``debit``
   and ``credit`` and a project's ``analytic_account_balance``, which beside
-  the hours would give the rate. They are computed, so no filter, group or
-  aggregate takes them, and a sort by one over such an account is refused.
+  the hours would give the rate; a line counts for each account it names,
+  in the column of any analytic plan. They are computed, so no filter,
+  group or aggregate takes them, and a sort by one over such an account is
+  refused.
   An account without such a line keeps its totals. A project update's
   ``description`` reads the same, an empty one too, on every update of a
   project whose analytic account has such a line, as ``sale_timesheet``
@@ -532,8 +538,11 @@ is seen by everyone who can see the record, not only by the asker.
   whose display name does not show the value keeps it: one without a value,
   or a contact whose name shows its VAT number only under a context key. A
   properties field's link to any of these reads the same. The fields a
-  display name is built from are ``_rec_name`` and those
-  ``NAME_GET_SOURCES`` declares for a model whose ``name_get`` reads more.
+  display name is built from are ``_rec_name`` and those its
+  ``display_name`` depends on, which Odoo 17 computes in
+  ``_compute_display_name``, but a link whose record's own display name it
+  never holds (a product variant's template: the variant shows its own name
+  and code).
   Odoo's copies of these names read the name shown (see *Copies of a
   name*).
 
@@ -684,7 +693,7 @@ is seen by everyone who can see the record, not only by the asker.
   value set or not, and an analytic distribution is filtered by its
   accounts. The ``fields`` tool marks such a field neither sortable nor
   groupable, nor searchable but an analytic distribution.
-* **Link previews**: Odoo 16 keeps a link preview (``mail.link.preview``)
+* **Link previews**: Odoo 17 keeps a link preview (``mail.link.preview``)
   per message and URL, and lets an ERP manager read them all. The tools
   return a preview only for a message the employee may read and whose text
   they show; a link to another reads *a link preview of a message the AI
@@ -910,12 +919,14 @@ What an organisation changes is in methods its module overrides, calling
 * ``ai.assistant.tools``: ``_deny_list_models`` and ``_deny_list_fields``
   (``with_patterns_after`` puts a pattern right after the shipped one it
   follows), ``_employee_work_fields``, ``_request_models``,
-  ``_url_token_paths`` (the URL paths whose rest holds a token),
-  ``_name_search_fields`` and ``_name_get_sources`` (the fields a model's
-  own name search or display name reads, see AI deny list), ``_tool_texts``
-  (who keeps and documents the data, in the tools' descriptions and
-  errors), ``_model_modules`` (the modules whose READMEs may document a
-  model), ``_module_docs_modules`` and ``_docs_floor_module_names``;
+  ``_find_private_address_ids`` (the contacts kept as private addresses,
+  none on Odoo 17), ``_url_token_paths`` (the URL paths whose rest holds a
+  token), ``_name_search_fields`` and ``_display_name_sources`` (the fields
+  a model's own name search or display name reads, see AI deny list),
+  ``_tool_texts`` (who keeps and documents the data, in the tools'
+  descriptions and errors), ``_model_modules`` (the modules whose READMEs
+  may document a model), ``_module_docs_modules`` and
+  ``_docs_floor_module_names``;
 * ``ai.assistant.engine``: ``_system_prompt_parts`` (the organisation, the
   paragraph on models that are not installed, whom to ask),
   ``_default_claude_key_env`` (see Configuration), ``_assistant_modes`` and

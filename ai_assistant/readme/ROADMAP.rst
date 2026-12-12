@@ -64,7 +64,7 @@
   redacted text does, is not found by it.
 * A message keeps its text where it writes a Discuss meeting's URL with
   character references: only the URL's token is redacted.
-* A company-dependent text (a field Odoo 16 keeps in ``ir.property``, per
+* A company-dependent text (a field Odoo 17 keeps in ``ir.property``, per
   company) shows its tokens redacted, but a filter on it compares the
   stored value, token included.
 * An analytic distribution filtered by an account's name goes by Odoo's
@@ -84,16 +84,22 @@
   A filter on any other text field that is not stored is matched by the
   field's search method, though its value shows redacted.
 * A display name built from a denied record or field is masked by the
-  fields ``_rec_name`` and ``NAME_GET_SOURCES`` name, not by its value.
+  fields ``_rec_name`` and the dependencies of ``display_name`` name, not
+  by its value.
   Odoo's copies of such a name, and its occurrences in a message's texts,
   are masked by the current name of the record a row names and of the
   records it links directly: see *Known limits of masked names* below.
-* Not in this version, as Odoo 16 has no such data: scheduled messages,
-  message translations, the attendance kiosk's URL, shared dashboards,
-  product feeds, ``html_field_history`` and a live chat's member history.
-  Odoo 16 keeps one link preview per URL, each of one message, so no
-  preview is left out past a number of messages, and it logs each tracked change by its field,
-  so none is hidden by its label.
+* Not in this version, as Odoo 17 has no such data: scheduled messages,
+  product feeds and a live chat's member history. Odoo 17 keeps one link
+  preview per URL, each of one message, so no preview is left out past a
+  number of messages.
+* Odoo 17 data the deny list does not cover: a message's
+  translation (``mail.message.translation``, which only Settings
+  administrators read) is neither a copy of its message's text nor a row of
+  the message's record; the attendance kiosk's URL (a company's
+  ``attendance_kiosk_url``) and a shared dashboard's URL (``full_url``, of
+  the employee's own shares) carry their key or token in a path no entry of
+  ``_url_token_paths`` names, and read as they are.
 * Two concurrent presses of *Send new answer* on one question queue one new
   answer, guarded by a row lock on the question and a check read past the
   transaction's snapshot. The tests run in one transaction and do not
