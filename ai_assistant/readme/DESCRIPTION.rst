@@ -462,7 +462,10 @@ is seen by everyone who can see the record, not only by the asker.
   ``background_image_url`` of surveys and survey questions, which holds the
   survey's; a mail's ``headers`` (a digest's unsubscribe link holds
   a token) and a link preview's ``source_url``, a message's URLs kept
-  outside its text; the costs of the *Timesheet Attendance* report
+  outside its text; the attendance kiosk's key and URL (a company's
+  ``attendance_kiosk_key`` and ``attendance_kiosk_url``), which open the
+  kiosk without a login, a shared dashboard's ``full_url`` and a product feed's ``url``, which
+  end with an access token; the costs of the *Timesheet Attendance* report
   (``hr.timesheet.attendance.report``: ``timesheets_cost``,
   ``attendance_cost``, ``cost_difference``), hours times an employee's
   hourly cost on every row; and on every model, the fields named like a
@@ -657,7 +660,8 @@ is seen by everyone who can see the record, not only by the asker.
   ``&``, ``;`` or ``#``, with its separator and ``=`` percent-encoded or
   not (``%3Faccess_token%3D``); the rest of a URL past a path that
   carries one (a Discuss meeting's, a survey's, a rating's, a Discuss
-  invitation's, or one a module adds through ``_url_token_paths``); and a
+  invitation's, the attendance kiosk's, a shared dashboard's, or one a
+  module adds through ``_url_token_paths``); and a
   portal link's signature, its ``hash`` in a URL that carries the partner's
   ``pid``, percent-encoded or not (a ``hash`` without ``pid``, as in an
   asset's URL, stays). A parameter's name, a path and a value run on across

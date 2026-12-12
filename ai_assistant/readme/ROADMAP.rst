@@ -82,9 +82,8 @@
   Odoo's copies of such a name, and its occurrences in a message's texts,
   are masked by the current name of the record a row names and of the
   records it links directly: see *Known limits of masked names* below.
-* No entry of the deny list names Odoo 19's product feeds
-  (``product.feed``) or a live chat's member history
-  (``im_livechat.channel.member.history``): they go by its general rules.
+* No entry of the deny list names a live chat's member history
+  (``im_livechat.channel.member.history``): it goes by its general rules.
   No link preview of a message shown is left out past a number of
   messages.
 * Odoo 19 data the deny list does not cover: the names a scheduled
@@ -92,10 +91,7 @@
   with its record) are not masked as a posted message's are. A message's
   translation (``mail.message.translation``,
   which only Settings administrators read) is neither a copy of its
-  message's text nor a row of the message's record; the attendance kiosk's
-  URL (a company's ``attendance_kiosk_url``) and a shared dashboard's URL
-  (``full_url``, of the employee's own shares) carry their key or token in a
-  path no entry of ``_url_token_paths`` names, and read as they are.
+  message's text nor a row of the message's record.
 * Two concurrent presses of *Send new answer* on one question queue one new
   answer, guarded by a row lock on the question and a check read past the
   transaction's snapshot. The tests run in one transaction and do not

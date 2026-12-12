@@ -140,6 +140,12 @@ AI_DENY_LIST_FIELDS = (
     # link) and a link preview's URL.
     "mail.mail.headers",
     "mail.link.preview.source_url",
+    # The attendance kiosk's key, and its URL, open the kiosk without a login.
+    "res.company.attendance_kiosk_key",
+    "res.company.attendance_kiosk_url",
+    # URLs that end with their record's access token.
+    "spreadsheet.dashboard.share.full_url",
+    "product.feed.url",
     # URLs that hold their survey's access token.
     "survey.survey.background_image_url",
     "survey.question.background_image_url",
@@ -1438,9 +1444,19 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _url_token_paths(self):
-        """The URL paths whose next segments are a token: a Discuss meeting's, a survey's, a rating's and a Discuss
-        channel's invitation. In a text, the rest of such a URL reads REDACTED_TOKEN and is matched so."""
-        return ("/calendar/join_videocall/", "/survey/", "/rate/", "/chat/", "/meet/")
+        """The URL paths whose next segments hold a token: a Discuss meeting's, a survey's, a rating's, a Discuss
+        channel's invitation, the attendance kiosk's and a shared dashboard's. In a text, the rest of such a URL, a
+        record id before the token too, reads REDACTED_TOKEN and is matched so."""
+        return (
+            "/calendar/join_videocall/",
+            "/survey/",
+            "/rate/",
+            "/chat/",
+            "/meet/",
+            "/hr_attendance/",
+            "/dashboard/share/",
+            "/dashboard/download/",
+        )
 
     @api.model
     def _url_token_regexes(self, is_html=False):
