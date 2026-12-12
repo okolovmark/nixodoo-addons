@@ -40,14 +40,14 @@ class ProjectTask(models.Model):
         is_role_checked = not (self.env.su or self.env.user._is_system())
         if is_role_checked and ROLE_CHECKED_FIELDS & vals.keys():
             # before the checks in sudo, whose messages name the task and its project
-            tasks.check_access_rights("write")
-            tasks.check_access_rule("write")
+            tasks.browse().check_access("write")
+            tasks.check_access("write")
             tasks._ensure_member_role_allows(vals)
         former_projects = tasks._get_former_projects() if PROJECT_MOVING_FIELDS & vals.keys() else {}
         writable_sub_tasks = self.browse()
         if former_projects and is_role_checked:
             # before the write: after it, a sub-task that left is judged by its new project
-            writable_sub_tasks = tasks._get_restricted_sub_tasks(former_projects)._filter_access_rules_python("write")
+            writable_sub_tasks = tasks._get_restricted_sub_tasks(former_projects)._filtered_access("write")
         result = super().write(vals)
         if former_projects:
             entered_tasks = tasks._get_entered_tasks(former_projects)
@@ -183,7 +183,7 @@ class ProjectTask(models.Model):
         return _("a Public or Private project")
 
     def _is_read_by_user(self, project):
-        return bool(project.with_user(self.env.user)._filter_access_rules("read"))
+        return bool(project.with_user(self.env.user)._filtered_access("read"))
 
     def _get_restricted_sub_tasks(self, former_projects):
         """Return the tasks of former_projects other than self that were in a Public or Private project."""
