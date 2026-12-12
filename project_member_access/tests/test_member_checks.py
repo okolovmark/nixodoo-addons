@@ -49,7 +49,6 @@ class TestMemberChecks(MemberAccessCommon):
             False,
             [Command.set(self.reader.ids)],
             [Command.clear()],
-            [Command.create({"name": "Created", "login": "member_access_created"})],
         )
         for user_ids in changes:
             with (
@@ -57,24 +56,37 @@ class TestMemberChecks(MemberAccessCommon):
                 self.assertRefused(AccessError, "Only an Admin of Public changes the assignees"),
             ):
                 task.with_user(self.contributor).write({"user_ids": user_ids})
+        # a user created through the assignees is refused to everyone but a settings administrator
+        with self.assertRefused(AccessError, "Users are not created or changed through"):
+            task.with_user(self.contributor).write(
+                {"user_ids": [Command.create({"name": "Created", "login": "member_access_created"})]}
+            )
         for user_ids in (assignees.ids, tuple(assignees.ids), [Command.link(self.reader.id)]):
             task.with_user(self.contributor).write({"user_ids": user_ids, "name": "Same assignees"})
             self.assertEqual(task.user_ids, assignees)
 
-    def test_an_update_of_a_user_through_a_people_field_changes_no_member(self):
-        """An update of a user through a people field changes no member of it: the check
-        applies nothing. Odoo 19's core lets the update through, whatever the writer may
-        write of users.
-        """
+    def test_a_user_is_neither_created_nor_changed_through_the_people_of_a_task(self):
+        """Odoo 19's core applies such a command as the user writing the task, past what they may
+        write of users: a contributor would rename any user. The module refuses it."""
         task = self._create_task(self.public_project, self.contributor).with_env(self.env)
         self._lead(self.public_project, self.contributor)
-        members = self.public_project.member_ids.read(["user_id", "role"])
         for field_name, user in (("user_ids", self.outsider), ("uat_user_ids", self.employee)):
-            with self.subTest(field=field_name):
-                people = task[field_name]
-                task.with_user(self.contributor).write({field_name: [Command.update(user.id, {"name": "Renamed"})]})
-                self.assertEqual(task[field_name], people)
-                self.assertEqual(self.public_project.member_ids.read(["user_id", "role"]), members)
+            for command in (
+                Command.update(user.id, {"name": "Renamed"}),
+                Command.create({"name": "New", "login": "new"}),
+            ):
+                with self.subTest(field=field_name, command=command[0]):
+                    name, people = user.name, task[field_name]
+                    with self.assertRefused(AccessError, "Users are not created or changed through"):
+                        task.with_user(self.contributor).write({field_name: [command]})
+                    self.assertEqual((user.name, task[field_name]), (name, people))
+        with self.assertRefused(AccessError, "Users are not created or changed through"):
+            self._create_task(
+                self.public_project, self.contributor, user_ids=[Command.update(self.outsider.id, {"name": "Renamed"})]
+            )
+        # an administrator of the settings may write users anyway
+        task.with_user(self.sysadmin).write({"user_ids": [Command.update(self.outsider.id, {"name": "Renamed"})]})
+        self.assertEqual(self.outsider.name, "Renamed")
 
     def test_an_update_masks_no_removal_of_people(self):
         task = self._create_task(self.public_project, self.contributor).with_env(self.env)

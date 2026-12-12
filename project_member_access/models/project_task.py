@@ -6,6 +6,8 @@ from .project_member import RESTRICTED_ACCESS_MODES
 ROLE_CHECKED_FIELDS = {"project_id", "user_ids", "uat_user_ids", "stage_id"}
 # The project of a task follows them, and a sub-task that shows no project of its own follows its parent's.
 PROJECT_MOVING_FIELDS = {"project_id", "parent_id"}
+# The fields that name the people of a task, users.
+PEOPLE_FIELDS = ("user_ids", "uat_user_ids")
 
 
 class ProjectTask(models.Model):
@@ -24,6 +26,9 @@ class ProjectTask(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        if not (self.env.su or self.env.user._is_system()):
+            for vals in vals_list:
+                self._ensure_no_user_written_through_people(vals)
         tasks = super().create(vals_list)
         tasks._revoke_access_tokens()
         if not (self.env.su or self.env.user._is_system()):
@@ -38,6 +43,8 @@ class ProjectTask(models.Model):
         """
         tasks = self
         is_role_checked = not (self.env.su or self.env.user._is_system())
+        if is_role_checked:
+            tasks._ensure_no_user_written_through_people(vals)
         if is_role_checked and ROLE_CHECKED_FIELDS & vals.keys():
             # before the checks in sudo, whose messages name the task and its project
             tasks.browse().check_access("write")
@@ -57,6 +64,26 @@ class ProjectTask(models.Model):
             entered_tasks._revoke_access_tokens()
         tasks._revoke_access_tokens()
         return result
+
+    @api.model
+    def _ensure_no_user_written_through_people(self, vals):
+        """Refuse to create or change a user through the people of a task: Odoo 19 applies such a
+        command as the user writing the task, past what they may write of users."""
+        for field_name in PEOPLE_FIELDS:
+            commands = vals.get(field_name) or []
+            # an update without values changes nothing
+            if any(
+                isinstance(command, (list, tuple))
+                and command
+                and (command[0] == Command.CREATE or (command[0] == Command.UPDATE and command[2]))
+                for command in commands
+            ):
+                raise AccessError(
+                    _(
+                        "Users are not created or changed through the assignees or the UAT users of a task:"
+                        " pick existing ones."
+                    )
+                )
 
     def _notify_get_recipients(self, message, msg_vals, **kwargs):
         recipients_data = super()._notify_get_recipients(message, msg_vals, **kwargs)
