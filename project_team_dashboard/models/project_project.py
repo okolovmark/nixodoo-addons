@@ -36,8 +36,8 @@ class ProjectProject(models.Model):
         projects = self.browse(list(dict.fromkeys(self.ids))).exists()
         if not projects:
             return True
-        projects.check_access_rights("write")
-        projects.check_access_rule("write")
+        projects.browse().check_access("write")
+        projects.check_access("write")
         projects = projects.sudo()
         self.env.cr.execute("SELECT id FROM project_project WHERE id IN %s FOR UPDATE", [tuple(projects.ids)])
         Baseline = projects.env["project.baseline"]
@@ -94,7 +94,7 @@ class ProjectProject(models.Model):
 
     @api.model
     def _get_team_dashboard_data(self, project_id, date_start, date_end):
-        self.check_access_rights("read")
+        self.browse().check_access("read")
         project = self.env["project.project"].search([("id", "=", project_id)], limit=1)
         if not project:
             return {"error": _("Project not found")}
@@ -230,7 +230,7 @@ class ProjectProject(models.Model):
                 - is_project_manager: whether the user may save baselines
                 - unscheduled: list of task dicts of the tasks without any date
         """
-        self.check_access_rights("read")
+        self.browse().check_access("read")
         today = fields.Date.context_today(self)
         result = {
             "tasks": [],
@@ -310,8 +310,8 @@ class ProjectProject(models.Model):
         unscheduled_tasks = Task.search(unscheduled_domain)
 
         writable_ids = set()
-        if Task.check_access_rights("write", raise_exception=False):
-            writable_ids = set((all_tasks | unscheduled_tasks)._filter_access_rules("write").ids)
+        if Task.browse().has_access("write"):
+            writable_ids = set((all_tasks | unscheduled_tasks)._filtered_access("write").ids)
 
         lags_by_task = {}
         lags = (
@@ -452,7 +452,7 @@ class ProjectProject(models.Model):
         import base64
         import io
 
-        self.check_access_rights("read")
+        self.browse().check_access("read")
         if not project_ids:
             return {"error": _("No projects selected")}
 
@@ -708,7 +708,7 @@ class ProjectProject(models.Model):
 
     @api.model
     def _get_team_dashboard_by_manager(self, user_id, date_start, date_end, max_depth):
-        self.check_access_rights("read")
+        self.browse().check_access("read")
 
         if not user_id:
             user_id = self.env.uid
@@ -782,7 +782,7 @@ class ProjectProject(models.Model):
 
     @api.model
     def _get_team_dashboard_by_department(self, department_id, date_start, date_end):
-        self.check_access_rights("read")
+        self.browse().check_access("read")
 
         # Use sudo() for HR reads: project users may lack hr.group_hr_user
         Department = self.env["hr.department"].sudo()
@@ -1074,7 +1074,7 @@ class ProjectProject(models.Model):
         in one they read in the companies of the context, archived or not. A follower reads a task in
         a project they cannot read, which the chart leaves out as it leaves out that project's other
         tasks."""
-        parents = tasks.parent_id._filter_access_rules("read")
+        parents = tasks.parent_id._filtered_access("read")
         readable_projects = (
             self.env["project.project"].with_context(active_test=False).search([("id", "in", parents.project_id.ids)])
         )

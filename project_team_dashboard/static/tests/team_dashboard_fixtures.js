@@ -1,8 +1,8 @@
-/** @odoo-module **/
 /** The projects, team members, answers and helpers of the dashboard suites, on a desktop and on a phone. */
 import { pick } from "@web/core/utils/objects";
 import { TeamDashboardAction } from "@project_team_dashboard/team_dashboard/team_dashboard_action";
-import { defineParams, expect, mockDate, mountWithCleanup, onRpc } from "@project_team_dashboard/../tests/helpers";
+import { expect, mockDate } from "@odoo/hoot";
+import { defineParams, mountWithCleanup, onRpc } from "@web/../tests/web_test_helpers";
 
 const { DateTime } = luxon;
 

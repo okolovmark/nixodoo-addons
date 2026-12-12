@@ -1,13 +1,5 @@
-/** @odoo-module **/
-import {
-    contains,
-    describe,
-    expect,
-    queryAll,
-    queryOne,
-    resize,
-    test,
-} from "@project_team_dashboard/../tests/helpers";
+import { describe, expect, queryAll, queryOne, resize, test } from "@odoo/hoot";
+import { contains } from "@web/../tests/web_test_helpers";
 import {
     departmentCall,
     managerCall,
@@ -17,6 +9,10 @@ import {
     serveDirectory,
     startWeeksOnMonday,
 } from "@project_team_dashboard/../tests/team_dashboard_fixtures";
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
+
+defineMailModels();
+describe.current.tags("mobile");
 
 describe("project_team_dashboard: team dashboard on a phone", () => {
     startWeeksOnMonday();

@@ -1,9 +1,7 @@
-/** @odoo-module **/
 import { Component, markup, useState } from "@odoo/owl";
 import { deserializeDate, formatDate } from "@web/core/l10n/dates";
 import { _t } from "@web/core/l10n/translation";
 import { formatFloat } from "@web/core/utils/numbers";
-import { escape } from "@web/core/utils/strings";
 
 export function formatHours(hours) {
     return formatFloat(hours, { digits: [false, 1] });
@@ -96,9 +94,8 @@ export class TeamDashboardMemberCard extends Component {
     }
 
     etaText(member) {
-        // Odoo 17's _t escapes no value: the translated text is escaped here, the date put in bold.
-        const date = `<strong>${escape(formatDay(member.estimated_completion))}</strong>`;
-        return markup(escape(_t("ETA: %(date)s", { date: "\u0000" })).replace("\u0000", date));
+        // Odoo 18's _t escapes the translation around a markup value, which it keeps: the date in bold.
+        return _t("ETA: %(date)s", { date: markup`<strong>${formatDay(member.estimated_completion)}</strong>` });
     }
 
     /** Share of the allocated hours already spent; above 100 when the task runs over. */
