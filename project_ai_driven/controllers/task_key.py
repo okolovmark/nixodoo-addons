@@ -2,7 +2,8 @@ from odoo import http
 from odoo.http import request
 from odoo.tools.sql import escape_psql
 
-RECORD_URL = "/web#id=%s&view_type=form&model=%s&action=%s"
+# the address of a record of an action in Odoo 18's web client; "new" for the empty form
+RECORD_URL = "/odoo/action-%s/%s"
 
 
 class TaskKeyController(http.Controller):
@@ -20,4 +21,4 @@ class TaskKeyController(http.Controller):
         """
         record = request.env[model_name].search([("key", "=ilike", escape_psql(key))], limit=1)
         action = request.env.ref(action_xmlid)
-        return request.redirect(RECORD_URL % (record.id or -1, model_name, action.id), code=301)
+        return request.redirect(RECORD_URL % (action.id, record.id or "new"), code=301)

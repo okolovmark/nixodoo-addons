@@ -1821,7 +1821,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
             "- Resolution: Code",
             "- Modules: project",
             "- Tags: Brief Backend, Brief Urgent",
-            "- Link: %s/web#id=%d&model=project.task&view_type=form" % (task.get_base_url(), task.id),
+            "- Link: %s/odoo/project.task/%d" % (task.get_base_url(), task.id),
         ]
         for line in expected_lines:
             self.assertIn("\n%s\n" % line, header + "\n")
