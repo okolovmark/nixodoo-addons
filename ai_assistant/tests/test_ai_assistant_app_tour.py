@@ -198,7 +198,7 @@ class TestAiAssistantAppHttp(HttpCase):
         _conversation, post = self._new_answer_posted()
         [link] = html.fromstring(post.body).xpath("//a/@href")
         url = urlsplit(link)
-        self.start_tour(f"{url.path}#{url.fragment}", "ai_assistant_app_reply_tour", login=self.owner.login)
+        self.start_tour(f"{url.path}?{url.query}", "ai_assistant_app_reply_tour", login=self.owner.login)
 
     def test_the_inbox_opens_a_new_answer_s_conversation_in_the_app(self):
         self.owner.notification_type = "inbox"
@@ -212,7 +212,7 @@ class TestAiAssistantAppHttp(HttpCase):
 
         self.authenticate(self.owner.login, self.owner.login)
         location = urlsplit(self.url_open(view_url, allow_redirects=False).headers["Location"])
-        self.assertEqual((location.path, location.fragment), (app_url.path, app_url.fragment))
+        self.assertEqual((location.path, location.query), (app_url.path, app_url.query))
 
         self.authenticate(self.administrator.login, self.administrator.login)
         location = urlsplit(self.url_open(view_url, allow_redirects=False).headers["Location"])
@@ -222,7 +222,7 @@ class TestAiAssistantAppHttp(HttpCase):
         conversation = self.env["ai.conversation"].sudo().create({"assistant": "app", "user_id": self.owner.id})
         url = urlsplit(conversation._app_url())
         conversation.unlink()
-        self.start_tour(f"{url.path}#{url.fragment}", "ai_assistant_app_gone_tour", login=self.owner.login)
+        self.start_tour(f"{url.path}?{url.query}", "ai_assistant_app_gone_tour", login=self.owner.login)
 
     def test_a_link_to_a_conversation_older_than_the_list_opens_it(self):
         conversations = (
@@ -245,7 +245,7 @@ class TestAiAssistantAppHttp(HttpCase):
         )
         url = urlsplit(conversations[0]._app_url())
         with patch(f"{AI_CONVERSATION_MODULE}.APP_LIST_LIMIT", 1):
-            self.start_tour(f"{url.path}#{url.fragment}", "ai_assistant_app_older_tour", login=self.owner.login)
+            self.start_tour(f"{url.path}?{url.query}", "ai_assistant_app_older_tour", login=self.owner.login)
 
     def test_the_panel_carries_the_record_on_screen(self):
         partner = self.env["res.partner"].create({"name": "AI Assistant Tour Partner"})
@@ -286,7 +286,7 @@ class TestAiAssistantAppHttp(HttpCase):
         first = self._answered_conversation("First question?")
         self._answered_conversation("Second question?")
         url = urlsplit(first._app_url())
-        self.start_tour(f"{url.path}#{url.fragment}", "ai_assistant_app_back_and_forth_tour", login=self.owner.login)
+        self.start_tour(f"{url.path}?{url.query}", "ai_assistant_app_back_and_forth_tour", login=self.owner.login)
 
     def test_a_panel_whose_messages_fail_to_load_stays_open_and_says_so(self):
         partner = self.env["res.partner"].create({"name": "AI Assistant Tour Partner"})
@@ -301,7 +301,7 @@ class TestAiAssistantAppHttp(HttpCase):
         first = self._answered_conversation("First question?")
         self._answered_conversation("Second question?")
         url = urlsplit(first._app_url())
-        self.start_tour(f"{url.path}#{url.fragment}", "ai_assistant_app_failed_load_tour", login=self.owner.login)
+        self.start_tour(f"{url.path}?{url.query}", "ai_assistant_app_failed_load_tour", login=self.owner.login)
 
     def test_a_new_chat_of_the_panel_started_while_a_question_is_sent_stays_and_its_question_starts_another(self):
         partner = self.env["res.partner"].create({"name": "AI Assistant Tour Partner"})
