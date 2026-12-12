@@ -4,7 +4,7 @@ Odoo modules that the [nixodoo-copier-template](https://github.com/okolovmark/ni
 workflow relies on. A project generated from the template pulls them through its
 `addons.yaml`, the same way it pulls an OCA repository.
 
-One branch per Odoo version (`16.0`, `17.0`, `20.0`), modules at the repository root.
+One branch per Odoo version (`16.0`, `17.0`, `18.0`, `20.0`), modules at the repository root.
 
 | Module | What it gives | Template answer |
 |---|---|---|
@@ -30,18 +30,18 @@ In the project's `addons.yaml`:
 ---
 ENV:
   DEFAULT_REPO_PATTERN: https://github.com/okolovmark/{}.git
-  ODOO_VERSION: 17.0
+  ODOO_VERSION: 18.0
 
 nixodoo-addons:
   - "release_notes"
   - "project_ai_driven"
 ```
 
-That tracks the `17.0` branch. The template does not render Odoo 17.0 yet. To pin a commit instead:
+That tracks the `18.0` branch. The template does not render Odoo 18.0 yet. To pin a commit instead:
 
 ```yaml
 nixodoo-addons:
-  revision: <commit on the 17.0 branch>
+  revision: <commit on the 18.0 branch>
   modules:
     - "release_notes"
     - "project_ai_driven"

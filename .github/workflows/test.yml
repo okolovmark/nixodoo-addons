@@ -3,10 +3,10 @@ name: tests
 on:
   pull_request:
     branches:
-      - "17.0*"
+      - "18.0*"
   push:
     branches:
-      - "17.0"
+      - "18.0"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -30,14 +30,14 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     container:
-      image: ghcr.io/oca/oca-ci/py3.10-odoo17.0:latest
+      image: ghcr.io/oca/oca-ci/py3.12-odoo18.0:latest
       # an init as PID 1 reaps the processes a closed browser leaves behind: without one
       # they stay zombies, and Odoo logs a WARNING after every browser test
       options: --init
-    name: test with Odoo 17.0
+    name: test with Odoo 18.0
     services:
       postgres:
-        image: postgres:12
+        image: postgres:16
         env:
           POSTGRES_USER: odoo
           POSTGRES_PASSWORD: odoo
@@ -67,14 +67,14 @@ jobs:
   test-deny-list-extras:
     runs-on: ubuntu-22.04
     container:
-      image: ghcr.io/oca/oca-ci/py3.10-odoo17.0:latest
+      image: ghcr.io/oca/oca-ci/py3.12-odoo18.0:latest
       # an init as PID 1 reaps the processes a closed browser leaves behind: without one
       # they stay zombies, and Odoo logs a WARNING after every browser test
       options: --init
-    name: test the AI deny list with Odoo 17.0's Philippine localization, live chat, mailing lists, surveys and tier validation
+    name: test the AI deny list with Odoo 18.0's Philippine localization, live chat, mailing lists, surveys and tier validation
     services:
       postgres:
-        image: postgres:12
+        image: postgres:16
         env:
           POSTGRES_USER: odoo
           POSTGRES_PASSWORD: odoo

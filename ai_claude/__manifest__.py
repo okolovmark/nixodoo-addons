@@ -19,5 +19,5 @@ limits and breaker for one chain.
         "security/ir.model.access.csv",
         "views/ai_conversation_views.xml",
     ],
-    "installable": True,
+    "installable": False,
 }

@@ -16,5 +16,5 @@
             "project_timesheet_systray/static/tests/*_tests.js",
         ],
     },
-    "installable": True,
+    "installable": False,
 }

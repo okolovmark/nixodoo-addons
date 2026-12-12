@@ -9,5 +9,5 @@
     "depends": ["project_decision_record", "project_member_access"],
     "data": ["security/project_decision_record_security.xml"],
     "auto_install": True,
-    "installable": True,
+    "installable": False,
 }

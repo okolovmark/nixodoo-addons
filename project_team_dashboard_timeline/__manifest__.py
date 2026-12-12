@@ -9,5 +9,5 @@
     "depends": ["project_team_dashboard", "project_timeline"],
     "data": ["views/project_task_views.xml"],
     "auto_install": True,
-    "installable": True,
+    "installable": False,
 }
