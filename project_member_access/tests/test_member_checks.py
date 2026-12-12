@@ -1,5 +1,3 @@
-import unittest
-
 from odoo import Command
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests.common import tagged
@@ -63,19 +61,20 @@ class TestMemberChecks(MemberAccessCommon):
             task.with_user(self.contributor).write({"user_ids": user_ids, "name": "Same assignees"})
             self.assertEqual(task.user_ids, assignees)
 
-    def test_a_refused_write_updates_no_user(self):
+    def test_an_update_of_a_user_through_a_people_field_changes_no_member(self):
         """An update of a user through a people field changes no member of it: the check
-        applies nothing, and core refuses the update to a user who may not write users.
+        applies nothing. Odoo 19's core lets the update through, whatever the writer may
+        write of users.
         """
         task = self._create_task(self.public_project, self.contributor).with_env(self.env)
         self._lead(self.public_project, self.contributor)
+        members = self.public_project.member_ids.read(["user_id", "role"])
         for field_name, user in (("user_ids", self.outsider), ("uat_user_ids", self.employee)):
             with self.subTest(field=field_name):
-                name = user.name
-                # unittest's: Odoo's rolls back what ran before the refusal
-                with unittest.TestCase.assertRaises(self, AccessError):
-                    task.with_user(self.contributor).write({field_name: [Command.update(user.id, {"name": "Renamed"})]})
-                self.assertEqual(user.name, name)
+                people = task[field_name]
+                task.with_user(self.contributor).write({field_name: [Command.update(user.id, {"name": "Renamed"})]})
+                self.assertEqual(task[field_name], people)
+                self.assertEqual(self.public_project.member_ids.read(["user_id", "role"]), members)
 
     def test_an_update_masks_no_removal_of_people(self):
         task = self._create_task(self.public_project, self.contributor).with_env(self.env)
@@ -232,7 +231,7 @@ class TestMemberChecks(MemberAccessCommon):
         )
         for project in self.standard_project | project_of_the_reader:
             with self.subTest(project=project.name):
-                # Odoo 18 recomputes the project of the sub-tasks it carries, as superuser: the module refuses them
+                # Odoo 19 recomputes the project of the sub-tasks it carries, as superuser: the module refuses them
                 with self.assertRefused(AccessError, "Sub-tasks you may not edit would leave Private", "Carried"):
                     parent.with_user(self.reader).write({"project_id": project.id})
 
@@ -271,7 +270,7 @@ class TestMemberChecks(MemberAccessCommon):
 
     def test_a_project_the_user_does_not_read_is_not_named(self):
         sub_task = self._create_sub_task(self.outsider)
-        # Odoo 18 refuses the move first, as the project is one the user does not read
+        # Odoo 19 refuses the move first, as the project is one the user does not read
         with self.assertRaises(AccessError) as refusal:
             sub_task.with_user(self.outsider).write({"project_id": self.private_project.id})
         self.assertNotIn(self.private_project.name, str(refusal.exception))
@@ -431,7 +430,13 @@ class TestMemberChecks(MemberAccessCommon):
             for link_name, link in links.items():
                 # the savepoint: a link left by a failed subtest would refuse the next one
                 with self.subTest(project=task.project_id.name, link=link_name), self.env.cr.savepoint():
-                    with self.assertRefused(AccessError, "a task you cannot edit"):
+                    # Odoo 19 refuses a link to a task the user may not read before the module checks it
+                    refusal = (
+                        "a task you cannot edit"
+                        if task.with_user(self.outsider).has_access("read")
+                        else ("Failed to write field project.pull.request.task_ids")
+                    )
+                    with self.assertRefused(AccessError, refusal):
                         link()
                     self.assertEqual(task.pull_request_ids, kept_pull_request)
 

@@ -2,8 +2,7 @@ import functools
 
 from odoo import _, api, models
 from odoo.exceptions import AccessError
-from odoo.tools import SQL
-from odoo.tools.query import Query
+from odoo.fields import Domain
 
 from .project_member import RESTRICTED_ACCESS_MODES
 
@@ -29,14 +28,12 @@ class ProjectPullRequest(models.Model):
         self._ensure_restricted_tasks_written()
         return super().unlink()
 
-    def _apply_ir_rules(self, query, mode="read"):
-        # a pull request whose tasks are all archived still has tasks to be read through
-        super(ProjectPullRequest, self.with_context(active_test=False))._apply_ir_rules(query, mode)
-
     def _check_access(self, operation):
         """The rules apply by SQL here, as a search applies them: filtered_domain, which
-        Odoo 18 checks the access of records with, maps all the tasks of a pull request
-        into one value per leaf, where SQL reads "one of them".
+        Odoo 19 checks the access of records with, maps all the tasks of a pull request
+        into one value per leaf, where SQL reads "one of them". As Odoo 19's search does,
+        archived tasks included: a pull request whose tasks are all archived still has
+        tasks to be read through.
         """
         if self.env.su or not any(self._ids):
             return super()._check_access(operation)
@@ -45,13 +42,12 @@ class ProjectPullRequest(models.Model):
             # the access rights of the model refuse them all
             return self, refusal[1]
         domain = self.env["ir.rule"]._compute_domain(self._name, operation)
-        if not domain:
+        if domain.is_true():
             return None
-        query = Query(self.env, self._table, self._table_sql)
-        self._apply_ir_rules(query, operation)
         record_ids = tuple(record_id for record_id in self._ids if record_id)
-        query.add_where(SQL("%s IN %s", SQL.identifier(self._table, "id"), record_ids))
-        allowed_ids = {row[0] for row in self.env.execute_query(query.select())}
+        # sudo: the rules' domain is the filter, read as Odoo 19's search reads the read rules
+        self_sudo = self.sudo().with_context(active_test=False)
+        allowed_ids = set(self_sudo.search(Domain("id", "in", record_ids) & domain).ids)
         forbidden = self.browse([record_id for record_id in record_ids if record_id not in allowed_ids])
         if not forbidden:
             return None

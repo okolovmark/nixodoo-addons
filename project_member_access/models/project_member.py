@@ -17,9 +17,7 @@ class ProjectMember(models.Model):
     )
     role = fields.Selection(ROLES, required=True, default="reader")
 
-    _sql_constraints = [
-        ("project_user_unique", "unique(project_id, user_id)", "A user is a member of a project once."),
-    ]
+    _project_user_unique = models.Constraint("unique(project_id, user_id)", "A user is a member of a project once.")
 
     @api.constrains("user_id")
     def _check_user_is_internal(self):
@@ -39,6 +37,7 @@ class ProjectMember(models.Model):
             ._filtered_access("read")
         )
         members = super().create(vals_list)
+        members._flush_project_roles()
         members._ensure_added_by_an_admin(readable_projects)
         return members
 
@@ -54,7 +53,23 @@ class ProjectMember(models.Model):
                     " before lowering theirs."
                 )
             )
-        return super().write(vals)
+        result = super().write(vals)
+        self._flush_project_roles()
+        return result
+
+    def unlink(self):
+        result = super().unlink()
+        self._flush_project_roles()
+        return result
+
+    def _flush_project_roles(self):
+        """Compute and store the role users of the projects now: Odoo 19's search does not flush a
+        stored computed many2many it reaches through a rule's "any", and would read the roles of
+        before."""
+        projects = self.env["project.project"]
+        projects.flush_model(
+            [name for name, field in projects._fields.items() if field.compute == "_compute_role_user_ids"]
+        )
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_last_admin(self):

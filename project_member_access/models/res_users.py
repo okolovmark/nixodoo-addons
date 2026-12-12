@@ -1,5 +1,5 @@
 from odoo import models
-from odoo.osv import expression
+from odoo.fields import Domain
 
 from .project_member import RESTRICTED_ACCESS_MODES
 
@@ -46,9 +46,9 @@ class ResUsers(models.Model):
         project_path = self._get_project_member_access_paths()[model_name][0]
         inside = [(on_path(project_path, "access_mode"), "in", RESTRICTED_ACCESS_MODES)]
         if self._is_system():
-            allow = expression.TRUE_DOMAIN
+            allow = Domain.TRUE
         elif self.share:
-            allow = expression.FALSE_DOMAIN
+            allow = Domain.FALSE
         else:
             allow = self._get_project_member_access_allow(model_name, operation)
 
@@ -56,8 +56,8 @@ class ResUsers(models.Model):
             # Members of a Standard project are kept by Project Administrators, not by everyone.
             return allow
         if grant:
-            return expression.AND([inside, allow])
-        return expression.OR([self._get_project_member_access_outside(model_name), allow])
+            return Domain.AND([inside, allow])
+        return Domain.OR([self._get_project_member_access_outside(model_name), allow])
 
     def _get_project_member_access_paths(self):
         """The model of each rule built here, by the path to its project and to its task: a module
@@ -69,9 +69,9 @@ class ResUsers(models.Model):
         project_path, task_path = self._get_project_member_access_paths()[model_name]
         outside = [(on_path(project_path, "access_mode"), "not in", RESTRICTED_ACCESS_MODES)]
         if project_path:
-            outside = expression.OR([[(project_path, "=", False)], outside])
+            outside = Domain.OR([[(project_path, "=", False)], outside])
         if task_path and self.env[model_name]._fields[task_path].type == "many2many":
-            outside = expression.OR([[(task_path, "=", False)], outside])
+            outside = Domain.OR([[(task_path, "=", False)], outside])
         return outside
 
     def _get_project_member_access_held(self, model_name, role_field_name):
@@ -80,9 +80,9 @@ class ResUsers(models.Model):
 
     def _get_project_member_access_readable(self, model_name):
         if self.has_group("project.group_project_manager"):
-            return expression.TRUE_DOMAIN
+            return Domain.TRUE
         project_path = self._get_project_member_access_paths()[model_name][0]
-        return expression.OR(
+        return Domain.OR(
             [
                 [(on_path(project_path, "access_mode"), "=", "public")],
                 self._get_project_member_access_held(model_name, "member_user_ids"),
@@ -92,7 +92,7 @@ class ResUsers(models.Model):
     def _get_project_member_access_own(self, model_name):
         """The records of model_name that are the user's own: of a task they created, are assigned to or test."""
         task_path = self._get_project_member_access_paths()[model_name][1]
-        return expression.OR(
+        return Domain.OR(
             [
                 [(on_path(task_path, "create_uid"), "=", self.id)],
                 [(on_path(task_path, "user_ids"), "in", [self.id])],
@@ -111,16 +111,16 @@ class ResUsers(models.Model):
             managed = (
                 self._get_project_member_access_outside(model_name)
                 if self.has_group("project.group_project_manager")
-                else expression.FALSE_DOMAIN
+                else Domain.FALSE
             )
-            return expression.OR([self._get_project_member_access_held(model_name, "admin_user_ids"), managed])
+            return Domain.OR([self._get_project_member_access_held(model_name, "admin_user_ids"), managed])
         if model_name in PROJECT_SETTING_MODELS:
             return self._get_project_member_access_held(model_name, "admin_user_ids")
         if model_name == "project.task" and operation in TASK_OPERATION_ROLE_FIELDS:
-            return expression.AND(
+            return Domain.AND(
                 [readable, self._get_project_member_access_held(model_name, TASK_OPERATION_ROLE_FIELDS[operation])]
             )
         own = self._get_project_member_access_own(model_name)
-        return expression.AND(
-            [readable, expression.OR([own, self._get_project_member_access_held(model_name, "editor_user_ids")])]
+        return Domain.AND(
+            [readable, Domain.OR([own, self._get_project_member_access_held(model_name, "editor_user_ids")])]
         )
