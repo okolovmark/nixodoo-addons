@@ -44,9 +44,10 @@ Besides the record rules, a create or a write is refused when:
 * anyone but an assignee of the task, an Editor or an Admin sets its UAT
   users: changes or clears them, creates the task with them or moves it in
   with them;
-* a task enters the project, by its own move or, as a sub-task without a
-  project of its own, by its parent's, and the user is not a Contributor,
-  Editor or Admin of it, or not an Admin when the task has assignees;
+* a task enters the project, by its own move or, as a sub-task that
+  follows its parent, by its parent's or by a new parent, and the user is
+  not a Contributor, Editor or Admin of it, or not an Admin when the task
+  has assignees;
 * a task leaves the project and carries along sub-tasks the user may not
   edit there;
 * in a Private project, a user who is not a member is set as assignee or
@@ -56,16 +57,17 @@ Besides the record rules, a create or a write is refused when:
   project is made Public or Private without an Admin;
 * the project that develops this Odoo is made Private.
 
-A sub-task created without a project of its own, or whose project is
-cleared, follows its parent: Odoo 17 writes the parent's new project on it
-in the same change, as the user, and one refusal refuses the whole change.
-A new parent alone moves no sub-task.
+A sub-task that shows only under its parent (``display_in_project`` off,
+as a sub-task created in its parent's project is) follows its parent's
+project: Odoo moves it into the project its parent moves to, and into the
+project of a new parent it is given, in the same change. Such a move is
+checked as the user's own, and one refusal refuses the whole change.
 
-The next task of a recurrence in a Private project, which Odoo creates when
-the latest task of the recurrence is closed (Done or Canceled), takes only
-the assignees of the task it repeats who are still members of the project,
-and so do its sub-tasks; the others are left out rather than refused, so
-they never refuse the closing.
+The next task of a recurrence in a Private project, which Odoo creates as a
+copy of the latest task of the recurrence when that task is closed (Done or
+Cancelled), takes only the assignees of the task it repeats who are still
+members of the project, and so do its sub-tasks; the others are left out
+rather than refused, so they never refuse the closing.
 
 A member row keeps its project and its user. Members are added by an Admin
 of the project, or by a Project Administrator to a Standard project and as
