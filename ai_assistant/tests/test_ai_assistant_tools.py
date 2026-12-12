@@ -2702,6 +2702,22 @@ class TestAiDenyListSecretsAndReviews(AssistantCase):
             content, is_error = self._call(self.administrator, "fields", model=model)
             self.assertTrue(is_error, model)
 
+    def test_a_kiosk_s_key_and_the_urls_that_carry_a_share_s_token_are_denied(self):
+        tools = self._tools(self.administrator)
+        pairs = [
+            ("res.company", "attendance_kiosk_key"),
+            ("res.company", "attendance_kiosk_url"),
+            ("spreadsheet.dashboard.share", "full_url"),
+        ]
+        installed_pairs = [pair for pair in pairs if pair[0] in self.env and pair[1] in self.env[pair[0]]._fields]
+        if not installed_pairs:
+            self.skipTest("neither hr_attendance nor spreadsheet_dashboard is installed")
+        for model_name, field_name in installed_pairs:
+            self.assertTrue(tools._denied_field(self.env[model_name]._fields[field_name]), field_name)
+            content, is_error = self._search_read(self.administrator, model_name, fields=[field_name])
+            self.assertTrue(is_error, field_name)
+            self.assertIn("%s.%s is on the AI deny list" % (model_name, field_name), content)
+
     def test_tokens_keys_and_passwords_are_denied_wherever_they_are(self):
         tools = self._tools(self.administrator)
         denied_pairs = tools._denied_fields()
@@ -3074,6 +3090,28 @@ class TestAiDenyListSecretsAndReviews(AssistantCase):
         self.assertEqual(body.count("/survey/%s" % REDACTED_TOKEN), 2, body)
         self.assertIn("/rate/%s" % REDACTED_TOKEN, body)
         for token in (survey_token, answer_token, rating_token):
+            self.assertNotIn(token, body)
+            payload, is_error = self._search_read(
+                self.employee, "mail.message", [*this_message, ["body", "ilike", token]], ["id"]
+            )
+            self.assertEqual((payload["records"], is_error), ([], False), token)
+
+    def test_kiosk_and_shared_dashboard_urls_are_redacted_past_their_path(self):
+        kiosk_key, share_token = "made-up-kiosk-4c5d6e", "made-up-share-7f8a9b"
+        message = self.partner.message_post(
+            body=Markup(
+                "<p>AI kiosk /hr_attendance/%s, dashboard /dashboard/share/5/%s and /dashboard/download/5/%s</p>"
+            )
+            % (kiosk_key, share_token, share_token),
+            message_type="comment",
+        )
+        this_message = [["id", "=", message.id]]
+        payload, is_error = self._search_read(self.employee, "mail.message", this_message, ["body"])
+        self.assertFalse(is_error, payload)
+        body = payload["records"][0]["body"]
+        for path in ("/hr_attendance/", "/dashboard/share/", "/dashboard/download/"):
+            self.assertIn(path + REDACTED_TOKEN, body)
+        for token in (kiosk_key, share_token):
             self.assertNotIn(token, body)
             payload, is_error = self._search_read(
                 self.employee, "mail.message", [*this_message, ["body", "ilike", token]], ["id"]
