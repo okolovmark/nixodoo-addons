@@ -406,7 +406,7 @@ class TestReleaseNote(TransactionCase):
             self._create_note(key="PROJ-NONMGR", deployer_id=self.internal_user.id)
         self.assertNotIn(
             self.internal_user,
-            self.env["res.users"].search(self.Note._fields["deployer_id"].get_domain_list(self.Note)),
+            self.env["res.users"].search(self.Note._fields["deployer_id"].get_comodel_domain(self.Note)),
         )
 
     def test_publish_refused_for_non_deployer_and_empty_deployer(self):

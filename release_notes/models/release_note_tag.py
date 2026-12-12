@@ -9,6 +9,4 @@ class ReleaseNoteTag(models.Model):
     name = fields.Char(required=True)
     color = fields.Integer()
 
-    _sql_constraints = [
-        ("name_unique", "unique(name)", "A release note tag with this name already exists."),
-    ]
+    _name_unique = models.Constraint("unique(name)", "A release note tag with this name already exists.")
