@@ -126,7 +126,8 @@ AI_DENY_LIST_FIELDS = (
     # URLs that hold their survey's access token.
     "survey.survey.background_image_url",
     "survey.question.background_image_url",
-    # Hours times an employee's hourly cost on every row, which names no employee (a user at most): denied, not masked.
+    # Hours times an employee's hourly cost on every row, each an employee's: masked by employee (EMPLOYEE_COST_FIELDS)
+    # they would show on no row, so they are denied.
     "hr.timesheet.attendance.report.timesheets_cost",
     "hr.timesheet.attendance.report.attendance_cost",
     "hr.timesheet.attendance.report.cost_difference",
@@ -421,7 +422,7 @@ FIND_MODELS_WHOLE_WORD_MAX_CHARS = 2
 # Stripped from both ends of a word; an inner . or _ stays, for technical names such as hr.employee.credits.
 FIND_MODELS_PUNCTUATION = "?!.:;'\"`()[]{}"
 # Fields of every model, such as ID or Created on: matched by label, they would rank every model.
-FIND_MODELS_BUILTIN_FIELDS = (*models.MAGIC_COLUMNS, "display_name", "__last_update")
+FIND_MODELS_BUILTIN_FIELDS = (*models.MAGIC_COLUMNS, "display_name")
 # As in serial no or PO no: looked for only right after a word that is, since elsewhere it is a negation, and a model
 # it alone matches is left out.
 FIND_MODELS_NUMBER_ABBREVIATION = "no"
