@@ -12,6 +12,9 @@
         "web.assets_backend": [
             "project_timesheet_systray/static/src/**/*",
         ],
+        "web.qunit_suite_tests": [
+            "project_timesheet_systray/static/tests/*_tests.js",
+        ],
     },
     "installable": True,
 }

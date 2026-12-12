@@ -64,7 +64,7 @@ export class TimesheetSystray extends Component {
 
     _callRoute(route, params = {}) {
         // The tab's companies (its URL first), not the cookie's: they decide whether the task opens.
-        return this.rpc(route, { ...params, company_ids: this.company.allowedCompanyIds });
+        return this.rpc(route, { ...params, company_ids: this.company.activeCompanyIds });
     }
 
     async _fetchData() {
