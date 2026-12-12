@@ -3515,9 +3515,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
             salesman, "sale.report", [["order_reference", "in", order_references]], ["order_reference", "margin"]
         )
         self.assertFalse(is_error, payload)
-        report_margins = {
-            (int(row["order_reference"].split(",")[1]), row["margin"]) for row in payload["records"]
-        }
+        report_margins = {(int(row["order_reference"].split(",")[1]), row["margin"]) for row in payload["records"]}
         self.assertEqual(
             report_margins,
             {(costed_order.id, EMPLOYEE_COST_LABEL), (plain_order.id, plain_order.margin)},

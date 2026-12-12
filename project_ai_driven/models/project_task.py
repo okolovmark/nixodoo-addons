@@ -802,4 +802,3 @@ class ProjectTask(models.Model):
             return 100
         user_done_task_ids = user_task_ids.filtered(lambda x: x.state == "done")
         return (len(user_done_task_ids) / len(user_task_ids)) * 100
-
