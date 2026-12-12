@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import { _t } from "@web/core/l10n/translation";
 import { deserializeDateTime, formatDate } from "@web/core/l10n/dates";
 import { ConnectionLostError } from "@web/core/network/rpc_service";
 import { useBus, useService } from "@web/core/utils/hooks";
@@ -162,13 +163,13 @@ export class AiAssistantThread extends Component {
 
     get placeholder() {
         if (!this.modeKey) {
-            return this.env._t("Ask the AI Assistant");
+            return _t("Ask the AI Assistant");
         }
-        return sprintf(this.env._t("Ask %s"), this.props.mode.label);
+        return sprintf(_t("Ask %s"), this.props.mode.label);
     }
 
     fileSize(bytes) {
-        const units = [this.env._t("bytes"), this.env._t("KB"), this.env._t("MB"), this.env._t("GB")];
+        const units = [_t("bytes"), _t("KB"), _t("MB"), _t("GB")];
         let size = bytes;
         let unit = 0;
         while (size >= 1024 && unit < units.length - 1) {
@@ -187,7 +188,7 @@ export class AiAssistantThread extends Component {
         if (file.size > this.props.mode.max_file_bytes) {
             this.notification.add(
                 sprintf(
-                    this.env._t(
+                    _t(
                         "The file %(name)s is %(size)s, larger than the %(max)s that %(mode)s takes. Attach a smaller file."
                     ),
                     {
@@ -348,14 +349,14 @@ export class AiAssistantThread extends Component {
         if (ask.conversationName) {
             title = sprintf(
                 isLost
-                    ? this.env._t('The question for "%s" may not have been sent')
-                    : this.env._t('The question for "%s" was not sent'),
+                    ? _t('The question for "%s" may not have been sent')
+                    : _t('The question for "%s" was not sent'),
                 ask.conversationName
             );
         } else {
             title = isLost
-                ? this.env._t("The question for a new chat may not have been sent")
-                : this.env._t("The question for a new chat was not sent");
+                ? _t("The question for a new chat may not have been sent")
+                : _t("The question for a new chat was not sent");
         }
         this.notification.add(ask.question, {
             title,

@@ -1,6 +1,6 @@
 /** @odoo-module */
 
-import tour from "web_tour.tour";
+import { registry } from "@web/core/registry";
 
 const openApp = [
     {
@@ -13,7 +13,9 @@ const openApp = [
     },
 ];
 
-tour.register("ai_assistant_report_owner_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_report_owner_tour", {
+    test: true,
+    steps: () => [
     ...openApp,
     {
         content: "Open the conversation that built the report",
@@ -58,9 +60,12 @@ tour.register("ai_assistant_report_owner_tour", { test: true }, [
         trigger: '.o_ai_assistant_report:contains("Partners by country"):contains("Shared with 1")',
         run: () => {},
     },
-]);
+],
+});
 
-tour.register("ai_assistant_report_recipient_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_report_recipient_tour", {
+    test: true,
+    steps: () => [
     ...openApp,
     {
         content: "Open My reports",
@@ -78,9 +83,12 @@ tour.register("ai_assistant_report_recipient_tour", { test: true }, [
         extra_trigger: '.o_ai_report_dates:contains("Shared by Olga Owner")',
         run: () => {},
     },
-]);
+],
+});
 
-tour.register("ai_assistant_report_panel_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_report_panel_tour", {
+    test: true,
+    steps: () => [
     {
         content: "Open the quick panel from the systray",
         trigger: ".o_ai_assistant_systray a",
@@ -96,9 +104,12 @@ tour.register("ai_assistant_report_panel_tour", { test: true }, [
         extra_trigger: '.o_ai_assistant_app .o_ai_report_frame[sandbox="allow-scripts"]',
         run: () => {},
     },
-]);
+],
+});
 
-tour.register("ai_assistant_report_admin_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_report_admin_tour", {
+    test: true,
+    steps: () => [
     {
         content: "Open the report in the AI Assistant app",
         trigger: '.o_form_view button[name="action_open"]',
@@ -110,4 +121,5 @@ tour.register("ai_assistant_report_admin_tour", { test: true }, [
         extra_trigger: '.o_ai_assistant_title:contains("Partners by country")',
         run: () => {},
     },
-]);
+],
+});

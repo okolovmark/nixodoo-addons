@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import { _t } from "@web/core/l10n/translation";
 import { Dialog } from "@web/core/dialog/dialog";
 import { useAutofocus, useService } from "@web/core/utils/hooks";
 
@@ -15,7 +16,7 @@ export class AskAiDialog extends Component {
     }
 
     get title() {
-        return this.env._t("Ask AI");
+        return _t("Ask AI");
     }
 
     get canAsk() {
@@ -39,7 +40,7 @@ export class AskAiDialog extends Component {
         }
         this.props.onAsked();
         this.notification.add(
-            this.env._t("The AI Assistant is answering: the answer will appear in the chatter."),
+            _t("The AI Assistant is answering: the answer will appear in the chatter."),
             { type: "info" }
         );
         this.props.close();

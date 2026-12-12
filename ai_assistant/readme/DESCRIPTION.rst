@@ -720,7 +720,7 @@ model writes:
   tie page elements, by id, to the data: single figures (the first, last,
   sum, average, minimum, maximum or count of a column, optionally of the rows
   matching a value), tables (columns, a limit, a total row) and Chart.js
-  2.9.4 charts (bar, horizontal bar, line, pie, doughnut, stacked or not).
+  4.3.0 charts (bar, horizontal bar, line, pie, doughnut, stacked or not).
 
 ``report_run`` runs the specification as the employee through the same tools
 and returns all its data; past ``report_max_tokens`` (about two characters of

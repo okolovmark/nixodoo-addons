@@ -1,8 +1,10 @@
 /** @odoo-module **/
 
+import { _t } from "@web/core/l10n/translation";
 import { RPCError } from "@web/core/network/rpc_service";
 import { patch } from "@web/core/utils/patch";
-import { Record } from "@web/views/basic_relational_model";
+import { Record } from "@web/model/relational_model/record";
+import { FetchRecordError } from "@web/model/relational_model/utils";
 import { FormController } from "@web/views/form/form_controller";
 import { getDefaultConfig, View } from "@web/views/view";
 import { CallbackRecorder, useCallbackRecorder } from "@web/webclient/actions/action_hook";
@@ -32,20 +34,14 @@ function draftReadRefusal(error) {
         return null;
     }
     const { cause } = error;
-    // The legacy model rejects with nothing on a record it reads no more.
-    if (cause === undefined) {
+    // Odoo 17's model raises this on a record it reads no more.
+    if (cause instanceof FetchRecordError) {
         return "";
     }
-    const rpcError = cause?.legacy ? cause.message : cause;
-    if (!(rpcError instanceof RPCError && READ_REFUSALS.includes(rpcError.exceptionName))) {
+    if (!(cause instanceof RPCError && READ_REFUSALS.includes(cause.exceptionName))) {
         return null;
     }
-    if (cause.legacy) {
-        // The legacy model's RPCs reject with the error under `message`, and again past the form: their event,
-        // prevented, keeps Odoo from showing that rejection in an error dialog.
-        cause.event.preventDefault();
-    }
-    return rpcError.data?.message || "";
+    return cause.data?.message || "";
 }
 
 /** The draft's form. A form that fails to load tells the pane, which says so in a render of its own; an error
@@ -147,7 +143,7 @@ export class AiAssistantDraft extends Component {
 
     /** No save runs, no dialog is open in the page, and the form on screen runs no button. */
     get isIdle() {
-        if (this.saving || document.querySelector(".o_dialog_container .modal")) {
+        if (this.saving || document.querySelector(".o_dialog .modal")) {
             return false;
         }
         return [...this.controllers].every((controller) => !controller.isAiAssistantButtonRunning);
@@ -156,7 +152,7 @@ export class AiAssistantDraft extends Component {
     /** The form's record holds no change, a value left invalid included (Odoo marks the record dirty for one); read
      * once the form has applied its input. */
     get isClean() {
-        return [...this.controllers].every(({ model }) => !model.root.isDirty);
+        return [...this.controllers].every(({ model }) => !model.root.dirty);
     }
 
     /** Load the draft of `props` if the pane is idle and the form clean once it has applied what is typed in it and
@@ -171,7 +167,7 @@ export class AiAssistantDraft extends Component {
         if (!this.idleChecks) {
             this.focusedBeforeChecks = document.activeElement;
         }
-        const inputApplied = Promise.all([...this.controllers].map(({ model }) => model.root.askChanges()));
+        const inputApplied = Promise.all([...this.controllers].map(({ model }) => model._askChanges()));
         this.idleChecks++;
         this.updateInert();
         try {
@@ -182,9 +178,8 @@ export class AiAssistantDraft extends Component {
                     Promise.reject(error);
                 }
             });
-            // A date typed and not applied: its field takes no part in askChanges(), only in the form's dirty flag.
-            const holdsTypedText = [...this.controllers].some(({ state }) => state.fieldIsDirty);
-            if (this.isIdle && this.isClean && !holdsTypedText) {
+            // Odoo 17's _askChanges applies a typed date too, which then marks the record dirty.
+            if (this.isIdle && this.isClean) {
                 this.showForm(props);
             }
         } finally {
@@ -242,7 +237,7 @@ export class AiAssistantDraft extends Component {
         if (form !== this.form) {
             return;
         }
-        const deletedMessage = this.env._t("It may have been deleted, or you may no longer have access to it.");
+        const deletedMessage = _t("It may have been deleted, or you may no longer have access to it.");
         Object.assign(this, {
             form: null,
             mountedForm: null,
@@ -291,9 +286,11 @@ export class AiAssistantDraft extends Component {
                 resId: props.draft.id,
                 preventCreate: true,
                 display: { controlPanel: { "top-right": false, "bottom-right": false } },
-                saveRecord: (record) => this.runSave(() => record.save()),
+                saveRecord: (record, params) => this.runSave(() => record.save(params)),
                 onSave: () => this.onFormSettled(),
                 onDiscard: () => this.onFormSettled(),
+                // Odoo 17's View takes the callback recorders from its props, not from the env
+                __beforeLeave__: this.formCallbacks,
             },
             onLoaded: () => this.onFormLoaded(form),
             onLoadFailed: (refusal) => this.onFormLoadFailed(form, refusal),
@@ -304,9 +301,8 @@ export class AiAssistantDraft extends Component {
     /** Apply the text typed in the form that its record does not hold yet, as Odoo's own pager does before it
      * saves: the form's beforeLeave reads the record's changes without asking the fields for theirs. */
     applyInput() {
-        const proms = [];
-        this.env.bus.trigger("RELATIONAL_MODEL:NEED_LOCAL_CHANGES", { proms });
-        return Promise.all(proms);
+        // Odoo 17 asks the fields of each form's model on that model's own bus
+        return Promise.all([...this.controllers].map(({ model }) => model._askChanges()));
     }
 
     /** Save the form's changes; false when they could not be saved, which keeps the user on the draft. */
@@ -368,9 +364,9 @@ AiAssistantDraft.props = {
 
 /** The draft pane's form, the one form whose env holds `aiAssistantDraftSave`. On screen, the pane knows it; a
  * button saves the record through the pane, as the form's own Save does, and runs until its action has ended. */
-patch(FormController.prototype, "ai_assistant.draft_form", {
+patch(FormController.prototype, {
     setup() {
-        this._super(...arguments);
+        super.setup(...arguments);
         const controllers = this.env.aiAssistantDraftControllers;
         if (controllers) {
             onMounted(() => controllers.add(this));
@@ -382,9 +378,9 @@ patch(FormController.prototype, "ai_assistant.draft_form", {
         const saveDraft = this.env.aiAssistantDraftSave;
         // "save" saves through the pane's saveRecord and "cancel" saves nothing; neither runs an action of its own.
         if (!saveDraft || ["save", "cancel"].includes(clickParams.special)) {
-            return this._super(clickParams);
+            return super.beforeExecuteActionButton(clickParams);
         }
-        const executeButton = this._super;
+        const executeButton = (...superArgs) => super.beforeExecuteActionButton(...superArgs);
         this.isAiAssistantButtonRunning = true;
         const saving = saveDraft(() => executeButton(clickParams));
         // Odoo runs no action, nor afterExecuteActionButton, past a save that fails or throws.
@@ -409,19 +405,19 @@ patch(FormController.prototype, "ai_assistant.draft_form", {
                 this.props.onDiscard(this.model.root);
             }
         }
-        return this._super(clickParams);
+        return super.afterExecuteActionButton(clickParams);
     },
 });
 
 /** The record of the draft pane's form saves through the pane, whoever asks: a statusbar click or a widget that
  * saves at once would otherwise save it beside the pane's saves. */
-patch(Record.prototype, "ai_assistant.draft_record", {
+patch(Record.prototype, {
     save(...args) {
         const saveDraft = this.model.root === this && this.model.env.aiAssistantDraftSave;
         if (!saveDraft) {
-            return this._super(...args);
+            return super.save(...args);
         }
-        const saveRecord = this._super;
+        const saveRecord = (...superArgs) => super.save(...superArgs);
         return saveDraft(() => saveRecord(...args));
     },
 });

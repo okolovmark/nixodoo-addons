@@ -35,7 +35,7 @@
   closed as *Unavailable* without a note on the record: only the asker learns
   of it, from a notification shown while they have Odoo open.
 * An AI report page holds no images, SVG, links or fonts of its own, and
-  its charts are those of Chart.js 2.9.4.
+  its charts are those of Chart.js 4.3.0.
 * A URL token is recognised as a parameter whose name ends in ``token``,
   a portal link's ``hash`` beside its ``pid``, or the rest of a URL past a
   path of ``_url_token_paths``: a token under another parameter name or

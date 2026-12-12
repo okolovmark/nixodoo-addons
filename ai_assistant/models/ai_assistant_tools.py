@@ -113,9 +113,9 @@ AI_DENY_LIST_FIELDS = (
     "website.plausible_shared_key",
     "website.google_maps_api_key",
     "sign.request.share_link",
-    "mail.channel.uuid",
-    "mail.channel.invitation_url",
-    # A stored copy of mail.channel.uuid.
+    "discuss.channel.uuid",
+    "discuss.channel.invitation_url",
+    # A stored copy of discuss.channel.uuid.
     "im_livechat.report.channel.uuid",
     # A Discuss meeting's URL ends with the event's access token.
     "calendar.event.videocall_location",
@@ -165,8 +165,8 @@ NAME_COPY_FIELDS = {
     ("mail.activity", "res_name"): ("res_model", "res_id"),
     ("rating.rating", "res_name"): ("res_model", "res_id"),
     ("rating.rating", "parent_res_name"): ("parent_res_model", "parent_res_id"),
-    ("mail.tracking.value", "old_value_char"): ("field.relation", "old_value_integer"),
-    ("mail.tracking.value", "new_value_char"): ("field.relation", "new_value_integer"),
+    ("mail.tracking.value", "old_value_char"): ("field_id.relation", "old_value_integer"),
+    ("mail.tracking.value", "new_value_char"): ("field_id.relation", "new_value_integer"),
 }
 # Texts of a message, or of a mail by its message, that Odoo writes the display name of the message's record into, as
 # the composer's "Re: <name>" subject or the assigned activity's notice: each occurrence masked (`_hidden_names`); a
@@ -185,39 +185,31 @@ MESSAGE_PREVIEW_CHARS = {"preview": 190, "description": 30}
 # The fields a name search coded in a model's `_name_search` reads besides its `_rec_names_search` or `_rec_name`
 # (`_name_search_paths`), without a context key that widens it; at the code's path and line.
 NAME_SEARCH_FIELDS = {
-    "account.account": ("code",),  # addons/account/models/account_account.py:553
-    "account.group": ("code_prefix_start",),  # addons/account/models/account_account.py:815
-    "account.tax": (),  # addons/account/models/account_tax.py:208
-    "chatbot.script.answer": ("script_step_id.message",),  # addons/im_livechat/models/chatbot_script_answer.py:41
+    "account.account": ("code",),  # addons/account/models/account_account.py:574
+    "account.group": ("code_prefix_start",),  # addons/account/models/account_account.py:849
+    "account.tax": (),  # addons/account/models/account_tax.py:439
+    "chatbot.script.answer": ("script_step_id.message",),  # addons/im_livechat/models/chatbot_script_answer.py:39
+    "fleet.vehicle.model": ("brand_id.name",),  # addons/fleet/models/fleet_vehicle_model.py:50
     "l10n_eg_edi.activity.type": ("code",),  # addons/l10n_eg_edi_eta/models/eta_activity_type.py:17
-    # addons/l10n_id_efaktur_coretax/models/product_code.py:21
+    # addons/l10n_id_efaktur_coretax/models/product_code.py:20
     "l10n_id_efaktur_coretax.product.code": ("description",),
-    "mail.template": (),  # addons/event/models/mail_template.py:12
-    "maintenance.equipment": (),  # addons/maintenance/models/maintenance.py:104
-    "product.product": ("default_code", "barcode"),  # addons/product/models/product_product.py:498
-    # addons/product/models/product_template.py:498, by the variants' name search
+    "maintenance.equipment": (),  # addons/maintenance/models/maintenance.py:142
+    "product.product": ("default_code", "barcode"),  # addons/product/models/product_product.py:543
+    # addons/product/models/product_template.py:549, by the variants' name search
     "product.template": ("product_variant_ids.default_code", "product_variant_ids.barcode"),
-    "project.pull.request": ("repository", "number"),  # project_ai_driven/models/project_pull_request.py:117
-    "project.tags": (),  # addons/project/models/project.py:2852
-    "res.bank": ("bic",),  # odoo/addons/base/models/res_bank.py:41
-    "res.company": (),  # odoo/addons/base/models/res_company.py:174
-    "res.country": ("code",),  # odoo/addons/base/models/res_country.py:84
-    "res.country.state": ("code", "country_id.name", "country_id.code"),  # odoo/addons/base/models/res_country.py:177
-    "res.currency.rate": (),  # odoo/addons/base/models/res_currency.py:472
-    "res.partner.category": (),  # odoo/addons/base/models/res_partner.py:157
-    "res.users": ("login",),  # odoo/addons/base/models/res_users.py:757
-    "sale.order": (),  # addons/sale_expense/models/sale_order.py:16
-    "sms.template": (),  # addons/event_sms/models/sms_template.py:12
-    "stock.picking.type": ("warehouse_id.name",),  # addons/stock/models/stock_picking.py:182
+    "project.pull.request": ("repository", "number"),  # project_ai_driven/models/project_pull_request.py:116
+    "project.tags": (),  # addons/project/models/project_tags.py:63
+    "res.bank": ("bic",),  # odoo/addons/base/models/res_bank.py:42
+    "res.company": (),  # odoo/addons/base/models/res_company.py:200
+    "res.country": ("code",),  # odoo/addons/base/models/res_country.py:85
+    "res.country.state": ("code", "country_id.name", "country_id.code"),  # odoo/addons/base/models/res_country.py:172
+    "res.currency.rate": (),  # odoo/addons/base/models/res_currency.py:479
+    "res.partner.category": (),  # odoo/addons/base/models/res_partner.py:159
+    # odoo/addons/base/models/res_users.py:785, whose results addons/web/models/res_users.py:11 reorders
+    "res.users": ("login",),
+    "sale.order": (),  # addons/sale_expense/models/sale_order.py:15
+    "stock.picking.type": ("warehouse_id.name",),  # addons/stock/models/stock_picking.py:259
     "website.route": (),  # addons/website/models/website_rewrite.py:23
-}
-# The fields a model's own `name_get` builds its display name from besides its `_rec_name`, which Odoo 16 declares no
-# depends for (`_denied_name_sources_for`): those that link into a model of the AI deny list, or that it may deny
-# through deny_fields_extra; at the code's path and line.
-NAME_GET_SOURCES = {
-    "mail.channel.member": ("partner_id.name", "guest_id.name"),  # addons/mail/models/mail_channel_member.py:63
-    "product.product": ("default_code",),  # addons/product/models/product_product.py:418
-    "product.template": ("default_code",),  # addons/product/models/product_template.py:491
 }
 # Rows that are one contact's own, by the link naming it: a private address's stay out.
 PARTNER_ROW_LINKS = {"mail.followers": "partner_id", "mail.notification": "res_partner_id"}
@@ -225,7 +217,7 @@ PARTNER_ROW_LINKS = {"mail.followers": "partner_id", "mail.notification": "res_p
 # masked with it. Related fields, texts computed from a contact and a display_name named by one are found alone.
 PARTNER_COPY_FIELDS = {
     ("mail.message", "email_from"): "author_id",
-    ("mail.channel.member", "display_name"): "partner_id",
+    ("discuss.channel.member", "display_name"): "partner_id",
     ("mail.mail", "email_to"): "recipient_ids",
     ("survey.user_input", "email"): "partner_id",
     ("sms.sms", "number"): "partner_id",
@@ -985,7 +977,7 @@ REPORT_TOOL_DEFINITIONS = [
         " in a sandbox with no network, where nothing outside the page loads. Its figures, tables and charts come from the bindings: give an element an id, such as"
         ' <div id="sales-chart"></div>, and bind it to a dataset; Odoo\'s renderer fills it from the data on every'
         " view and after each Refresh. Never type a figure into the page except in the conclusions, which quote the"
-        " data report_run returned. Charts are Chart.js 2.9.4. Make the page readable 375 px wide and on a desktop,"
+        " data report_run returned. Charts are Chart.js 4.3.0. Make the page readable 375 px wide and on a desktop,"
         " in the language of the question. Your whole reply, page and bindings included, is capped at"
         " {claude_max_tokens} tokens: keep them compact.",
         # Not strict: the API refuses its compiled grammar as too large (400); report_spec validates the input.
@@ -1732,27 +1724,10 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _find_private_address_ids(self):
-        """The contacts of type private, the employees' home addresses that are no user's own contact, whatever
-        their type, and the contacts under either, which carry its name and may copy its street."""
-        Partner = self.env["res.partner"].sudo().with_context(active_test=False)
-        home_partners = (
-            self.env["hr.employee"]
-            .sudo()
-            .with_context(active_test=False)
-            .search([("address_home_id", "!=", False)])
-            .address_home_id
-        )
-        user_partners = (
-            self.env["res.users"]
-            .sudo()
-            .with_context(active_test=False)
-            .search([("partner_id", "in", home_partners.ids)])
-            .partner_id
-        )
-        private_partners = Partner.search([("type", "=", "private")]) | (home_partners - user_partners)
-        if not private_partners:
-            return []
-        return sorted(Partner.search([("id", "child_of", private_partners.ids)]).ids)
+        """None: Odoo 17 keeps an employee's private address in the employee's own fields (private_street,
+        private_email and the like), which go by the employee rule, and has no contact of type private. A module
+        that keeps private addresses as contacts again overrides this."""
+        return []
 
     @api.model
     def _deny_row_domain(self, model_name):
@@ -1838,6 +1813,12 @@ class AiAssistantTools(models.AbstractModel):
         return self._call_cached(("shown_preview_message_ids", self.env.uid), find_ids)
 
     @api.model
+    def _tracking_field_type(self, tracking):
+        """The type of the field a tracked change is of, as Odoo 17's chatter formats it: from the field, or from
+        the information kept of a field since removed."""
+        return tracking.field_id.ttype or (tracking.field_info or {}).get("type")
+
+    @api.model
     def _hidden_tracking_domain(self):
         """The tracked changes that stay out, on whichever record they are posted, as a domain on
         mail.tracking.value: those of every field of a denied model, whose changes Odoo posts on another record too
@@ -1846,7 +1827,7 @@ class AiAssistantTools(models.AbstractModel):
             self.env["ir.model.fields"], [("model", "in", sorted(self._denied_model_names()))]
         )
         return expression.AND(
-            [[("field", "not in", denied_model_fields)], [("field", "not in", self._hidden_tracking_field_ids())]]
+            [[("field_id", "not in", denied_model_fields)], [("field_id", "not in", self._hidden_tracking_field_ids())]]
         )
 
     @api.model
@@ -2539,8 +2520,11 @@ class AiAssistantTools(models.AbstractModel):
                 # Odoo's own: from roots that are no private address, an ancestor is none either, and a contact's
                 # own hierarchy is matched on the contact, whose row filter applies.
                 return [(link, operator, value)]
-            # A private address under a public root never matches, member by member on an x2many.
+            # A private address under a public root never matches, member by member on an x2many. Through a
+            # many2one archived members too, as Odoo 17 walks that hierarchy (child_of_domain).
             Members = self.env["res.partner"].with_context(**search_context)
+            if field.type == "many2one":
+                Members = Members.with_context(active_test=False)
             return [(link, "in", Members._search([("id", "child_of", value), ("id", "not in", private_ids)]))]
         is_negative = operator in expression.NEGATIVE_TERM_OPERATORS
         positive_operator = expression.TERM_OPERATORS_NEGATION[operator] if is_negative else operator
@@ -3593,12 +3577,12 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _has_rows(self, Model, domain, is_grouped=False):
         """Whether the call reads a row of `Model` that matches `domain`, as the employee: a read_group those its
-        `_read_group_raw` reads, mail.message's past its search, open to an administrator; a search those its
+        `_read_group` reads, mail.message's past its search, open to an administrator; a search those its
         `_search` returns, which mail.message and mail.activity filter after their SQL, so under no limit. A refusal
         decided on any other row would tell the employee of a row they may not read."""
         if is_grouped:
-            groups = Model._read_group_raw(domain, ["__count"], [], lazy=False)
-            return bool(groups and groups[0]["__count"])
+            ((count,),) = Model._read_group(domain, [], ["__count"])
+            return bool(count)
         rows = Model._search(domain)
         if not isinstance(rows, Query):
             return bool(rows)
@@ -3983,22 +3967,35 @@ class AiAssistantTools(models.AbstractModel):
         )
 
     @api.model
-    def _name_get_sources(self):
-        """NAME_GET_SOURCES: a module whose model builds its display name in its own `name_get` adds its fields."""
-        return NAME_GET_SOURCES
+    def _display_name_sources(self):
+        """{model: paths} of the fields each model builds its display name from besides its `_rec_name`: the
+        depends of its `display_name`, which Odoo 17 computes in `_compute_display_name`."""
+        field_depends = self.env.registry.field_depends
+        sources = {}
+        for model_name in self.env.registry:
+            Model = self.env[model_name]
+            if Model._abstract:
+                continue
+            paths = tuple(
+                path for path in field_depends.get(Model._fields["display_name"], ()) if path != Model._rec_name
+            )
+            if paths:
+                sources[model_name] = paths
+        return sources
 
     @api.model
     def _denied_name_sources(self):
         """See `_denied_name_sources_for`."""
         return self._denied_name_sources_for(
-            self._deny_patterns(), self._deny_field_patterns(), frozendict(self._name_get_sources())
+            self._deny_patterns(), self._deny_field_patterns(), frozendict(self._display_name_sources())
         )
 
     @tools.ormcache("model_patterns", "field_patterns", "name_get_sources")
     def _denied_name_sources_for(self, model_patterns, field_patterns, name_get_sources):
         """{model: ((path, target), ...)} of the models whose display name Odoo builds from a denied record or
-        field, by the paths of `_rec_name` and `name_get_sources`, as a discuss member's from its guest's name or a
-        product's from its internal reference: target None for a link into a denied model, False for a denied
+        field, by the paths of `_rec_name` and `name_get_sources` (`_display_name_sources`), as a discuss member's
+        from its guest's name or a product's from its internal reference: target None for a link into a denied
+        model, False for a denied
         field, or the model of a linked record whose own display name is built so, or is one of
         `_denied_name_models`."""
         denied_models = self._denied_model_names_for(model_patterns)
@@ -4401,11 +4398,15 @@ class AiAssistantTools(models.AbstractModel):
                 self._check_not_masked_name_copy(model, match.group(1), search_domain, is_grouped=True)
                 self._check_not_masked_text(model, match.group(1))
                 self._check_not_structured(model, match.group(1))
+                if match.group(1) not in groupby:
+                    # Odoo 16 ignored such a term, Odoo 17 refuses it: checked as before, left out as before.
+                    continue
             order_terms.append(term.strip())
         orderby = ",".join(order_terms)
         if not orderby and partner_groupby:
-            # read_group sorts by its groupby by default, a contact by its name: by the contact's id instead.
-            orderby = ",".join(f"{spec}.id" if spec in partner_groupby else spec for spec in groupby)
+            # read_group sorts by its groupby by default, a contact by its name: by the contact's id instead, the
+            # smallest of the group's, which is the group's own.
+            orderby = ",".join(f"{spec}:min" if spec in partner_groupby else spec for spec in groupby)
         max_rows = self._max_rows()
         limit = min(limit, max_rows) if limit > 0 else max_rows
         groups = Model.read_group(
@@ -4823,12 +4824,18 @@ class AiAssistantTools(models.AbstractModel):
                     ],
                     "changes": [
                         {
-                            "field": tracking.field_desc,
+                            "field": tracking.field_id.field_description or (tracking.field_info or {}).get("desc"),
                             "old": self._without_url_tokens_in(
-                                shown_copies["old_value_char"].get(tracking.id, tracking._get_old_display_value()[0])
+                                shown_copies["old_value_char"].get(
+                                    tracking.id,
+                                    tracking._format_display_value(self._tracking_field_type(tracking), new=False)[0],
+                                )
                             ),
                             "new": self._without_url_tokens_in(
-                                shown_copies["new_value_char"].get(tracking.id, tracking._get_new_display_value()[0])
+                                shown_copies["new_value_char"].get(
+                                    tracking.id,
+                                    tracking._format_display_value(self._tracking_field_type(tracking), new=True)[0],
+                                )
                             ),
                         }
                         for tracking in message_trackings

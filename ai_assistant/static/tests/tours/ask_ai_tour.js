@@ -1,13 +1,15 @@
 /** @odoo-module */
 
-import tour from "web_tour.tour";
+import { registry } from "@web/core/registry";
 
 import { typeQuestion } from "@ai_assistant/../tests/tours/ai_assistant_mode_tour";
 
-tour.register("ai_assistant_ask_ai_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_ask_ai_tour", {
+    test: true,
+    steps: () => [
     {
         content: "Open Ask AI from the chatter",
-        trigger: ".o_ChatterTopbar_buttonAskAi",
+        trigger: ".o-mail-Chatter-askAi",
     },
     {
         content: "Write the question",
@@ -22,15 +24,19 @@ tour.register("ai_assistant_ask_ai_tour", { test: true }, [
     },
     {
         content: "The question is a note in the chatter",
-        trigger: '.o_Message:contains("Who is the contact person of this company?")',
+        trigger: '.o-mail-Message:contains("Who is the contact person of this company?")',
         run: () => {},
     },
-]);
+],
+});
 
-tour.register("ai_assistant_ask_ai_hidden_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_ask_ai_hidden_tour", {
+    test: true,
+    steps: () => [
     {
         content: "The chatter of the assistants' own record offers no Ask AI",
-        trigger: ".o_ChatterTopbar:has(.o_ChatterTopbar_buttonLogNote):not(:has(.o_ChatterTopbar_buttonAskAi))",
+        trigger: ".o-mail-Chatter-topbar:has(.o-mail-Chatter-logNote):not(:has(.o-mail-Chatter-askAi))",
         run: () => {},
     },
-]);
+],
+});

@@ -3,11 +3,11 @@
 import { formatDate } from "@web/core/l10n/dates";
 import { ConnectionLostError, RPCError } from "@web/core/network/rpc_service";
 import { registry } from "@web/core/registry";
-import { patch, unpatch } from "@web/core/utils/patch";
-import { Record } from "@web/views/basic_relational_model";
+import { patch } from "@web/core/utils/patch";
+import { Record } from "@web/model/relational_model/record";
+import { RelationalModel } from "@web/model/relational_model/relational_model";
 import { FormController } from "@web/views/form/form_controller";
 import { View } from "@web/views/view";
-import tour from "web_tour.tour";
 import { templates } from "@web/core/assets";
 
 import { App } from "@odoo/owl";
@@ -17,6 +17,10 @@ import { AiAssistantThread } from "@ai_assistant/components/ai_assistant_thread/
 import { AiAssistantDraft } from "@ai_assistant/components/ai_assistant_draft/ai_assistant_draft";
 
 import { Component, onWillStart } from "@odoo/owl";
+
+let unpatch_ai_assistant_mode_tour_broken_input = null;
+
+let unpatch_ai_assistant_mode_tour_broken_save = null;
 
 function isShown(selector) {
     const element = document.querySelector(selector);
@@ -84,7 +88,7 @@ const GENERAL_LINE = "Ask about your data or how Odoo works here.";
 // The widget the contact form of the Owl-error test shows, whose template is missing.
 class MissingTemplateField extends Component {}
 MissingTemplateField.template = MISSING_TEMPLATE;
-registry.category("fields").add("ai_assistant_mode_tour_missing_template", MissingTemplateField);
+registry.category("fields").add("ai_assistant_mode_tour_missing_template", { component: MissingTemplateField });
 
 const PANE = ".o_ai_assistant_app .o_ai_assistant_draft";
 const BANNER = `${PANE} .o_ai_assistant_draft_waiting`;
@@ -113,9 +117,9 @@ let draftLoadHold = null;
 
 // A form the pane sets up while `holdDraftLoad` holds waits for releaseDraftLoad(), and so does one the app's render
 // sets up anew while the first loads.
-patch(View.prototype, "ai_assistant.mode_tour_view", {
+patch(View.prototype, {
     setup() {
-        this._super(...arguments);
+        super.setup(...arguments);
         if (this.env.aiAssistantDraftSave && draftLoadHold) {
             const { promise } = draftLoadHold;
             document.body.classList.add("o_ai_assistant_tour_load_held");
@@ -141,9 +145,9 @@ function releaseDraftLoad() {
 // The draft pane set up last, whose state a tour reads.
 let draftPane = null;
 
-patch(AiAssistantDraft.prototype, "ai_assistant.mode_tour_draft", {
+patch(AiAssistantDraft.prototype, {
     setup() {
-        this._super(...arguments);
+        super.setup(...arguments);
         draftPane = this;
     },
 });
@@ -258,9 +262,9 @@ function holdButtonMethod() {
 
 /** Make the next save of a form throw, as one whose request fails outside the form's own save dialog. */
 function breakNextDraftSave() {
-    patch(FormController.prototype, "ai_assistant.mode_tour_broken_save", {
+    unpatch_ai_assistant_mode_tour_broken_save = patch(FormController.prototype, {
         async beforeLeave() {
-            unpatch(FormController.prototype, "ai_assistant.mode_tour_broken_save");
+            unpatch_ai_assistant_mode_tour_broken_save();
             const error = new RPCError("The save broke.");
             error.exceptionName = "odoo.exceptions.UserError";
             error.data = { name: error.exceptionName, message: "The save broke.", arguments: ["The save broke."] };
@@ -271,9 +275,9 @@ function breakNextDraftSave() {
 
 /** Make the next record's apply of what is typed in its form fail with an Error, as a field's broken code would. */
 function breakNextInputApply() {
-    patch(Record.prototype, "ai_assistant.mode_tour_broken_input", {
-        askChanges() {
-            unpatch(Record.prototype, "ai_assistant.mode_tour_broken_input");
+    unpatch_ai_assistant_mode_tour_broken_input = patch(RelationalModel.prototype, {
+        _askChanges() {
+            unpatch_ai_assistant_mode_tour_broken_input();
             return Promise.reject(new Error("The input broke."));
         },
     });
@@ -304,19 +308,12 @@ let draftLeaves = 0;
 
 /** Count in draftLeaves the leaves of a form from now on, each save the app or the pane asks of the draft's. */
 function countDraftLeaves() {
-    patch(FormController.prototype, "ai_assistant.mode_tour_counted_leave", {
+    patch(FormController.prototype, {
         beforeLeave() {
             draftLeaves++;
-            return this._super(...arguments);
+            return super.beforeLeave(...arguments);
         },
     });
-}
-
-/** Whether the error the console gets is the lost connection's: the error service logs it, with no traceback, while
- * it handles the legacy model's rejection, which holds the error under `message`. */
-function isConnectionLostLogged() {
-    const reason = window.event?.reason;
-    return Boolean(reason?.legacy && reason.message instanceof ConnectionLostError);
 }
 
 /** Whether the error the console gets is a rejection by a lost connection, as the error service logs it. */
@@ -327,15 +324,9 @@ export function isConnectionLostRejected() {
 
 /** Make the next read of a contact fail as a lost connection does. */
 function loseConnectionOnNextDraftLoad() {
-    const { services } = odoo.__WOWL_DEBUG__.root.env;
-    const rpc = services.rpc;
-    services.rpc = function (route, params, ...args) {
-        if (params && params.model === "res.partner" && params.method === "read" && services.rpc !== rpc) {
-            services.rpc = rpc;
-            return Promise.reject(new ConnectionLostError());
-        }
-        return rpc.call(this, route, params, ...args);
-    };
+    // Odoo 17's orm keeps the rpc it started with: the request itself fails, as on a lost connection.
+    const release = holdMethodCall("web_read", "lost_load");
+    release(true);
 }
 
 /** Fail unless the pane shows no form and says, with no more, that the draft could not be opened. */
@@ -363,7 +354,7 @@ function holdDraftSave(marker = "o_ai_assistant_tour_save_held") {
     });
     XMLHttpRequest.prototype.send = function (body) {
         const request = typeof body === "string" ? body : "";
-        if (request.includes('"model":"res.partner"') && request.includes('"method":"write"')) {
+        if (request.includes('"model":"res.partner"') && request.includes('"method":"web_save"')) {
             draftWrites.push(request);
             document.body.classList.add(marker);
             released.then(() => send.call(this, body));
@@ -436,7 +427,7 @@ export function typeQuestion(text, send = ".o_ai_assistant_app .o_ai_assistant_s
 const openedInTheMode = [
     {
         content: "The app opens in the mode, under its label",
-        trigger: '.o_ai_assistant_app > .o_control_panel .breadcrumb:contains("Test drafting")',
+        trigger: '.o_ai_assistant_app > .o_control_panel .o_last_breadcrumb_item:contains("Test drafting")',
         run: () => {},
     },
     {
@@ -470,7 +461,9 @@ const openedInTheMode = [
     },
 ];
 
-tour.register("ai_assistant_mode_draft_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_draft_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "The draft's form shows beside the thread",
@@ -480,7 +473,7 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
             if (isShown(".o_ai_assistant_draft_toggle")) {
                 throw new Error("A desktop shows the chat or draft toggle.");
             }
-            const chatter = document.querySelector(".o_ai_assistant_draft .o_FormRenderer_chatterContainer");
+            const chatter = document.querySelector(".o_ai_assistant_draft .o-mail-Form-chatter");
             if (!chatter || chatter.offsetParent) {
                 throw new Error("The draft's form shows its chatter in the pane.");
             }
@@ -609,9 +602,12 @@ tour.register("ai_assistant_mode_draft_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
-tour.register("ai_assistant_mode_send_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_send_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Type in the draft's name, the field focused, and a tool sets the draft again",
@@ -698,9 +694,12 @@ tour.register("ai_assistant_mode_send_tour", { test: true }, [
         extra_trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
         run: () => {},
     },
-]);
+],
+});
 
-tour.register("ai_assistant_mode_send_while_saving_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_send_while_saving_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Attach a file to a question",
@@ -762,7 +761,8 @@ tour.register("ai_assistant_mode_send_while_saving_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 function checkTexts(selector, expected) {
     const texts = [...document.querySelectorAll(`.o_ai_assistant_app .o_ai_assistant_intro ${selector}`)].map(
@@ -942,7 +942,9 @@ async function checkSecondThread() {
     document.body.classList.add("o_ai_assistant_tour_second_thread_checked");
 }
 
-tour.register("ai_assistant_mode_intro_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_intro_tour", {
+    test: true,
+    steps: () => [
     {
         content: "A new chat beside the list introduces the mode",
         trigger: '.o_ai_assistant_app .o_ai_assistant_intro .o_ai_assistant_intro_label:contains("Test drafting")',
@@ -962,9 +964,12 @@ tour.register("ai_assistant_mode_intro_tour", { test: true }, [
         run: () => {},
     },
     ...pickAnExample,
-]);
+],
+});
 
-tour.register("ai_assistant_mode_plain_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_plain_tour", {
+    test: true,
+    steps: () => [
     {
         content: "A new chat in a mode without an intro shows the icon and the mode's name alone",
         trigger: '.o_ai_assistant_app .o_ai_assistant_empty .o_ai_assistant_mode_name:contains("Test plain")',
@@ -979,9 +984,12 @@ tour.register("ai_assistant_mode_plain_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
-tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_send_while_reloading_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Give the draft a name the server refuses",
@@ -1019,7 +1027,7 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
     },
     {
         content: "The server refuses it: stay on the draft",
-        trigger: '.o_form_error_dialog .btn:contains("Stay here")',
+        trigger: '.o_error_dialog .btn:contains("Stay here")',
     },
     {
         content: "The draft keeps its changes and the banner and takes input, the question unsent, the draft saved once",
@@ -1057,9 +1065,12 @@ tour.register("ai_assistant_mode_send_while_reloading_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
-tour.register("ai_assistant_mode_reload_while_sending_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_reload_while_sending_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Edit the draft",
@@ -1111,11 +1122,14 @@ tour.register("ai_assistant_mode_reload_while_sending_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 // The conversation's draft as stored stays the same contact: the app's lists, reloaded once a question is sent,
 // would bring it back.
-tour.register("ai_assistant_mode_kept_draft_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_kept_draft_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Name the draft",
@@ -1170,12 +1184,15 @@ tour.register("ai_assistant_mode_kept_draft_tour", { test: true }, [
         extra_trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 const DRAFT_BUTTON_SELECTOR = `${PANE} .o_form_statusbar button[name=${DRAFT_BUTTON}]`;
 
 // The draft's form has a button the test adds to the contact's form.
-tour.register("ai_assistant_mode_button_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_button_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Name the draft",
@@ -1228,7 +1245,7 @@ tour.register("ai_assistant_mode_button_tour", { test: true }, [
         extra_trigger: "body.o_ai_assistant_tour_draft_set",
         run: () => {
             checkFormKept(PRESSED_AGAIN_DRAFT);
-            markAnswered(['"model":"res.partner"', '"method":"read"'], "o_ai_assistant_tour_record_reloaded");
+            markAnswered(['"model":"res.partner"', '"method":"web_read"'], "o_ai_assistant_tour_record_reloaded");
             releaseButtonMethod();
         },
     },
@@ -1251,18 +1268,21 @@ tour.register("ai_assistant_mode_button_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${PRESSED_AGAIN_DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // The draft's form has a button the test adds to the contact's form, whose context fails to evaluate: Odoo calls no
 // afterExecuteActionButton for it.
-tour.register("ai_assistant_mode_button_broken_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_button_broken_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Press the form's button, which fails before its action runs",
         trigger: DRAFT_BUTTON_SELECTOR,
         run: (actions) => {
             catchConsoleError(
-                (args) => args.some((arg) => String(arg).includes("Invalid Function Call")),
+                (args) => args.some((arg) => String(arg).includes("Can not evaluate python expression")),
                 "o_ai_assistant_tour_button_error_logged"
             );
             actions.click();
@@ -1270,7 +1290,7 @@ tour.register("ai_assistant_mode_button_broken_tour", { test: true }, [
     },
     {
         content: "Odoo shows the error",
-        trigger: ".o_dialog_error .o-default-button",
+        trigger: ".o_error_dialog .o-default-button",
         extra_trigger: "body.o_ai_assistant_tour_button_error_logged",
     },
     {
@@ -1316,13 +1336,16 @@ tour.register("ai_assistant_mode_button_broken_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 const KEEP_BUTTON_SELECTOR = `${PANE} .o_form_statusbar button:contains("Keep")`;
 
 // The draft's form has two buttons the test adds to the contact's form: Press, which calls a method, and Keep, a
 // special="save" button.
-tour.register("ai_assistant_mode_button_save_fails_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_button_save_fails_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Empty the draft's name, which it requires",
@@ -1342,7 +1365,7 @@ tour.register("ai_assistant_mode_button_save_fails_tour", { test: true }, [
         content: "Save it",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
         run: (actions) => {
-            markAnswered(['"model":"res.partner"', '"method":"write"'], "o_ai_assistant_tour_saved");
+            markAnswered(['"model":"res.partner"', '"method":"web_save"'], "o_ai_assistant_tour_saved");
             actions.click();
         },
     },
@@ -1395,18 +1418,21 @@ tour.register("ai_assistant_mode_button_save_fails_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${FIXED_DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // The draft's form has a button the test adds to the contact's form, whose context fails to evaluate; the
 // conversation "Draft that." has OTHER_DRAFT as its draft.
-tour.register("ai_assistant_mode_switch_while_button_runs_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_switch_while_button_runs_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Press the form's button, which fails before its action runs and so runs still for the pane",
         trigger: DRAFT_BUTTON_SELECTOR,
         run: (actions) => {
             catchConsoleError(
-                (args) => args.some((arg) => String(arg).includes("Invalid Function Call")),
+                (args) => args.some((arg) => String(arg).includes("Can not evaluate python expression")),
                 "o_ai_assistant_tour_button_error_logged"
             );
             actions.click();
@@ -1414,7 +1440,7 @@ tour.register("ai_assistant_mode_switch_while_button_runs_tour", { test: true },
     },
     {
         content: "Odoo shows the error",
-        trigger: ".o_dialog_error .o-default-button",
+        trigger: ".o_error_dialog .o-default-button",
         extra_trigger: "body.o_ai_assistant_tour_button_error_logged",
     },
     {
@@ -1437,11 +1463,14 @@ tour.register("ai_assistant_mode_switch_while_button_runs_tour", { test: true },
             }
         },
     },
-]);
+],
+});
 
 // The draft's form has two header buttons the test adds to the contact's form: Press, which calls a method, and
 // Drop, a special="cancel" button.
-tour.register("ai_assistant_mode_cancel_button_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_cancel_button_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Press the form's button, its method held",
@@ -1464,7 +1493,7 @@ tour.register("ai_assistant_mode_cancel_button_tour", { test: true }, [
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_waiting",
         extra_trigger: "body.o_ai_assistant_tour_draft_set",
         run: () => {
-            markAnswered(['"model":"res.partner"', '"method":"read"'], "o_ai_assistant_tour_record_reloaded");
+            markAnswered(['"model":"res.partner"', '"method":"web_read"'], "o_ai_assistant_tour_record_reloaded");
             releaseButtonMethod();
         },
     },
@@ -1513,10 +1542,13 @@ tour.register("ai_assistant_mode_cancel_button_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // The conversation "Draft that." has OTHER_DRAFT as its draft, and the answer of "Draft it." may be retried.
-tour.register("ai_assistant_mode_switch_while_asking_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_switch_while_asking_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Retry the question, the request held",
@@ -1643,7 +1675,8 @@ tour.register("ai_assistant_mode_switch_while_asking_tour", { test: true }, [
         extra_trigger: `.o_ai_assistant_conversation.active:contains("${NEXT_QUESTION}")`,
         run: () => {},
     },
-]);
+],
+});
 
 /** The texts of the questions the app's thread shows. */
 function shownQuestions() {
@@ -1671,7 +1704,9 @@ function checkNewChatKept() {
 }
 
 // The conversation "Draft that." has OTHER_DRAFT as its draft.
-tour.register("ai_assistant_mode_new_chat_while_asking_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_new_chat_while_asking_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Start a new chat",
@@ -1739,7 +1774,8 @@ tour.register("ai_assistant_mode_new_chat_while_asking_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 /** The steps that find, once, the warning titled `title` that holds `question`, whole, beside Odoo's dialog of the
  * failed request when `hasDialog`, and still there past a notification's own time when `isSticky`; close the dialog,
@@ -1768,7 +1804,7 @@ export function noticeSteps(title, question, { hasDialog = true, isSticky = fals
         ? [
               {
                   content: `Odoo shows the failure, and the thread says: ${title}`,
-                  trigger: `.o_dialog_warning:contains("${ASK_REFUSAL}")`,
+                  trigger: `.o_error_dialog:contains("${ASK_REFUSAL}")`,
                   extra_trigger: notice,
                   run: checkOnce,
               },
@@ -1786,7 +1822,11 @@ export function noticeSteps(title, question, { hasDialog = true, isSticky = fals
             run: () => {},
         });
     }
-    steps.push({ content: "Close it", trigger: `body:not(:has(.modal)) ${notice} .o_notification_close` });
+    steps.push(
+        { content: "Close it", trigger: `body:not(:has(.modal)) ${notice} .o_notification_close` },
+        // A tour runs no action on its last step: this check, after the click, ends it.
+        { content: "It is closed", trigger: `body:not(:has(${notice}))`, isCheck: true }
+    );
     return steps;
 }
 
@@ -1806,7 +1846,9 @@ function saidNotSent(title, chatTitle, options) {
 
 // Every question and retry fails with ASK_REFUSAL; the conversation "Draft that." has OTHER_DRAFT as its draft, and
 // the answer of "Draft it." may be retried.
-tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_failed_ask_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Write a question",
@@ -1820,7 +1862,7 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
     {
         content: "Odoo shows the failure; the app says no more, the employee still where they asked; close it",
         trigger: ".o-default-button",
-        extra_trigger: `.o_dialog_warning:contains("${ASK_REFUSAL}")`,
+        extra_trigger: `.o_error_dialog:contains("${ASK_REFUSAL}")`,
         run: (actions) => {
             if (document.querySelector(".o_notification")) {
                 throw new Error("A question that failed where it was asked is said not sent.");
@@ -2104,10 +2146,13 @@ tour.register("ai_assistant_mode_failed_ask_tour", { test: true }, [
         },
     },
     ...noticeSteps("The question for a new chat was not sent", NEXT_QUESTION, { isSticky: true }),
-]);
+],
+});
 
 // Every question fails with ASK_REFUSAL.
-tour.register("ai_assistant_mode_phone_back_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_phone_back_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Write a question",
@@ -2180,11 +2225,14 @@ tour.register("ai_assistant_mode_phone_back_tour", { test: true }, [
         trigger: ".o_ai_assistant_app .o_ai_assistant_sidebar.d-flex",
         run: () => {},
     },
-]);
+],
+});
 
 // The contact form of the test lists the contact's contacts in an editable list, CHILD_CONTACT among the draft's,
 // and shows its color.
-tour.register("ai_assistant_mode_typed_in_list_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_typed_in_list_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Edit the draft's contact in its list",
@@ -2309,10 +2357,13 @@ tour.register("ai_assistant_mode_typed_in_list_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // The contact form's email has an onchange.
-tour.register("ai_assistant_mode_overlapping_checks_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_overlapping_checks_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Type the draft's email and apply it, the field focused, its onchange held",
@@ -2379,10 +2430,13 @@ tour.register("ai_assistant_mode_overlapping_checks_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // The server's onchange refuses REFUSED_EMAIL.
-tour.register("ai_assistant_mode_onchange_fails_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_onchange_fails_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Type an email the onchange refuses, not applied, and a tool sets another draft",
@@ -2399,7 +2453,7 @@ tour.register("ai_assistant_mode_onchange_fails_tour", { test: true }, [
     {
         content: "Odoo shows the onchange's refusal, in one dialog; close it",
         trigger: ".o-default-button",
-        extra_trigger: '.o_dialog_warning:contains("This email is refused.")',
+        extra_trigger: '.o_error_dialog:contains("This email is refused.")',
         run: (actions) => {
             const dialogCount = document.querySelectorAll(".modal").length;
             if (dialogCount !== 1) {
@@ -2429,10 +2483,13 @@ tour.register("ai_assistant_mode_onchange_fails_tour", { test: true }, [
         extra_trigger: "body:not(:has(.modal))",
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // The contact form of the test shows the contact's date.
-tour.register("ai_assistant_mode_typed_date_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_typed_date_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Type a date as a user does, not applied, and a tool sets another draft",
@@ -2506,10 +2563,13 @@ tour.register("ai_assistant_mode_typed_date_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // A field's code fails as the pane applies what is typed in the draft's form.
-tour.register("ai_assistant_mode_input_error_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_input_error_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "A tool sets another draft, the apply of the form's input failing with an Error",
@@ -2526,7 +2586,7 @@ tour.register("ai_assistant_mode_input_error_tour", { test: true }, [
     },
     {
         content: "Odoo shows the error",
-        trigger: ".o_dialog_error .o-default-button",
+        trigger: ".o_error_dialog .o-default-button",
         extra_trigger: "body.o_ai_assistant_tour_input_error_logged",
     },
     {
@@ -2540,10 +2600,13 @@ tour.register("ai_assistant_mode_input_error_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // Two more conversations of the mode: "Draft that." on OTHER_DRAFT, "Draft the third." on THIRD_DRAFT.
-tour.register("ai_assistant_mode_reload_while_loading_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_reload_while_loading_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Open another conversation, the load of its draft held",
@@ -2589,11 +2652,14 @@ tour.register("ai_assistant_mode_reload_while_loading_tour", { test: true }, [
         extra_trigger: '.o_ai_assistant_conversation.active:contains("Draft the third.")',
         run: () => {},
     },
-]);
+],
+});
 
 // The draft's form has a button the test adds to the contact's form, which opens a wizard on the draft; the wizard's
 // Next opens a second one, whose form fails to render.
-tour.register("ai_assistant_mode_wizard_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_wizard_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Press the form's button, which opens a wizard",
@@ -2652,21 +2718,19 @@ tour.register("ai_assistant_mode_wizard_tour", { test: true }, [
         content: "In the wizard, go on to the next one, whose form fails to render",
         trigger: ".modal-footer button:contains(Next)",
         run: (actions) => {
-            // Odoo reports it twice: as the dialog's error, and as the button's action that failed.
             catchConsoleError(
                 (args) => args.some((arg) => String(arg).includes(MISSING_TEMPLATE)),
-                "o_ai_assistant_tour_owl_error_logged",
-                2
+                "o_ai_assistant_tour_owl_error_logged"
             );
             actions.click();
         },
     },
     {
         content: "Odoo shows the error",
-        trigger: ".o_dialog_error .o-default-button",
+        trigger: ".o_error_dialog .o-default-button",
         extra_trigger: "body.o_ai_assistant_tour_owl_error_logged",
         run: () => {
-            for (const button of document.querySelectorAll(".o_dialog_error .o-default-button")) {
+            for (const button of document.querySelectorAll(".o_error_dialog .o-default-button")) {
                 button.click();
             }
         },
@@ -2681,7 +2745,7 @@ tour.register("ai_assistant_mode_wizard_tour", { test: true }, [
         content: "Save it",
         trigger: ".o_ai_assistant_app .o_ai_assistant_draft .o_form_button_save",
         run: (actions) => {
-            markAnswered(['"model":"res.partner"', '"method":"write"'], "o_ai_assistant_tour_saved");
+            markAnswered(['"model":"res.partner"', '"method":"web_save"'], "o_ai_assistant_tour_saved");
             actions.click();
         },
     },
@@ -2690,10 +2754,13 @@ tour.register("ai_assistant_mode_wizard_tour", { test: true }, [
         trigger: "body.o_ai_assistant_tour_saved .o_ai_assistant_app .o_ai_assistant_draft_form:not([inert])",
         run: () => {},
     },
-]);
+],
+});
 
 // The draft's form has a statusbar the test adds to the contact's form.
-tour.register("ai_assistant_mode_statusbar_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_statusbar_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Name the draft",
@@ -2742,9 +2809,12 @@ tour.register("ai_assistant_mode_statusbar_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${STATUS_DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
-tour.register("ai_assistant_mode_dialog_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_dialog_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Add a contact to the draft: its form opens in a dialog",
@@ -2806,10 +2876,13 @@ tour.register("ai_assistant_mode_dialog_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // The error dialog takes the RPC error of the save; no console error remains.
-tour.register("ai_assistant_mode_draft_fails_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_draft_fails_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Edit the draft",
@@ -2833,7 +2906,7 @@ tour.register("ai_assistant_mode_draft_fails_tour", { test: true }, [
     {
         content: "Close the error of the save",
         trigger: ".o-default-button",
-        extra_trigger: '.o_dialog_warning:contains("The save broke.")',
+        extra_trigger: '.o_error_dialog:contains("The save broke.")',
     },
     {
         content: "The draft keeps its changes and the banner, and takes input",
@@ -2872,10 +2945,13 @@ tour.register("ai_assistant_mode_draft_fails_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 // The contact form of the test shows, for the contact BROKEN_DRAFT alone, a field whose widget has no template.
-tour.register("ai_assistant_mode_owl_error_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_owl_error_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "A tool sets a draft whose form fails to render",
@@ -2890,7 +2966,7 @@ tour.register("ai_assistant_mode_owl_error_tour", { test: true }, [
     },
     {
         content: "Owl's error reaches the console and Odoo's error dialog; the pane says no more than that the draft could not be opened",
-        trigger: ".o_dialog_error .o-default-button",
+        trigger: ".o_error_dialog .o-default-button",
         extra_trigger: "body.o_ai_assistant_tour_owl_error_logged .o_ai_assistant_app .o_ai_assistant_draft_error",
         run: (actions) => {
             checkDraftNotOpenedNeutrally();
@@ -2903,10 +2979,13 @@ tour.register("ai_assistant_mode_owl_error_tour", { test: true }, [
         extra_trigger: "body:not(:has(.modal))",
         run: () => {},
     },
-]);
+],
+});
 
 // The server's read of the contact FAILING_DRAFT raises an error that is no refusal.
-tour.register("ai_assistant_mode_draft_load_errors_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_draft_load_errors_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "A tool sets a draft whose read raises a server error",
@@ -2915,7 +2994,7 @@ tour.register("ai_assistant_mode_draft_load_errors_tour", { test: true }, [
     },
     {
         content: "The server error shows as Odoo shows it; the pane says no more than that the draft could not be opened",
-        trigger: ".o_dialog_error .o-default-button",
+        trigger: ".o_error_dialog .o-default-button",
         extra_trigger: "body.o_ai_assistant_tour_failing_draft_set .o_ai_assistant_app .o_ai_assistant_draft_error",
         run: (actions) => {
             checkDraftNotOpenedNeutrally();
@@ -2929,7 +3008,7 @@ tour.register("ai_assistant_mode_draft_load_errors_tour", { test: true }, [
         run: () => {
             loseConnectionOnNextDraftLoad();
             // Odoo's handler of a lost connection lets the error service log it.
-            catchConsoleError(isConnectionLostLogged, "o_ai_assistant_tour_lost_connection_logged");
+            catchConsoleError(isConnectionLostRejected, "o_ai_assistant_tour_lost_connection_logged");
             return setDraft(OTHER_DRAFT, "o_ai_assistant_tour_lost_draft_set");
         },
     },
@@ -2940,10 +3019,13 @@ tour.register("ai_assistant_mode_draft_load_errors_tour", { test: true }, [
         in_modal: false,
         run: () => checkDraftNotOpenedNeutrally(),
     },
-]);
+],
+});
 
 // The conversation's draft as stored is a contact the server refuses to read.
-tour.register("ai_assistant_mode_unopened_draft_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_unopened_draft_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "The pane says the draft could not be opened, with the server's message, in place of the form",
@@ -2963,7 +3045,7 @@ tour.register("ai_assistant_mode_unopened_draft_tour", { test: true }, [
         content: "A tool sets the same draft again, which loads it again",
         trigger: "body.o_ai_assistant_tour_lists_shown .o_ai_assistant_app .o_ai_assistant_draft_error",
         run: () => {
-            markAnswered(['"model":"res.partner"', '"method":"read"'], "o_ai_assistant_tour_read_again");
+            markAnswered(['"model":"res.partner"', '"method":"web_read"'], "o_ai_assistant_tour_read_again");
             return setDraft(UNREADABLE_DRAFT, "o_ai_assistant_tour_unreadable_draft_set");
         },
     },
@@ -3003,9 +3085,12 @@ tour.register("ai_assistant_mode_unopened_draft_tour", { test: true }, [
         extra_trigger: "body.o_ai_assistant_tour_deleted_draft_set",
         run: () => checkDraftNotOpened(),
     },
-]);
+],
+});
 
-tour.register("ai_assistant_mode_retry_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_retry_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Empty the draft's name, which it requires",
@@ -3041,9 +3126,12 @@ tour.register("ai_assistant_mode_retry_tour", { test: true }, [
         trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
         run: () => {},
     },
-]);
+],
+});
 
-tour.register("ai_assistant_mode_intro_phone_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_intro_phone_tour", {
+    test: true,
+    steps: () => [
     {
         content: "A phone opens on the list: start a new chat",
         trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
@@ -3056,9 +3144,12 @@ tour.register("ai_assistant_mode_intro_phone_tour", { test: true }, [
     },
     goToTheHint,
     ...pickAnExample,
-]);
+],
+});
 
-tour.register("ai_assistant_mode_draft_phone_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_draft_phone_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "A phone shows the chat, with a toggle to the draft",
@@ -3186,10 +3277,13 @@ tour.register("ai_assistant_mode_draft_phone_tour", { test: true }, [
         trigger: `.o_ai_assistant_app .o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:propValue("${OTHER_DRAFT}")`,
         run: () => checkNoBanner(),
     },
-]);
+],
+});
 
 // Every question fails with ASK_REFUSAL.
-tour.register("ai_assistant_mode_gone_while_reading_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_gone_while_reading_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Write a question",
@@ -3203,7 +3297,7 @@ tour.register("ai_assistant_mode_gone_while_reading_tour", { test: true }, [
     {
         content: "It fails where it was asked: Odoo says so, the app no more; close it",
         trigger: ".o-default-button",
-        extra_trigger: `.o_dialog_warning:contains("${ASK_REFUSAL}")`,
+        extra_trigger: `.o_error_dialog:contains("${ASK_REFUSAL}")`,
         run: (actions) => {
             if (document.querySelector(".o_notification")) {
                 throw new Error("A question that failed where it was asked is said not sent.");
@@ -3247,9 +3341,12 @@ tour.register("ai_assistant_mode_gone_while_reading_tour", { test: true }, [
         run: () => {},
     },
     ...noticeSteps('The question for "Draft it." was not sent', SENT_QUESTION, { hasDialog: false, isSticky: true }),
-]);
+],
+});
 
-tour.register("ai_assistant_mode_gone_while_reading_fails_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_mode_gone_while_reading_fails_tour", {
+    test: true,
+    steps: () => [
     ...openedInTheMode,
     {
         content: "Write a question",
@@ -3293,4 +3390,5 @@ tour.register("ai_assistant_mode_gone_while_reading_fails_tour", { test: true },
         },
     },
     ...noticeSteps('The question for "Draft it." was not sent', SENT_QUESTION, { hasDialog: false, isSticky: true }),
-]);
+],
+});

@@ -22,7 +22,7 @@
                     </group>
                     <group>
                         <field name="arguments"/>
-                        <field name="documents" attrs="{'invisible': [('documents', '=', False)]}"/>
+                        <field name="documents" invisible="not documents"/>
                         <field name="error"/>
                     </group>
                 </sheet>

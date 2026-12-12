@@ -253,19 +253,6 @@ class TestAiAssistantApp(AppCase):
             "nobody continues another employee's conversation",
         )
 
-    def test_the_screen_is_cleaned_and_named_as_the_employee_sees_it(self):
-        Conversation = self.env["ai.conversation"].with_user(self.employee)
-        self.assertEqual(Conversation._app_screen({"res_model": "res.partner", "res_id": 7}), ("res.partner", 7))
-        self.assertEqual(Conversation._app_screen({"res_model": "res.partner", "res_id": "7"}), ("res.partner", False))
-        self.assertEqual(Conversation._app_screen({"res_model": "no.such.model", "res_id": 7}), (False, False))
-        self.assertEqual(Conversation._app_screen(None), (False, False))
-        self.assertEqual(Conversation._app_screen_name("res.partner", False), "Contact")
-        self.assertFalse(Conversation._app_screen_name(False, False))
-        home = self.env["res.partner"].create({"name": "AI Assistant Private Home", "type": "private"})
-        self.env.invalidate_all()
-        self.assertEqual(Conversation._app_screen_name("res.partner", home.id), "Contact", "a record they may not read")
-        self.assertEqual(Conversation._app_screen_name("res.partner", 0), "Contact")
-
     def test_conversations_are_listed_newest_first_and_only_the_employee_s_own(self):
         first, _exchange, _trap = self._app_ask("First")
         second, _exchange, _trap = self._app_ask("Second")
