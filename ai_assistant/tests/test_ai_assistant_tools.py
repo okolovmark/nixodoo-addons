@@ -3509,11 +3509,15 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
             {row["id"]: row["margin"] for row in payload["records"]},
             {costed_order.id: EMPLOYEE_COST_LABEL, plain_order.id: plain_order.margin},
         )
+        # Odoo 17's report names its order by a reference
+        order_references = ["sale.order,%s" % order.id for order in orders]
         payload, is_error = self._search_read(
-            salesman, "sale.report", [["order_id", "in", orders.ids]], ["order_id", "margin"]
+            salesman, "sale.report", [["order_reference", "in", order_references]], ["order_reference", "margin"]
         )
         self.assertFalse(is_error, payload)
-        report_margins = {(row["order_id"][0], row["margin"]) for row in payload["records"]}
+        report_margins = {
+            (int(row["order_reference"].split(",")[1]), row["margin"]) for row in payload["records"]
+        }
         self.assertEqual(
             report_margins,
             {(costed_order.id, EMPLOYEE_COST_LABEL), (plain_order.id, plain_order.margin)},
@@ -3521,7 +3525,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         )
         for model, domain in (
             ("sale.order", [["id", "in", orders.ids]]),
-            ("sale.report", [["order_id", "in", orders.ids]]),
+            ("sale.report", [["order_reference", "in", order_references]]),
         ):
             with self.subTest(model=model):
                 content, is_error = self._call(
