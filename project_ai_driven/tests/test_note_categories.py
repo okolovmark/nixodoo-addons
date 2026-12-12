@@ -542,7 +542,7 @@ class TestTaskNotes(NoteCategoryCase):
         visible_note = self._log_note("<p><b>Progress</b> - visible</p>")
         hidden_note = self._log_note("<p><b>Progress</b> - hidden</p>", record=self.hidden_task)
         with self.assertRaises(AccessError):
-            self.hidden_task.with_user(self.user_dev).check_access_rule("read")
+            self.hidden_task.with_user(self.user_dev).check_access("read")
         self.assertEqual(self._action_notes(self.user_dev), visible_note)
         self.assertEqual(
             (visible_note | hidden_note).with_user(self.user_dev).mapped("is_task_readable"), [True, False]
@@ -598,7 +598,7 @@ class TestTaskNotes(NoteCategoryCase):
             self.assertEqual(user_messages.search(json.loads(json.dumps(group["__domain"]))), notes)
 
     def test_a_grouped_read_counts_no_message_of_a_hidden_task_whatever_the_domain(self):
-        """Odoo 17 groups messages through their search, and its check of the documents."""
+        """Odoo 18 groups messages through their search, and its check of the documents."""
         hidden_note = self._log_note("<p><b>Progress</b> - hidden</p>", record=self.hidden_task)
         messages = self._log_note("<p><b>Progress</b> - visible</p>") | hidden_note
         for domain in (["|", ("is_task_readable", "=", True), ("id", "!=", 0)], [("is_task_readable", "=", False)]):

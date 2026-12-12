@@ -41,8 +41,9 @@ class ProjectTaskRecurrence(models.Model):
         three stage rules checks that creation, whichever the stage: a refusal
         would take the closing of the task it repeats with it.
         """
-        # core returns None: no task created under the key reaches a caller that would write it unchecked
-        return super(
-            ProjectTaskRecurrence,
-            self.with_context(project_ai_driven_next_occurrence=NEXT_OCCURRENCE_CREATION),
-        )._create_next_occurrence(occurrence_from)
+        # Odoo 18 copies the task repeated, and its sub-tasks, in its own env: the key goes on it too.
+        # Core returns None: no task created under the key reaches a caller that would write it unchecked.
+        marked_context = {"project_ai_driven_next_occurrence": NEXT_OCCURRENCE_CREATION}
+        return super(ProjectTaskRecurrence, self.with_context(**marked_context))._create_next_occurrence(
+            occurrence_from.with_context(**marked_context)
+        )

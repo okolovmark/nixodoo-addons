@@ -149,8 +149,8 @@ class AiConversation(models.Model):
     def unlink(self):
         """An AI Assistant conversation goes with its questions and answers: its owner deletes it to forget them.
         Ask AI exchanges stay, as their notes stay on the record."""
-        self.check_access_rights("unlink")
-        self.check_access_rule("unlink")
+        self.browse().check_access("unlink")
+        self.check_access("unlink")
         self.sudo().filtered(lambda conversation: conversation.assistant == "app").assistant_exchange_ids.unlink()
         return super().unlink()
 
@@ -302,8 +302,8 @@ class AiConversation(models.Model):
         with `owner` one of their own, and with `mode` one in that mode, False for the app itself. One in a mode
         also takes the mode's group."""
         self.ensure_one()
-        self.check_access_rights("read")
-        self.check_access_rule("read")
+        self.browse().check_access("read")
+        self.check_access("read")
         if self.assistant != "app" or (owner and self.user_id != self.env.user):
             raise AccessError(_("This is not one of your AI Assistant conversations."))
         if mode is not None and (self.assistant_mode or False) != mode:
@@ -390,15 +390,12 @@ class AiConversation(models.Model):
         return conversation.assistant == "app" and conversation.user_id.id == uid
 
     def _app_url(self):
-        """The link that opens the AI Assistant app on this conversation."""
+        """The link that opens the AI Assistant app on this conversation, as Odoo 18's web client reads one:
+        the client action by its tag, its params and the app's menu in the query."""
         self.ensure_one()
-        params = "".join("&%s=%s" % (key, urls.url_quote(str(value))) for key, value in self._app_params().items())
-        return "%s/web#action=%s%s&menu_id=%s" % (
-            self.get_base_url(),
-            APP_ACTION_TAG,
-            params,
-            self.env.ref(APP_MENU).id,
-        )
+        params = {**self._app_params(), "menu_id": self.env.ref(APP_MENU).id}
+        query = "&".join("%s=%s" % (key, urls.url_quote(str(value))) for key, value in params.items())
+        return "%s/odoo/action-%s?%s" % (self.get_base_url(), APP_ACTION_TAG, query)
 
     @api.model
     def _app_screen(self, screen):

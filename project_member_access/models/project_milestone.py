@@ -8,5 +8,5 @@ class ProjectMilestone(models.Model):
         result = super().write(vals)
         if "project_id" in vals:
             # the write rules were checked on the project the milestone leaves
-            self.check_access_rule("write")
+            self.check_access("write")
         return result

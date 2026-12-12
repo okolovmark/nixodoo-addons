@@ -1,5 +1,9 @@
+import functools
+
 from odoo import _, api, models
 from odoo.exceptions import AccessError
+from odoo.tools import SQL
+from odoo.tools.query import Query
 
 from .project_member import RESTRICTED_ACCESS_MODES
 
@@ -29,9 +33,29 @@ class ProjectPullRequest(models.Model):
         # a pull request whose tasks are all archived still has tasks to be read through
         super(ProjectPullRequest, self.with_context(active_test=False))._apply_ir_rules(query, mode)
 
-    def _filter_access_rules_python(self, operation):
-        # filtered_domain maps all the tasks into one value per leaf, where SQL reads "one of them"
-        return self._filter_access_rules(operation)
+    def _check_access(self, operation):
+        """The rules apply by SQL here, as a search applies them: filtered_domain, which
+        Odoo 18 checks the access of records with, maps all the tasks of a pull request
+        into one value per leaf, where SQL reads "one of them".
+        """
+        if self.env.su or not any(self._ids):
+            return super()._check_access(operation)
+        refusal = super(ProjectPullRequest, self.browse())._check_access(operation)
+        if refusal:
+            # the access rights of the model refuse them all
+            return self, refusal[1]
+        domain = self.env["ir.rule"]._compute_domain(self._name, operation)
+        if not domain:
+            return None
+        query = Query(self.env, self._table, self._table_sql)
+        self._apply_ir_rules(query, operation)
+        record_ids = tuple(record_id for record_id in self._ids if record_id)
+        query.add_where(SQL("%s IN %s", SQL.identifier(self._table, "id"), record_ids))
+        allowed_ids = {row[0] for row in self.env.execute_query(query.select())}
+        forbidden = self.browse([record_id for record_id in record_ids if record_id not in allowed_ids])
+        if not forbidden:
+            return None
+        return forbidden, functools.partial(self.env["ir.rule"]._make_access_error, operation, forbidden)
 
     @api.model
     def _find_or_create(self, link):
@@ -52,7 +76,7 @@ class ProjectPullRequest(models.Model):
             .with_context(active_test=False)
             .task_ids.filtered(lambda task: task.project_id.access_mode in RESTRICTED_ACCESS_MODES)
         )
-        if restricted_tasks.with_env(self.env)._filter_access_rules("write") != restricted_tasks:
+        if restricted_tasks.with_env(self.env)._filtered_access("write") != restricted_tasks:
             raise AccessError(
                 _("A pull request linked to a task you cannot edit is changed only by those who edit that task.")
             )

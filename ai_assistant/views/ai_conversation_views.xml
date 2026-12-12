@@ -23,7 +23,7 @@
             </xpath>
             <xpath expr="//page[@name='answers']" position="inside">
                 <field name="assistant_exchange_ids" invisible="assistant not in ['ask_ai', 'app']">
-                    <tree>
+                    <list>
                         <field name="create_date"/>
                         <field name="user_id"/>
                         <field name="state"/>
@@ -36,7 +36,7 @@
                         <field name="latency_ms" optional="hide"/>
                         <field name="attempts" optional="hide"/>
                         <field name="question" optional="hide"/>
-                    </tree>
+                    </list>
                 </field>
             </xpath>
         </field>

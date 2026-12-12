@@ -405,15 +405,40 @@ class ProjectTask(models.Model):
         moved_tasks._apply_actual_hours_rule()
         return result
 
+    def copy_data(self, default=None):
+        """Each copy keeps the closing values of its stage (_with_closing_values): Odoo 18 builds the
+        sub-tasks of a copy from their copy_data alone. The next occurrence of a recurring task is new
+        work and takes none."""
+        vals_list = super().copy_data(default=default)
+        if is_next_occurrence_creation(self.env):
+            return vals_list
+        return [task._with_closing_values(vals) for task, vals in zip(self, vals_list)]
+
     def copy(self, default=None):
-        task = super().copy(self._with_closing_values(default))
+        copies = super().copy(default=default)
+        if is_next_occurrence_creation(self.env):
+            # The values of the next occurrence give its lines, from zero. Odoo 18 copies a task with
+            # mail_auto_subscribe_no_notify, which holds back the posts of its items: the occurrence, a
+            # new task to their assignees, posts them. Core copies its sub-tasks one by one, each here.
+            copies.checklist_item_ids.with_context(mail_auto_subscribe_no_notify=False)._notify_checklist_item_change()
+        else:
+            for source, task in zip(self, copies):
+                source._copy_lines_to(task, default or {})
+        return copies
+
+    def _copy_lines_to(self, task, default):
+        """Copy the lines of this task to its copy task, and those of its active sub-tasks to theirs,
+        which Odoo 18 creates with the copy, in the order of child_ids."""
+        self.ensure_one()
         for item in self.checklist_item_ids:
             item.copy({"task_id": task.id, "state": item.state})
         for testcase in self.testcase_ids:
             testcase._copy_to_task(task)
         for question in self.question_ids:
             question.copy({"task_id": task.id, "state": question.state})
-        return task
+        if not default.get("child_ids"):
+            for subtask, subtask_copy in zip(self.child_ids.filtered("active"), task.child_ids.sorted("id")):
+                subtask._copy_lines_to(subtask_copy, {})
 
     @api.model
     def _create(self, data_list):
@@ -421,19 +446,22 @@ class ProjectTask(models.Model):
         self.env["project.task.stage.log"]._log_created_tasks(tasks)
         return tasks
 
-    def _write(self, vals):
-        """Every update of the stage column comes through here, from a write as
-        from a recomputation, and no context or sudo goes around it.
+    def _write_multi(self, vals_list):
+        """Every update of the stage column comes through here, with the values
+        of each task: from a write as from a recomputation, and no context or
+        sudo goes around it.
 
         The user logged is the one this update leaves on the task as write_uid:
         the last one who wrote it, when that changes, else the user of the
         environment that flushes, which is all a recomputation has.
         """
-        if "stage_id" in vals:
-            self.env["project.task.stage.log"]._log_moved_tasks(
-                self, vals["stage_id"], vals.get("write_uid") or self.env.uid
-            )
-        return super()._write(vals)
+        moved_tasks = defaultdict(self.browse)
+        for task, vals in zip(self, vals_list):
+            if "stage_id" in vals:
+                moved_tasks[vals["stage_id"], vals.get("write_uid") or self.env.uid] |= task
+        for (stage_id, user_id), tasks in moved_tasks.items():
+            self.env["project.task.stage.log"]._log_moved_tasks(tasks, stage_id, user_id)
+        return super()._write_multi(vals_list)
 
     def action_open_notes(self):
         self.ensure_one()
@@ -482,7 +510,7 @@ class ProjectTask(models.Model):
 
     def _with_closing_values(self, default):
         """Return default for a copy that keeps the stage of its source, as
-        every copy does in Odoo 17 unless default gives another stage: in a
+        every copy does in Odoo 18 unless default gives another stage: in a
         stage of the closing rule it also takes the Resolution and the pull
         requests that let the source in, and in a stage of the actual hours
         rule its Actual Hours, unless default sets them. Without them those
@@ -529,11 +557,12 @@ class ProjectTask(models.Model):
     def _get_former_projects_and_stages(self, vals):
         """Return {task id: (project, stage)} for the tasks vals may move to
         another project or stage: a project change recomputes the stage. In
-        Odoo 17 project_id alone moves a task, a sub-task included, as
-        display_in_project only shows it. A new parent_id stays out: ADR 0002
-        leaves that move unchecked, and so does a project and a stage that only
-        follow it, sent along by a client other than the form (which sends the
-        parent alone).
+        Odoo 18 project_id alone moves a task, a sub-task included, which core
+        then shows in that project. The sub-tasks that follow their parent
+        there, which core recomputes (_compute_project_id), stay out, as ADR
+        0002 leaves them; so does a new parent_id, and a project and a stage
+        that only follow it, sent along by a client other than the form (which
+        sends the parent alone).
         """
         if not vals.keys() & {"stage_id", "project_id"}:
             return {}
@@ -647,7 +676,7 @@ class ProjectTask(models.Model):
 
     def _check_type_and_estimate(self, name_field="display_name"):
         refusals = [
-            "%s\n%s" % (requirement, _("Tasks: %s") % ", ".join(tasks.mapped(name_field)))
+            "%s\n%s" % (requirement, self.env._("Tasks: %s") % ", ".join(tasks.mapped(name_field)))
             for requirement, tasks in self._get_missing_type_and_estimate()
             if tasks
         ]
@@ -802,18 +831,3 @@ class ProjectTask(models.Model):
             return 100
         user_done_task_ids = user_task_ids.filtered(lambda x: x.state == "done")
         return (len(user_done_task_ids) / len(user_task_ids)) * 100
-
-    @api.model
-    def _task_message_auto_subscribe_notify(self, users_per_task):
-        """Honour mail_auto_subscribe_no_notify for assignment notifications.
-
-        Core project calls this directly from create()/write() on assignment,
-        bypassing the mail_auto_subscribe_no_notify guard that mail.thread
-        applies to its generic path. Without the guard, an email-less user
-        (e.g. an RPC service account) can never assign tasks: message_notify
-        raises "Unable to send message, please configure the sender's email
-        address" before any context flag is consulted.
-        """
-        if self.env.context.get("mail_auto_subscribe_no_notify"):
-            return None
-        return super()._task_message_auto_subscribe_notify(users_per_task)

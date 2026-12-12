@@ -41,9 +41,12 @@ class TestServerMessagesTranslated(TeamDashboardCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.env["res.lang"]._activate_lang("fr_FR")
-        cls.startClassPatcher(
-            patch.dict(code_translations.python_translations, {("project_team_dashboard", "fr_FR"): FRENCH})
-        )
+        # Set and restored by hand: Odoo 18's check of a test's class patchers reads a target, which patch.dict has not.
+        translations = code_translations.python_translations
+        key = ("project_team_dashboard", "fr_FR")
+        previous = translations.get(key)
+        translations[key] = FRENCH
+        cls.addClassCleanup(lambda: translations.pop(key) if previous is None else translations.update({key: previous}))
         cls.Project = cls.env["project.project"].with_context(lang="fr_FR")
         now = fields.Datetime.now()
         cls.env["project.task"].create(

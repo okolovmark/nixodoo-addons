@@ -2,6 +2,7 @@
 
 import { browser } from "@web/core/browser/browser";
 import { _t } from "@web/core/l10n/translation";
+import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { shallowEqual } from "@web/core/utils/objects";
 import { session } from "@web/session";
@@ -22,9 +23,9 @@ function hasVersions(versions) {
  * once the server gives others: any file in another version, gone or new.
  */
 export const bundleRefreshNoticeService = {
-    dependencies: ["bus_service", "notification", "rpc"],
+    dependencies: ["bus_service", "notification"],
 
-    start(env, { bus_service, notification, rpc }) {
+    start(env, { bus_service, notification }) {
         // A page rendered before this module was installed carries no baseline: its tab stays quiet.
         const baselineVersions = session.bundle_versions;
         if (!hasVersions(baselineVersions)) {

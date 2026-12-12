@@ -79,24 +79,24 @@
                     <i class="fa fa-floppy-o" aria-hidden="true"/>
                     <span class="d-none d-md-inline ms-1">Save Baseline</span>
                 </button>
-                <Dropdown class="'o_gantt_columns'" menuClass="'o_gantt_columns_menu'"
-                          togglerClass="'o_gantt_columns_toggle btn btn-sm btn-outline-secondary'"
-                          title.translate="Columns"
-                          disabled="!this.state.hasLoadedColumns">
-                    <t t-set-slot="toggler">
+                <Dropdown menuClass="'o_gantt_columns_menu'" disabled="!this.state.hasLoadedColumns">
+                    <button type="button" class="o_gantt_columns_toggle btn btn-sm btn-outline-secondary"
+                            title="Columns" aria-label="Columns" t-att-disabled="!this.state.hasLoadedColumns">
                         <i class="fa fa-columns" aria-hidden="true"/>
-                    </t>
-                    <t t-foreach="this.columnChoices" t-as="column" t-key="column.key">
-                        <CheckboxItem class="{ 'o_gantt_column_option d-flex align-items-center gap-2': true, 'text-muted': this.isColumnLocked(column) }"
-                                      checked="this.state.columns.includes(column.key)"
-                                      parentClosingMode="'none'"
-                                      title="this.columnTitle(column)"
-                                      onSelected="() => this.toggleColumn(column.key)">
-                            <input type="checkbox" class="form-check-input mt-0 pe-none" tabindex="-1"
-                                   t-att-checked="this.state.columns.includes(column.key)"
-                                   t-att-disabled="this.isColumnLocked(column)"/>
-                            <span t-out="column.name"/>
-                        </CheckboxItem>
+                    </button>
+                    <t t-set-slot="content">
+                        <t t-foreach="this.columnChoices" t-as="column" t-key="column.key">
+                            <CheckboxItem class="{ 'o_gantt_column_option d-flex align-items-center gap-2': true, 'text-muted': this.isColumnLocked(column) }"
+                                          checked="this.state.columns.includes(column.key)"
+                                          closingMode="'none'"
+                                          attrs="{ title: this.columnTitle(column) }"
+                                          onSelected="() => this.toggleColumn(column.key)">
+                                <input type="checkbox" class="form-check-input mt-0 pe-none" tabindex="-1"
+                                       t-att-checked="this.state.columns.includes(column.key)"
+                                       t-att-disabled="this.isColumnLocked(column)"/>
+                                <span t-out="column.name"/>
+                            </CheckboxItem>
+                        </t>
                     </t>
                 </Dropdown>
                 <div class="o_gantt_groupings btn-group btn-group-sm" role="group" aria-label="Group by">

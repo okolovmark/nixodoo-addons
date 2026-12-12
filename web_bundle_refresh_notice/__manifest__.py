@@ -1,7 +1,7 @@
 {
     "name": "Web Bundle Refresh Notice",
     "summary": "Tabs opened before a module deploy are asked to refresh, as Odoo asks after a version upgrade",
-    "version": "17.0.1.0.0",
+    "version": "18.0.1.0.0",
     "category": "Hidden/Tools",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -11,9 +11,9 @@
         "web.assets_backend": [
             "web_bundle_refresh_notice/static/src/**/*",
         ],
-        "web.qunit_suite_tests": [
-            "web_bundle_refresh_notice/static/tests/*_tests.js",
+        "web.assets_unit_tests": [
+            "web_bundle_refresh_notice/static/tests/**/*.test.js",
         ],
     },
-    "installable": False,
+    "installable": True,
 }

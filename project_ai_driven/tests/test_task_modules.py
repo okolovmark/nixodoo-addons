@@ -1,7 +1,7 @@
 from lxml import etree
 
 from odoo import Command
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 from odoo.tools.safe_eval import safe_eval
 
 from ..hooks import MODULE

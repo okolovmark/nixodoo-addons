@@ -4,7 +4,7 @@ from datetime import datetime
 
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import Form, new_test_user, tagged
+from odoo.tests import Form, new_test_user, tagged
 
 from ..hooks import MODULE, clear_estimates_that_are_not_numbers, post_init_hook, recompute_task_sizes
 from ..models.project_task import SIZE_BANDS, get_size

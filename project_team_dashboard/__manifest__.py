@@ -1,7 +1,7 @@
 {
     "name": "Project Team Dashboard",
     "summary": "A Team Dashboard of workload cards, a multi-project Gantt chart with dependency lags and baselines, a Backlog list, and planned dates that roll up from sub-tasks",
-    "version": "17.0.1.2.8",
+    "version": "18.0.1.2.8",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -20,19 +20,10 @@
             "project_team_dashboard/static/src/**/*.xml",
             "project_team_dashboard/static/src/**/*.css",
         ],
-        "web.qunit_suite_tests": [
-            "project_team_dashboard/static/lib/vis-timeline/vis-timeline-graph2d.js",
-            "project_team_dashboard/static/tests/helpers.js",
-            "project_team_dashboard/static/tests/*_fixtures.js",
-            "project_team_dashboard/static/tests/desktop/**/*.js",
-        ],
-        "web.qunit_mobile_suite_tests": [
-            "project_team_dashboard/static/lib/vis-timeline/vis-timeline-graph2d.js",
-            "project_team_dashboard/static/tests/helpers.js",
-            "project_team_dashboard/static/tests/*_fixtures.js",
-            "project_team_dashboard/static/tests/mobile/**/*.js",
+        "web.assets_unit_tests": [
+            "project_team_dashboard/static/tests/**/*.js",
         ],
     },
     "post_init_hook": "post_init_hook",
-    "installable": False,
+    "installable": True,
 }

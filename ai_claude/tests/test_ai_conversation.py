@@ -1,5 +1,7 @@
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo.tests import TransactionCase, tagged
 
 ASSISTANT = ("ai_claude_test", "Test assistant")
@@ -15,7 +17,8 @@ class TestAiConversation(TransactionCase):
             lang=None, mail_create_nolog=True, mail_create_nosubscribe=True
         )
         field = Conversation._fields["assistant"]
-        self.startPatcher(patch.object(field, "selection", field.selection + [ASSISTANT]))
+        selection = (*field.selection, ASSISTANT)
+        self.startPatcher(patch.multiple(field, selection=selection, _selection=dict(selection)))
         self.conversation = Conversation.create({"assistant": ASSISTANT[0]})
 
     def test_a_conversation_is_named_after_its_assistant(self):
@@ -41,3 +44,12 @@ class TestAiConversation(TransactionCase):
             note.body,
             "<ul><li>claude-haiku-5-5 did not &lt;b&gt;answer&lt;/b&gt;.</li><li>No price is known.</li></ul>",
         )
+
+
+@tagged("post_install", "-at_install")
+class TestAiConversationForm(TransactionCase):
+    def test_the_form_shows_the_chatter(self):
+        # Odoo 18 shows a chatter for its own tag: an oe_chatter div shows the follower and message fields as lists.
+        arch = etree.fromstring(self.env["ai.conversation"].get_view(view_type="form")["arch"])
+        self.assertTrue(arch.xpath("//chatter"))
+        self.assertFalse(arch.xpath("//div[hasclass('oe_chatter')]"))

@@ -166,8 +166,6 @@ class ProjectProject(models.Model):
         reader_uids = set()
         for uid in {data.get("uid") for data in recipients_data} - {None}:
             record_as_recipient = record.with_env(record.env(user=uid, su=False, context=context))
-            if record_as_recipient.check_access_rights(
-                "read", raise_exception=False
-            ) and record_as_recipient._filter_access_rules("read"):
+            if record_as_recipient.browse().has_access("read") and record_as_recipient._filtered_access("read"):
                 reader_uids.add(uid)
         return [data for data in recipients_data if data.get("uid") in reader_uids]

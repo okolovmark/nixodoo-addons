@@ -6,7 +6,7 @@ from markupsafe import escape
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 from odoo.tools.translate import code_translations
 
 from ..hooks import CHECKLIST_MODEL, MODULE
@@ -497,6 +497,11 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
         task = self.Task.with_user(self.user_lead).create(self._task_vals(name, *items_vals, **vals))
         return task.with_context(mail_create_nosubscribe=None)
 
+    def _sub_task_defaults(self):
+        """What the list of sub-tasks of a task's form adds to a new one in Odoo 18: its parent's project, which
+        it then follows."""
+        return {"project_id": self.project.id, "display_in_project": False}
+
     def _count_follower_rows(self, task, user):
         return self.env["mail.followers"].search_count(
             [("res_model", "=", "project.task"), ("res_id", "=", task.id), ("partner_id", "=", user.partner_id.id)],
@@ -526,7 +531,13 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
     def test_a_sub_task_saved_with_its_items_from_its_parent_has_its_creator_as_follower_once(self):
         item = Command.create({"name": "Drill the holes", "user_id": self.user_dev.id})
         self.task.with_user(self.user_lead).write(
-            {"child_ids": [Command.create({"name": "Mount the rail", "checklist_item_ids": [item]})]},
+            {
+                "child_ids": [
+                    Command.create(
+                        {"name": "Mount the rail", "checklist_item_ids": [item], **self._sub_task_defaults()}
+                    )
+                ]
+            },
         )
 
         sub_task = self.task.child_ids
@@ -535,9 +546,13 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
         self.assertEqual(self._count_follower_rows(sub_task, self.user_lead), 1)
 
     def test_a_sub_task_saved_with_its_items_from_its_parent_in_the_web_client_has_its_creator_as_follower_once(self):
-        # The v16 web client sends lists with virtual ids, not the tuples of Command.create.
+        # The web client sends lists with virtual ids, not the tuples of Command.create.
         item_vals = {"name": "Drill the holes", "user_id": self.user_dev.id}
-        sub_task_vals = {"name": "Mount the rail", "checklist_item_ids": [[Command.CREATE, "virtual_2", item_vals]]}
+        sub_task_vals = {
+            "name": "Mount the rail",
+            "checklist_item_ids": [[Command.CREATE, "virtual_2", item_vals]],
+            **self._sub_task_defaults(),
+        }
         self.task.with_user(self.user_lead).write({"child_ids": [[Command.CREATE, "virtual_1", sub_task_vals]]})
 
         sub_task = self.task.child_ids
@@ -546,7 +561,11 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
         self.assertEqual(self._count_follower_rows(sub_task, self.user_lead), 1)
 
     def test_a_parent_saved_with_a_sub_task_and_its_items_leaves_them_on_the_sub_task(self):
-        sub_task_vals = {"name": "Wire the relay", "checklist_item_ids": [Command.create({"name": "Strip the wires"})]}
+        sub_task_vals = {
+            "name": "Wire the relay",
+            "checklist_item_ids": [Command.create({"name": "Strip the wires"})],
+            **self._sub_task_defaults(),
+        }
         parent = self._create_task("Build the cabinet", child_ids=[Command.create(sub_task_vals)])
 
         self.assertFalse(parent.checklist_item_ids)
@@ -704,10 +723,13 @@ class TestChecklistProjectSharing(ProjectAiDrivenCommon):
         cls.shared_task = cls.env["project.task"].create({"name": "Fix the roof", "project_id": cls.shared_project.id})
 
     def _create_sub_task_as_portal(self, **vals):
-        # No project in vals or context: project_key, where installed, then adds a key a portal user may not write.
+        # The shared project by the context, as the portal's sharing view gives it: Odoo 18 asks a sub-task for
+        # one, and refuses it in a portal user's values. project_key, where installed, then adds a key a portal
+        # user may not write.
         return (
             self.env["project.task"]
             .with_user(self.user_portal)
+            .with_context(default_project_id=self.shared_project.id)
             .create({"name": "Report the leak", "parent_id": self.shared_task.id, **vals})
         )
 
@@ -748,13 +770,13 @@ class TestChecklistAccess(ProjectAiDrivenCommon):
         cls.as_developer = cls.Item.with_user(cls.user_dev)
 
     def _task_checks_run(self, items):
-        """Whether the search and _filter_access_rules_python("unlink") of items, in their env, look up the
-        readable tasks."""
+        """Whether the search and _filtered_access("unlink") of items, in their env, look up the readable
+        tasks."""
         task_model = type(self.env["project.task"])
         with patch.object(
-            task_model, "_filter_access_rules_python", autospec=True, side_effect=task_model._filter_access_rules_python
+            task_model, "_filtered_access", autospec=True, side_effect=task_model._filtered_access
         ) as task_check:
-            items._filter_access_rules_python("unlink")
+            items._filtered_access("unlink")
         return '"project_task"' in items._search([]).select().code, task_check.called
 
     def test_items_of_a_task_the_user_cannot_read_are_not_found(self):
@@ -819,9 +841,9 @@ class TestChecklistAccess(ProjectAiDrivenCommon):
         self.task.with_user(self.user_dev).write({"checklist_item_ids": [Command.delete(self.visible_item.id)]})
         deleted_item = self.visible_item.with_user(self.user_dev)
         for operation in ("read", "write", "unlink"):
-            deleted_item.check_access_rule(operation)
+            deleted_item.check_access(operation)
         with self.assertRaises(AccessError):
-            (deleted_item | self.hidden_item.with_user(self.user_dev)).check_access_rule("unlink")
+            (deleted_item | self.hidden_item.with_user(self.user_dev)).check_access("unlink")
 
     def test_items_of_a_task_in_a_company_the_user_has_not_selected_are_not_found_or_read(self):
         home_company, other_company = self.env["res.company"].create(

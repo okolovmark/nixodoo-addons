@@ -9,7 +9,7 @@ from lxml import etree
 
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 from odoo.tools.sql import column_exists
 
 from ..hooks import MODULE, convert_test_case_states
@@ -392,21 +392,21 @@ class TestTestCases(ProjectAiDrivenCommon):
     def test_the_list_and_the_cards_offer_each_case_the_other_results(self):
         form_arch = self.env.ref("project.view_task_form2")._get_combined_arch()
         cases_field = form_arch.xpath("//field[@name='testcase_ids']")[0]
-        list_buttons = cases_field.xpath("./tree/button")
+        list_buttons = cases_field.xpath("./list/button")
         self.assertEqual(
             {button.get("name"): button.get("invisible") for button in list_buttons},
             {name: "state == %r" % state for name, state in BUTTON_STATES.items()},
         )
         self.assertTrue(all(button.get("title") and button.get("icon") for button in list_buttons))
-        self.assertNotIn("passed", cases_field.xpath("./tree/field/@name"))
+        self.assertNotIn("passed", cases_field.xpath("./list/field/@name"))
         self.assertEqual(
-            {button.get("name"): button.get("t-if") for button in cases_field.xpath("./kanban//button")},
-            {name: "record.state.raw_value != '%s'" % state for name, state in BUTTON_STATES.items()},
+            {button.get("name"): button.get("invisible") for button in cases_field.xpath("./kanban//button")},
+            {name: "state == %r" % state for name, state in BUTTON_STATES.items()},
         )
 
     def test_a_card_of_the_task_form_shows_the_verification_only_when_complete(self):
         form_arch = self.env.ref("project.view_task_form2")._get_combined_arch()
-        (card_template,) = form_arch.xpath("//field[@name='testcase_ids']/kanban//t[@t-name='kanban-box']")
+        (card_template,) = form_arch.xpath("//field[@name='testcase_ids']/kanban//t[@t-name='card']")
         (verification_line,) = card_template.xpath(".//div[field[@name='verified_on']]")
         self.assertEqual(verification_line.get("t-if"), COMPLETE_VERIFICATION)
 
@@ -430,9 +430,9 @@ class TestTestCases(ProjectAiDrivenCommon):
 
     def test_the_menu_offers_cards_for_a_phone(self):
         action = self.env.ref("%s.action_view_testcase" % MODULE)
-        self.assertEqual(action.view_mode.split(","), ["tree", "kanban", "form"])
+        self.assertEqual(action.view_mode.split(","), ["list", "kanban", "form"])
         kanban_arch = self.Testcase.get_views([(False, "kanban")])["views"]["kanban"]["arch"]
-        card_template = etree.fromstring(kanban_arch).xpath("//t[@t-name='kanban-box']")[0]
+        card_template = etree.fromstring(kanban_arch).xpath("//t[@t-name='card']")[0]
         self.assertLessEqual(
             {"name", "task_id", "state", "verified_by_id", "verified_on"},
             set(card_template.xpath(".//field/@name")),
@@ -445,7 +445,7 @@ class TestTestCases(ProjectAiDrivenCommon):
         (verification_line,) = card_template.xpath(".//div[field[@name='verified_on']]")
         self.assertEqual(verification_line.get("t-if"), COMPLETE_VERIFICATION)
 
-    def test_the_state_badge_of_a_card_keeps_a_margin_from_a_long_name(self):
+    def test_the_state_badge_of_a_card_keeps_to_the_end_of_a_long_name(self):
         task_form_arch = self.env.ref("project.view_task_form2")._get_combined_arch()
         card_views = {
             "task form": task_form_arch.xpath("//field[@name='testcase_ids']/kanban")[0],
@@ -453,8 +453,9 @@ class TestTestCases(ProjectAiDrivenCommon):
         }
         for view_name, card_view in card_views.items():
             with self.subTest(view=view_name):
-                (state_badge,) = card_view.xpath(".//t[@t-name='kanban-box']//field[@name='state']")
-                self.assertIn("ms-2", state_badge.get("class", "").split())
+                (state_badge,) = card_view.xpath(".//t[@t-name='card']//field[@name='state']")
+                # pushed to the end of the line, and never squeezed by the name beside it
+                self.assertLessEqual({"ms-auto", "flex-shrink-0"}, set(state_badge.get("class", "").split()))
 
     def test_the_task_form_adds_a_case_not_run_and_leaves_the_stamp_to_the_rule(self):
         given_values = {

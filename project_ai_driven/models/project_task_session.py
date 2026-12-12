@@ -66,7 +66,7 @@ class ProjectTaskSession(models.Model):
         constraint would tell the caller which sessions that task lists, and
         core write checks only the task a row leaves: such a task is refused first.
         """
-        self.env["project.task"].browse(task_ids).check_access_rule("read")
+        self.env["project.task"].browse(task_ids).check_access("read")
 
     @api.model
     def _get_named_task_ids(self, vals_list):

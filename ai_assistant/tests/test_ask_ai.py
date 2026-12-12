@@ -40,9 +40,12 @@ from .test_ai_assistant_tools import ASSISTANT_KEY_ENV, AssistantCase
 
 
 def react(message, content, action):
-    """React as Odoo 17's reaction route does: the access check as the user, then the reaction in sudo."""
-    message._validate_access_for_current_persona("write")
-    message.sudo()._message_reaction(content, action)
+    """React as the reaction route does: on the message `_get_reactable` finds as the user, then in sudo; Not Found
+    there, refused here."""
+    reactable = message.env["mail.message"]._get_reactable(message.id)
+    if not reactable:
+        raise AccessError("The reaction route answers Not Found.")
+    reactable.sudo()._message_reaction(content, action, message.env.user.partner_id, message.env["mail.guest"])
 
 
 THUMBS_UP = "\U0001f44d"
@@ -114,7 +117,7 @@ class AskAiCase(AssistantCase):
 
     def _bus_payloads(self, partner, notification_type):
         payloads = []
-        # Odoo 17 writes the notifications of a transaction as it commits: written here as it would
+        # Odoo 18 writes the notifications of a transaction as it commits: written here as it would
         self.env.cr.precommit.run()
         for row in self.env["bus.bus"].sudo().search([("create_date", ">=", self.env.cr.now())], order="id"):
             message = json.loads(row.message)
@@ -155,9 +158,7 @@ class TestAskAi(AskAiCase):
 
     def test_a_user_who_may_not_read_the_record_is_refused(self):
         hr_record = self.env["hr.employee"].create({"name": "AI Asked Employee"})
-        self.assertFalse(
-            self.env["hr.employee"].with_user(self.employee).check_access_rights("read", raise_exception=False)
-        )
+        self.assertFalse(self.env["hr.employee"].with_user(self.employee).browse().has_access("read"))
         Exchange = self.env["ai.assistant.exchange"]
         with self.assertRaisesRegex(UserError, "^Ask AI is not available on this record.$"), trap_jobs() as trap:
             Exchange.with_user(self.employee).ask_ai("hr.employee", hr_record.id, QUESTION)
@@ -514,7 +515,7 @@ class TestAskAi(AskAiCase):
     def test_the_askers_reactions_set_the_feedback_and_nobody_elses(self):
         exchange = self._answered()
         self.assertFalse(
-            self.env["res.partner"].with_user(self.employee).check_access_rights("write", raise_exception=False),
+            self.env["res.partner"].with_user(self.employee).browse().has_access("write"),
             "the asker may only read the record",
         )
         answer = exchange.answer_message_id.with_user(self.employee)
@@ -534,7 +535,11 @@ class TestAskAi(AskAiCase):
 
         reactions = exchange.answer_message_id.reaction_ids
         self.assertEqual(reactions.partner_id, self.colleague.partner_id)
-        self.assertTrue(answer._validate_access_for_current_persona("write"), "the asker reacts past the write check")
+        self.assertFalse(
+            self.env["mail.message"].with_user(self.employee)._get_with_access(answer.id, "create"),
+            "the asker reacts past the create check",
+        )
+        self.assertEqual(self.env["mail.message"].with_user(self.employee)._get_reactable(answer.id), answer)
         colleague_answer = exchange.answer_message_id.with_user(self.colleague)
         self.assertFalse(colleague_answer._is_own_ai_answer(), "nobody else does")
         human_note = self.partner.with_user(self.colleague).message_post(
@@ -715,11 +720,11 @@ class TestAskAi(AskAiCase):
         self.assertIn('In reply to Erin Employee: "Still there?"', note.body, "a question note deleted, still quoted")
         self.assertIn(UNAVAILABLE_TEXT, note.body)
 
-    def test_the_incident_watch_runs_every_fifteen_minutes_without_a_call_limit(self):
+    def test_the_incident_watch_runs_every_fifteen_minutes(self):
         cron = self.env.ref("ai_assistant.cron_claude_incident_watch")
         self.assertEqual(
-            (cron.active, cron.model_id.model, cron.code, cron.interval_number, cron.interval_type, cron.numbercall),
-            (True, "ai.assistant.exchange", "model._claude_incident_watch()", 15, "minutes", -1),
+            (cron.active, cron.model_id.model, cron.code, cron.interval_number, cron.interval_type),
+            (True, "ai.assistant.exchange", "model._claude_incident_watch()", 15, "minutes"),
         )
 
     def test_the_incident_watch_mails_when_claude_stops_answering_the_assistant(self):
@@ -758,7 +763,7 @@ class TestAskAi(AskAiCase):
             self.assertEqual(mail.subject, "AI Assistant: Claude is not answering")
             self.assertEqual(mail.email_to, "ai-admin@example.com")
             self.assertIn("the API key or its configuration", mail.body_html)
-            self.assertIn(f"/web#id={conversation.id}&amp;model=ai.conversation", mail.body_html)
+            self.assertIn(f"/odoo/ai.conversation/{conversation.id}", mail.body_html)
 
             Exchange.create(
                 {**common, "state": "answered", "provider": "claude", "attempts": "claude-sonnet-5-5: answered"}
@@ -857,6 +862,6 @@ class TestAskAi(AskAiCase):
             self.env["ai.assistant.exchange"].with_user(self.employee).search([])
         self.assertIn(exchange, self.env["ai.assistant.exchange"].with_user(self.administrator).search([]))
         action = self.env.ref("ai_assistant.ai_assistant_exchange_action")
-        self.assertEqual(action.view_mode, "tree,kanban,form")
+        self.assertEqual(action.view_mode, "list,kanban,form")
         views = self.env["ai.assistant.exchange"].get_views([(False, "kanban"), (False, "list"), (False, "form")])
         self.assertIn('name="question"', views["views"]["kanban"]["arch"])

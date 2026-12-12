@@ -150,7 +150,7 @@ class ModeCase(AppCase):
         super().setUpClass()
         cls.employee.groups_id = [Command.link(cls.env.ref(MODE.group).id)]
         # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
-        # which Odoo 17 keeps on the company's alias domain.
+        # which Odoo 18 keeps on the company's alias domain.
         alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
         cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 

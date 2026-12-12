@@ -1,16 +1,15 @@
-/** @odoo-module **/
-
+import { Component, onMounted, onWillStart, onWillUnmount, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
+import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-import { sprintf } from "@web/core/utils/strings";
 import { priorityDot, ticketAge } from "./support_request_utils";
 
-const { Component, useState, onWillStart, onWillUnmount, onMounted } = owl;
-
 export class SupportRequestSystray extends Component {
+    static template = "project_support_request.SupportRequestSystray";
+    static props = {};
+
     setup() {
-        this.rpc = useService("rpc");
         this.actionService = useService("action");
         this.notification = useService("notification");
 
@@ -66,7 +65,7 @@ export class SupportRequestSystray extends Component {
 
     async _fetchConfig() {
         try {
-            const config = await this.rpc("/project_support_request/config", {});
+            const config = await rpc("/project_support_request/config", {});
             this.state.taskTypes = config.task_types;
         } catch {
             this.state.taskTypes = [];
@@ -76,7 +75,7 @@ export class SupportRequestSystray extends Component {
     async _fetchData() {
         this.state.loading = true;
         try {
-            const result = await this.rpc("/project_support_request/systray", {
+            const result = await rpc("/project_support_request/systray", {
                 tab: this.state.activeTab,
             });
             this.state.configured = result.configured;
@@ -123,7 +122,7 @@ export class SupportRequestSystray extends Component {
     }
 
     priorityTitle(label) {
-        return sprintf(_t("Priority: %s"), label);
+        return _t("Priority: %s", label);
     }
 
     _openRequest(requestId) {
@@ -211,7 +210,7 @@ export class SupportRequestSystray extends Component {
         }
         this.state.creating = true;
         try {
-            const result = await this.rpc("/project_support_request/create", {
+            const result = await rpc("/project_support_request/create", {
                 name: this.state.createName.trim(),
                 task_type: this.state.createType,
             });
@@ -236,7 +235,7 @@ export class SupportRequestSystray extends Component {
         }
         this.state.loading = true;
         try {
-            const result = await this.rpc("/project_support_request/systray", {
+            const result = await rpc("/project_support_request/systray", {
                 tab: this.state.activeTab,
                 limit: 0,
             });
@@ -255,7 +254,7 @@ export class SupportRequestSystray extends Component {
         }
         this.state.isOpen = false;
         try {
-            const configResult = await this.rpc("/project_support_request/config", {});
+            const configResult = await rpc("/project_support_request/config", {});
             if (!configResult.project_id) {
                 this.notification.add(
                     _t(
@@ -285,8 +284,6 @@ export class SupportRequestSystray extends Component {
         }
     }
 }
-
-SupportRequestSystray.template = "project_support_request.SupportRequestSystray";
 
 registry.category("systray").add("project_support_request.SupportRequestSystray", {
     Component: SupportRequestSystray,

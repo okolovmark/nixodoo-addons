@@ -123,10 +123,16 @@ AI_DENY_LIST_FIELDS = (
     # link) and a link preview's URL.
     "mail.mail.headers",
     "mail.link.preview.source_url",
+    # The attendance kiosk's key, and its URL, open the kiosk without a login.
+    "res.company.attendance_kiosk_key",
+    "res.company.attendance_kiosk_url",
+    # URLs that end with their record's access token.
+    "spreadsheet.dashboard.share.full_url",
     # URLs that hold their survey's access token.
     "survey.survey.background_image_url",
     "survey.question.background_image_url",
-    # Hours times an employee's hourly cost on every row, which names no employee (a user at most): denied, not masked.
+    # Hours times an employee's hourly cost on every row, each an employee's: masked by employee (EMPLOYEE_COST_FIELDS)
+    # they would show on no row, so they are denied.
     "hr.timesheet.attendance.report.timesheets_cost",
     "hr.timesheet.attendance.report.attendance_cost",
     "hr.timesheet.attendance.report.cost_difference",
@@ -147,11 +153,14 @@ DENY_ROW_PATHS = {
     "sms.sms": (("mail_message_id.model", "mail_message_id.res_id"),),
     "mail.followers": (("res_model", "res_id"),),
     "mail.activity": (("res_model", "res_id"),),
+    # Odoo 18's messages scheduled on a record, with their text and their files (`_deny_row_domain`).
+    "mail.scheduled.message": (("model", "res_id"),),
     "ir.attachment": (("res_model", "res_id"),),
     "calendar.event": (("res_model", "res_id"),),
     "rating.rating": (("res_model", "res_id"), ("parent_res_model", "parent_res_id")),
     "tier.review": (("model", "res_id"),),
 }
+SCHEDULED_MESSAGE_MODEL = "mail.scheduled.message"
 # A message's link previews: kept only for the messages shown (`_shown_preview_message_ids`).
 LINK_PREVIEW_MODEL = "mail.link.preview"
 HIDDEN_LINK_PREVIEW_LABEL = "a link preview of a message the AI deny list leaves out"
@@ -172,44 +181,37 @@ NAME_COPY_FIELDS = {
 # the composer's "Re: <name>" subject or the assigned activity's notice: each occurrence masked (`_hidden_names`); a
 # reply-to address, which Odoo quotes the name in (_notify_get_reply_to), read as its addresses alone.
 NAME_TEXT_FIELDS = {
-    "mail.message": ("id", ("subject", "description", "body", "preview", "reply_to")),
+    "mail.message": ("id", ("subject", "body", "preview", "reply_to")),
     "mail.mail": (
         "mail_message_id",
-        ("subject", "description", "body", "preview", "body_html", "body_content", "reply_to"),
+        ("subject", "body", "preview", "body_html", "body_content", "reply_to"),
     ),
 }
 # The records being named up the stack (`_current_names`), in the cursor's cache.
 NAMING_RECORDS_KEY = "ai_assistant.naming_records"
 # The texts cut from a message's body, by their length (mail.message._compute_description, _get_message_preview).
-MESSAGE_PREVIEW_CHARS = {"preview": 190, "description": 30}
-# The fields a name search coded in a model's `_name_search` reads besides its `_rec_names_search` or `_rec_name`
-# (`_name_search_paths`), without a context key that widens it; at the code's path and line.
+MESSAGE_PREVIEW_CHARS = {"preview": 190}
+# The fields a name search coded in a model's `_search_display_name` reads besides its `_rec_names_search` or
+# `_rec_name` (`_name_search_paths`), without a context key that widens it; at the code's path and line.
 NAME_SEARCH_FIELDS = {
-    "account.account": ("code",),  # addons/account/models/account_account.py:574
-    "account.group": ("code_prefix_start",),  # addons/account/models/account_account.py:849
-    "account.tax": (),  # addons/account/models/account_tax.py:439
-    "chatbot.script.answer": ("script_step_id.message",),  # addons/im_livechat/models/chatbot_script_answer.py:39
-    "fleet.vehicle.model": ("brand_id.name",),  # addons/fleet/models/fleet_vehicle_model.py:50
-    "l10n_eg_edi.activity.type": ("code",),  # addons/l10n_eg_edi_eta/models/eta_activity_type.py:17
-    # addons/l10n_id_efaktur_coretax/models/product_code.py:20
-    "l10n_id_efaktur_coretax.product.code": ("description",),
-    "maintenance.equipment": (),  # addons/maintenance/models/maintenance.py:142
-    "product.product": ("default_code", "barcode"),  # addons/product/models/product_product.py:543
-    # addons/product/models/product_template.py:549, by the variants' name search
+    "account.account": ("code",),  # addons/account/models/account_account.py:817
+    "account.group": ("code_prefix_start",),  # addons/account/models/account_account.py:1488
+    "chatbot.script.answer": ("script_step_id.message",),  # addons/im_livechat/models/chatbot_script_answer.py:40
+    "fleet.vehicle.model": ("brand_id.name",),  # addons/fleet/models/fleet_vehicle_model.py:55
+    "product.product": ("default_code", "barcode"),  # addons/product/models/product_product.py:565
+    # addons/product/models/product_template.py:581, by the variants' name search
     "product.template": ("product_variant_ids.default_code", "product_variant_ids.barcode"),
     "project.pull.request": ("repository", "number"),  # project_ai_driven/models/project_pull_request.py:116
-    "project.tags": (),  # addons/project/models/project_tags.py:63
     "res.bank": ("bic",),  # odoo/addons/base/models/res_bank.py:42
-    "res.company": (),  # odoo/addons/base/models/res_company.py:200
-    "res.country": ("code",),  # odoo/addons/base/models/res_country.py:85
-    "res.country.state": ("code", "country_id.name", "country_id.code"),  # odoo/addons/base/models/res_country.py:172
-    "res.currency.rate": (),  # odoo/addons/base/models/res_currency.py:479
-    "res.partner.category": (),  # odoo/addons/base/models/res_partner.py:159
-    # odoo/addons/base/models/res_users.py:785, whose results addons/web/models/res_users.py:11 reorders
-    "res.users": ("login",),
+    "res.company": (),  # odoo/addons/base/models/res_company.py:248
+    "res.country": ("code",),  # odoo/addons/base/models/res_country.py:104
+    "res.country.state": ("code", "country_id.name", "country_id.code"),  # odoo/addons/base/models/res_country.py:205
+    "res.currency.rate": (),  # odoo/addons/base/models/res_currency.py:468
+    "res.partner.category": (),  # odoo/addons/base/models/res_partner.py:178
+    "res.users": ("login",),  # odoo/addons/base/models/res_users.py:834
     "sale.order": (),  # addons/sale_expense/models/sale_order.py:15
-    "stock.picking.type": ("warehouse_id.name",),  # addons/stock/models/stock_picking.py:259
-    "website.route": (),  # addons/website/models/website_rewrite.py:23
+    "stock.picking.type": ("warehouse_id.name",),  # addons/stock/models/stock_picking.py:301
+    "website.route": (),  # addons/website/models/website_rewrite.py:22
 }
 # Links a display name depends on whose record's own display name it never holds: Odoo declares them to compute the
 # name again on a change of the link, the name reading the linked record's values by fields of its own.
@@ -234,8 +236,8 @@ REFUSED_ATTACHMENT_LABEL = "an attachment on the AI deny list"
 # message carries a refused attachment, links to a record of a denied model or holds a URL of REFUSED_MESSAGE_URLS
 # (`_masked_text_domain`); a copy Odoo stores goes by its own text where it links no message.
 MESSAGE_TEXT_FIELDS = {
-    "mail.message": ("id", ("body", "description", "preview")),
-    "mail.mail": ("mail_message_id", ("body", "body_html", "body_content", "description", "preview")),
+    "mail.message": ("id", ("body", "preview")),
+    "mail.mail": ("mail_message_id", ("body", "body_html", "body_content", "preview")),
     "sms.sms": ("mail_message_id", ("body",)),
     "rating.rating": ("message_id", ("feedback",)),
     "chatbot.message": ("mail_message_id", ("user_raw_answer",)),
@@ -373,10 +375,10 @@ EQUALITY_OPERATORS = ("=", "!=", "in", "not in")
 EMPLOYEE_COST_FIELDS = {
     "account.analytic.line": ("employee_id", ("amount",)),
     "account.analytic.account": ("line_ids.employee_id", ("balance", "debit", "credit")),
-    "project.project": ("analytic_account_id.line_ids.employee_id", ("analytic_account_balance",)),
+    "project.project": ("account_id.line_ids.employee_id", ("analytic_account_balance",)),
     # sale_timesheet's project_update_default_description writes the project's costs, its timesheets' among them, into
     # the description of a new update.
-    "project.update": ("project_id.analytic_account_id.line_ids.employee_id", ("description",)),
+    "project.update": ("project_id.account_id.line_ids.employee_id", ("description",)),
     # sale_timesheet_margin sets a timesheet-delivered line's purchase_price to its timesheets' hourly cost, which
     # sale_margin's margins give back; with sale_timesheet, analytic_line_ids leaves timesheets out.
     "sale.order.line": ("timesheet_ids.employee_id", ("purchase_price", "margin", "margin_percent")),
@@ -421,7 +423,7 @@ FIND_MODELS_WHOLE_WORD_MAX_CHARS = 2
 # Stripped from both ends of a word; an inner . or _ stays, for technical names such as hr.employee.credits.
 FIND_MODELS_PUNCTUATION = "?!.:;'\"`()[]{}"
 # Fields of every model, such as ID or Created on: matched by label, they would rank every model.
-FIND_MODELS_BUILTIN_FIELDS = (*models.MAGIC_COLUMNS, "display_name", "__last_update")
+FIND_MODELS_BUILTIN_FIELDS = (*models.MAGIC_COLUMNS, "display_name")
 # As in serial no or PO no: looked for only right after a word that is, since elsewhere it is a negation, and a model
 # it alone matches is left out.
 FIND_MODELS_NUMBER_ABBREVIATION = "no"
@@ -982,7 +984,7 @@ REPORT_TOOL_DEFINITIONS = [
         " in a sandbox with no network, where nothing outside the page loads. Its figures, tables and charts come from the bindings: give an element an id, such as"
         ' <div id="sales-chart"></div>, and bind it to a dataset; Odoo\'s renderer fills it from the data on every'
         " view and after each Refresh. Never type a figure into the page except in the conclusions, which quote the"
-        " data report_run returned. Charts are Chart.js 4.3.0. Make the page readable 375 px wide and on a desktop,"
+        " data report_run returned. Charts are Chart.js 4.4.1. Make the page readable 375 px wide and on a desktop,"
         " in the language of the question. Your whole reply, page and bindings included, is capped at"
         " {claude_max_tokens} tokens: keep them compact.",
         # Not strict: the API refuses its compiled grammar as too large (400); report_spec validates the input.
@@ -1433,9 +1435,19 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _url_token_paths(self):
-        """The URL paths whose next segments are a token: a Discuss meeting's, a survey's, a rating's and a Discuss
-        channel's invitation. In a text, the rest of such a URL reads REDACTED_TOKEN and is matched so."""
-        return ("/calendar/join_videocall/", "/survey/", "/rate/", "/chat/", "/meet/")
+        """The URL paths whose next segments hold a token: a Discuss meeting's, a survey's, a rating's, a Discuss
+        channel's invitation, the attendance kiosk's and a shared dashboard's. In a text, the rest of such a URL, a
+        record id before the token too, reads REDACTED_TOKEN and is matched so."""
+        return (
+            "/calendar/join_videocall/",
+            "/survey/",
+            "/rate/",
+            "/chat/",
+            "/meet/",
+            "/hr_attendance/",
+            "/dashboard/share/",
+            "/dashboard/download/",
+        )
 
     @api.model
     def _url_token_regexes(self, is_html=False):
@@ -1729,7 +1741,7 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _find_private_address_ids(self):
-        """None: Odoo 17 keeps an employee's private address in the employee's own fields (private_street,
+        """None: Odoo 18 keeps an employee's private address in the employee's own fields (private_street,
         private_email and the like), which go by the employee rule, and has no contact of type private. A module
         that keeps private addresses as contacts again overrides this."""
         return []
@@ -1774,7 +1786,7 @@ class AiAssistantTools(models.AbstractModel):
                     record_domain = expression.OR([record_domain, [(link[0], "=", False)]])
             domains.append(record_domain)
         if model_name == LINK_PREVIEW_MODEL:
-            if not self.env[model_name].check_access_rights("read", raise_exception=False):
+            if not self.env[model_name].browse().has_access("read"):
                 # Odoo's search refuses such an employee these rows anyway, before the messages' check.
                 return expression.FALSE_DOMAIN
             domains.append([("message_id", "in", self._shown_preview_message_ids())])
@@ -1794,6 +1806,11 @@ class AiAssistantTools(models.AbstractModel):
                 [("res_model", "not in", self._request_models())],
                 [("id", "not in", self._refused_message_attachment_ids())],
             ]
+            if SCHEDULED_MESSAGE_MODEL in self.env:
+                # A scheduled message's files hang on it: they stay out with it.
+                Scheduled = self.env[SCHEDULED_MESSAGE_MODEL].with_context(active_test=False)
+                kept_scheduled = self._rows_query(Scheduled, self._deny_row_domain(SCHEDULED_MESSAGE_MODEL))
+                domains.append(["|", ("res_model", "!=", SCHEDULED_MESSAGE_MODEL), ("res_id", "in", kept_scheduled)])
         return expression.AND(domains) if domains else []
 
     @api.model
@@ -1804,7 +1821,7 @@ class AiAssistantTools(models.AbstractModel):
         def find_ids():
             Preview = self.env[LINK_PREVIEW_MODEL]
             preview_messages = Query(
-                self.env.cr, "ai_preview", 'SELECT DISTINCT "message_id" AS id FROM "%s"' % Preview._table
+                self.env, "ai_preview", SQL('(SELECT DISTINCT "message_id" AS id FROM "%s")' % Preview._table)
             )
             domain = expression.AND(
                 [
@@ -1819,7 +1836,7 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _tracking_field_type(self, tracking):
-        """The type of the field a tracked change is of, as Odoo 17's chatter formats it: from the field, or from
+        """The type of the field a tracked change is of, as Odoo 18's chatter formats it: from the field, or from
         the information kept of a field since removed."""
         return tracking.field_id.ttype or (tracking.field_info or {}).get("type")
 
@@ -1838,7 +1855,7 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _hidden_tracking_field_ids(self):
         """The ir.model.fields ids, of models the AI deny list reads, whose tracked changes stay out: the denied
-        fields, those the employee may not read, as the chatter hides them by mail.tracking.value's field_groups,
+        fields, those the employee may not read, as the chatter hides them by mail.tracking.value's field access,
         and every employee's cost (EMPLOYEE_COST_FIELDS), whichever row its change is of."""
 
         def find_ids():
@@ -1867,7 +1884,7 @@ class AiAssistantTools(models.AbstractModel):
 
         def is_hidden(groups):
             if groups not in verdicts:
-                verdicts[groups] = not self.user_has_groups(groups)
+                verdicts[groups] = not self.env.user.has_groups(groups)
             return verdicts[groups]
 
         return self._field_ids(
@@ -1987,7 +2004,7 @@ class AiAssistantTools(models.AbstractModel):
                 return negation(held_domain) if negated else held_domain
             if not field.relational:
                 if not (field.type in NULL_TESTED_FIELD_TYPES and is_set_test(operator, value)):
-                    self._check_not_structured(Model._name, step)
+                    self._check_not_structured(Model._name, step, is_filter=True)
                 # The term first: one it refuses reads no message for the guard.
                 step_term = self._shown_text_term(Model._name, step, operator, value)
                 guard = self._value_guard(Model._name, step, private_ids)
@@ -2218,12 +2235,12 @@ class AiAssistantTools(models.AbstractModel):
         """
         if name:
             row = Query(
-                self.env.cr,
+                self.env,
                 Model._table,
-                'SELECT "%s"."id" AS id, "%s"."%s" OFFSET 0' % (Model._table, Model._table, name),
+                SQL('(SELECT "%s"."id" AS id, "%s"."%s" OFFSET 0)' % (Model._table, Model._table, name)),
             )
         else:
-            row = Query(self.env.cr, "ai_row", 'SELECT "%s"."id" AS id' % Model._table)
+            row = Query(self.env, "ai_row", SQL('(SELECT "%s"."id" AS id)' % Model._table))
         row.add_where(sql, params)
         return [("id", "in", row)]
 
@@ -2292,7 +2309,7 @@ class AiAssistantTools(models.AbstractModel):
             name,
         )
         # Checked before the scan, so an employee without read access fails fast.
-        Model.check_access_rights("read")
+        Model.browse().check_access("read")
         stored_run = self._stored_run_domain(Model, name, operator, filtered_value)
         if stored_run is None:
             return shown_domain
@@ -2311,8 +2328,8 @@ class AiAssistantTools(models.AbstractModel):
         def compared(item):
             if not isinstance(item, str):
                 return item
-            column_value = field.convert_to_column(item, Model, validate=False)
-            return str(column_value.adapted["en_US"] if field.translate else column_value)
+            # Odoo 18 writes a translated text's language values apart (convert_to_column_insert): one value here.
+            return str(field.convert_to_column(item, Model, validate=False))
 
         return type(value)(map(compared, value)) if isinstance(value, (list, tuple)) else compared(value)
 
@@ -2337,9 +2354,9 @@ class AiAssistantTools(models.AbstractModel):
         is_sanitized = Model._fields[name].type == "html" and operator not in WILDCARD_OPERATORS
         term_value = value if is_sanitized else filtered_value
         # A stored column of the table: Odoo's SQL of the term joins nothing.
-        _from_clause, term_sql, term_params = self._rows_query(
-            Model, [(name, operator, term_value)], active_test=False
-        ).get_sql()
+        _from_clause, term_sql, term_params = self._query_parts(
+            self._rows_query(Model, [(name, operator, term_value)], active_test=False)
+        )
         if is_sanitized:
             term_params = [self._filtered_value(operator, param, is_sanitized=True) for param in term_params]
         return term_sql, term_params
@@ -2356,8 +2373,8 @@ class AiAssistantTools(models.AbstractModel):
         items = list(value) if isinstance(value, (list, tuple)) else [value]
         if not items or not all(isinstance(item, str) for item in items):
             return None
-        # Odoo 17 unaccents the ilike operators only (odoo/osv/expression.py, _leaf_to_sql).
-        if self.env.registry.has_unaccent and Model._fields[name].unaccent and operator.endswith("ilike"):
+        # Odoo 18 unaccents the ilike operators only, on any field (odoo/models.py, _condition_to_sql).
+        if self.env.registry.has_unaccent and operator.endswith("ilike"):
             self.env.cr.execute("SELECT unaccent(item) FROM unnest(%s::text[]) AS item", [items])
             items = [item for (item,) in self.env.cr.fetchall()]
         runs_operator = "ilike" if "ilike" in operator else "like"
@@ -2427,8 +2444,16 @@ class AiAssistantTools(models.AbstractModel):
     def _rows_query(self, Model, domain, active_test=True):
         """The rows of `Model` that match `domain`, as a query in the employee's environment without the model's
         record rules or search overrides, as Odoo queries an auto_join link: for rows the caller filters itself."""
-        Model._flush_search(domain)
-        return Model._where_calc(domain, active_test=active_test)
+        query = Model._where_calc(domain, active_test=active_test)
+        # Odoo 18 flushes the fields a query reads where env.execute_query runs it: the caller may run it otherwise.
+        self.env.flush_query(query.select())
+        return query
+
+    @api.model
+    def _query_parts(self, query):
+        """(FROM, WHERE, parameters) of `query`, as SQL texts with their parameters apart."""
+        from_clause, where_clause = query.from_clause, query.where_clause
+        return from_clause.code, where_clause.code, [*from_clause.params, *where_clause.params]
 
     @api.model
     def _held_domain(self, model_name, link_steps, domain, search_context=None):
@@ -2527,7 +2552,7 @@ class AiAssistantTools(models.AbstractModel):
                 # own hierarchy is matched on the contact, whose row filter applies.
                 return [(link, operator, value)]
             # A private address under a public root never matches, member by member on an x2many. Through a
-            # many2one archived members too, as Odoo 17 walks that hierarchy (child_of_domain).
+            # many2one archived members too, as Odoo 18 walks that hierarchy (child_of_domain).
             Members = self.env["res.partner"].with_context(**search_context)
             if field.type == "many2one":
                 Members = Members.with_context(active_test=False)
@@ -2556,14 +2581,15 @@ class AiAssistantTools(models.AbstractModel):
     def _linked_rows_domain(self, field, Comodel, domain):
         """A domain on the field's model: linked to a row of `Comodel` that matches `domain`, the linked rows
         matched in SQL without their record rules (see the class); the employee's rights and rules resolve every
-        path in `domain`. A one2many whose inverse Odoo computes is resolved by the employee's search instead,
-        as Odoo resolves it."""
+        path in `domain`. A one2many whose inverse Odoo computes, or keeps per company (Odoo 18 stores a
+        company-dependent value as JSON in its own column), is resolved by the employee's search instead, as Odoo
+        resolves it."""
         if field.type != "one2many":
             # A joined many2one's own rows are all there, archived ones too: Odoo joins them unfiltered.
             joined = field.type == "many2one" and field.auto_join
             return [(field.name, "in", self._rows_query(Comodel, domain, active_test=not joined))]
         inverse = Comodel._fields.get(field.inverse_name)
-        if not (field.store and inverse and inverse.store):
+        if not (field.store and inverse and inverse.store and not inverse.company_dependent):
             if inverse:
                 # As Odoo's has-link search on a computed inverse: only the rows that name a record.
                 domain = expression.AND([domain, [(field.inverse_name, "!=", False)]])
@@ -2576,7 +2602,9 @@ class AiAssistantTools(models.AbstractModel):
         ids: Odoo checks the rows of a one2many "in" a query again, as the employee."""
         rows_sql, rows_params = rows_query.subselect()
         inverse_rows = Query(
-            self.env.cr, "ai_inverse", 'SELECT "id" AS row_id, "%s" AS id FROM "%s"' % (inverse_name, Comodel._table)
+            self.env,
+            "ai_inverse",
+            SQL('(SELECT "id" AS row_id, "%s" AS id FROM "%s")' % (inverse_name, Comodel._table)),
         )
         inverse_rows.add_where(
             '"ai_inverse"."row_id" IN (%s) AND "ai_inverse"."id" IS NOT NULL' % rows_sql, rows_params
@@ -2593,7 +2621,7 @@ class AiAssistantTools(models.AbstractModel):
         link_path = (field.model_name, field.name)
         shown_domain = self._shown_name_domain(Comodel._name, operator, value, private_ids, link_path)
         if shown_domain is None:
-            return ("id", "in", Comodel._name_search(value, [], operator, limit=None))
+            return ("id", "in", Comodel._search([("display_name", operator, value)]))
         return ("id", "in", Comodel._search(shown_domain))
 
     @api.model
@@ -2629,11 +2657,11 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _is_base_name_search(self, model_name):
         """Whether a model searches its names as Odoo's base model does, by its `_rec_names_search` or `_rec_name`."""
-        return type(self.env[model_name])._name_search is models.BaseModel._name_search
+        return type(self.env[model_name])._search_display_name is models.BaseModel._search_display_name
 
     @api.model
     def _shown_name_domain(self, model_name, operator, value, private_ids, link_path=(None, "")):
-        """A domain on a model's records whose name meets `operator` `value`, as Odoo's base `_name_search` builds
+        """A domain on a model's records whose name meets `operator` `value`, as Odoo's base `_search_display_name` builds
         it, each of its fields matched as the tools show it (`_guarded_term`); None for a model that searches its
         names in its own code, which `_check_own_name_search` passes."""
         if not self._is_base_name_search(model_name):
@@ -3315,8 +3343,8 @@ class AiAssistantTools(models.AbstractModel):
                     if is_own_hidden:
                         row[name] = ", ".join(tools.email_split(row[name]))
                     continue
-                if name in MESSAGE_PREVIEW_CHARS and not (name == "description" and message.subject):
-                    body_text = self._shown_name_occurrences(tools.html_to_inner_content(message.body), masks)
+                if name in MESSAGE_PREVIEW_CHARS:
+                    body_text = self._shown_name_occurrences(tools.mail.html_to_inner_content(message.body), masks)
                     row[name] = textwrap.shorten(body_text, MESSAGE_PREVIEW_CHARS[name])
                     continue
                 shown_text = self._shown_name_occurrences(row[name], masks)
@@ -3375,7 +3403,7 @@ class AiAssistantTools(models.AbstractModel):
         read them again per row."""
         if linked_domain == expression.FALSE_DOMAIN:
             return expression.FALSE_DOMAIN
-        from_sql, where_sql, params = self._rows_query(Linked, linked_domain, active_test=False).get_sql()
+        from_sql, where_sql, params = self._query_parts(self._rows_query(Linked, linked_domain, active_test=False))
         exists_sql = "EXISTS(SELECT FROM %s WHERE %s AND (%s))" % (from_sql, join_sql, where_sql or "TRUE")
         return self._sql_domain(Model, exists_sql, params)
 
@@ -3519,7 +3547,7 @@ class AiAssistantTools(models.AbstractModel):
         )
         if not is_comparable:
             return [(id_path, "!=", False)]
-        named_query = Query(self.env.cr, "ai_named", Named._table)
+        named_query = Query(self.env, "ai_named", SQL.identifier(Named._table))
         alias = "ai_named"
         for hop in hops[:-1]:
             alias = named_query.left_join(alias, hop.name, self.env[hop.comodel_name]._table, "id", hop.name)
@@ -3666,7 +3694,7 @@ class AiAssistantTools(models.AbstractModel):
         return {
             name: field
             for name, field in Model._fields.items()
-            if (not field.groups or Model.user_has_groups(field.groups)) and (model_name, name) not in denied_fields
+            if (not field.groups or Model.env.user.has_groups(field.groups)) and (model_name, name) not in denied_fields
         }
 
     @api.model
@@ -3680,7 +3708,7 @@ class AiAssistantTools(models.AbstractModel):
                 raise AiToolError("The model %s has no field %s." % (model_name, step))
             if self._denied_field(field):
                 raise AiDenyListError("The field %s.%s is on the AI deny list." % (model_name, step))
-            if field.groups and not Model.user_has_groups(field.groups):
+            if field.groups and not Model.env.user.has_groups(field.groups):
                 raise AiAccessError("The employee may not read the field %s.%s." % (model_name, step))
             if index < len(steps) - 1:
                 if not field.relational:
@@ -3695,12 +3723,19 @@ class AiAssistantTools(models.AbstractModel):
         Model = self.env[model_name]
         for step in path.split("."):
             field = Model._fields[step]
-            if not (field.store or field.search):
+            if step == "display_name":
+                # Odoo 18 searches a display name by the model's name search, which matches its texts as stored, a
+                # URL token's value too: the tools filter on the fields it reads, matched as they show them.
                 name_fields = [
                     name for name in Model._rec_names_search or [Model._rec_name] if name and name != "display_name"
                 ]
-                hint = name_fields[0] if step == "display_name" and name_fields else "the fields it is computed from"
-                raise AiToolError("%s.%s is computed and cannot be searched: filter on %s." % (Model._name, step, hint))
+                hint = name_fields[0] if name_fields else "the fields it is computed from"
+                raise AiToolError("%s.display_name is not filtered on: filter on %s." % (Model._name, hint))
+            if not (field.store or field.search):
+                raise AiToolError(
+                    "%s.%s is computed and cannot be searched: filter on the fields it is computed from."
+                    % (Model._name, step)
+                )
             if not field.relational:
                 break
             Model = self.env[field.comodel_name]
@@ -3837,8 +3872,8 @@ class AiAssistantTools(models.AbstractModel):
     def _checked_term(self, model_name, term, negated, private_ids):
         """A term as a guarded domain (`_guarded_term`), its path checked; a child_of or parent_of from no root it
         may start from matches nothing. A term on an analytic distribution but a test of it set or not goes to
-        analytic.mixin's own search of it by its accounts, as Odoo 16's `_search` rewrites it, with a name or a
-        list of ids."""
+        analytic.mixin's own search of it by its accounts, as Odoo 18's `_condition_to_sql` reads it, with a name
+        or a list of ids."""
         path, operator, value = term
         holder_name = self._check_field_path(model_name, path)
         steps = path.split(".")
@@ -3858,8 +3893,6 @@ class AiAssistantTools(models.AbstractModel):
                 self._check_own_name_search(
                     "account.analytic.account", private_ids, link_path, runner="as analytic.mixin runs it"
                 )
-            path = ".".join([*steps[:-1], "analytic_distribution_search"])
-            last_field = self.env[holder_name]._fields["analytic_distribution_search"]
         self._check_searchable(model_name, path)
         is_list = isinstance(value, (list, tuple)) and operator not in ("child_of", "parent_of")
         if last_field.relational and is_list and is_name_comparison(operator, value):
@@ -3940,7 +3973,7 @@ class AiAssistantTools(models.AbstractModel):
                 for path, hops in hops_by_model[model_name].items():
                     if any(
                         (hop.model_name, hop.name) in denied_fields
-                        or (hop.groups and not self.env[hop.model_name].user_has_groups(hop.groups))
+                        or (hop.groups and not self.env[hop.model_name].env.user.has_groups(hop.groups))
                         for hop in hops
                     ):
                         hidden_paths.setdefault(model_name, path)
@@ -3975,7 +4008,7 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _display_name_sources(self):
         """{model: paths} of the fields each model builds its display name from besides its `_rec_name`: the
-        depends of its `display_name`, which Odoo 17 computes in `_compute_display_name`, but the links of
+        depends of its `display_name`, which Odoo 18 computes in `_compute_display_name`, but the links of
         `DISPLAY_NAME_LINKS_NOT_SHOWN`."""
         field_depends = self.env.registry.field_depends
         sources = {}
@@ -4127,7 +4160,16 @@ class AiAssistantTools(models.AbstractModel):
             self._check_not_masked_name_copy(model_name, name, search_domain)
             self._check_not_masked_text(model_name, name)
             self._check_not_structured(model_name, name)
+            self._check_sortable(model_name, name)
         return order
+
+    @api.model
+    def _check_sortable(self, model_name, name):
+        """Refuse a sort Odoo 18 cannot run, by a field it does not store, which it raises on, past the refusals
+        of the AI deny list."""
+        Model = self.env[model_name]
+        if not Model._fields[name]._description_sortable(self.env):
+            raise AiToolError("%s.%s cannot be sorted by: sort by a stored field." % (model_name, name))
 
     @api.model
     def _check_not_partner_order(self, model_name, name):
@@ -4154,12 +4196,15 @@ class AiAssistantTools(models.AbstractModel):
             )
 
     @api.model
-    def _check_not_structured(self, model_name, name):
+    def _check_not_structured(self, model_name, name, is_filter=False):
         """Refuse structured data (STRUCTURED_FIELD_TYPES) as a filter, sort key, group or aggregate but a count: Odoo
         would compare it as stored, while the rows show its URL tokens redacted. A field Odoo searches by a method
-        of its own, as analytic.mixin's analytic_distribution_search, compares nothing stored."""
+        of its own compares nothing stored, and neither does a filter on an analytic distribution, which Odoo 18's
+        analytic.mixin reads by its accounts (`_checked_term` checks it)."""
         field = self.env[model_name]._fields[name]
         if field.type not in STRUCTURED_FIELD_TYPES or (not field.store and field.search):
+            return
+        if is_filter and self._is_analytic_distribution(field):
             return
         if self._is_analytic_distribution(field):
             raise AiDenyListError(
@@ -4177,11 +4222,11 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _is_analytic_distribution(self, field):
-        """Whether a field is an analytic distribution that Odoo searches by its accounts (analytic.mixin's
-        analytic_distribution_search), never by its JSON text."""
+        """Whether a field is an analytic distribution that Odoo searches by its accounts (Odoo 18's analytic.mixin,
+        which reads it in `_condition_to_sql`), never by its JSON text."""
         return (
             field.name == "analytic_distribution"
-            and "analytic_distribution_search" in self.env[field.model_name]._fields
+            and "distribution_analytic_account_ids" in self.env[field.model_name]._fields
         )
 
     @api.model
@@ -4235,7 +4280,7 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _reached_term(self, Model, path):
         """(path, "!=", False) as a term on the rows of `Model`, but for a path through an analytic account's
-        line_ids: Odoo 17 links an account's lines by auto_account_id, computed for the one plan the context names,
+        line_ids: Odoo 18 links an account's lines by auto_account_id, computed for the one plan the context names,
         and a search through it finds no row (odoo/osv/expression.py, a one2many of an inverse not stored). The
         term then reads the lines by the column of each plan, as auto_account_id's own search does."""
         steps = path.split(".")
@@ -4321,7 +4366,7 @@ class AiAssistantTools(models.AbstractModel):
     def _tool_search_read(self, model, domain, fields, limit, order):
         Model = self._tool_model(model)
         # Before any refusal, so that an employee who may not read the model is denied access whatever the terms.
-        Model.check_access_rights("read")
+        Model.browse().check_access("read")
         search_domain = self._tool_domain(model, domain)
         field_names = self._tool_read_fields(model, fields)
         max_rows = self._max_rows()
@@ -4361,7 +4406,7 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _tool_read_group(self, model, domain, groupby, measures, orderby, limit):
         Model = self._tool_model(model)
-        Model.check_access_rights("read")
+        Model.browse().check_access("read")
         search_domain = self._tool_domain(model, domain)
         partner_groupby = []
         for spec in groupby:
@@ -4371,7 +4416,7 @@ class AiAssistantTools(models.AbstractModel):
             if "." in name:
                 raise AiToolError("A group is by a field of %s itself, not by the path %s." % (model, name))
             self._check_field_path(model, name)
-            if not Model._fields[name].base_field.groupable:
+            if not self._is_groupable(Model._fields[name]):
                 raise AiToolError("%s.%s cannot be grouped: group by a stored field." % (model, name))
             self._check_not_employee_cost(model, name, search_domain, is_grouped=True)
             self._check_not_masked_name_copy(model, name, search_domain, is_grouped=True)
@@ -4437,7 +4482,7 @@ class AiAssistantTools(models.AbstractModel):
                 self._check_not_masked_text(model, match.group(1))
                 self._check_not_structured(model, match.group(1))
                 if match.group(1) not in groupby:
-                    # Odoo 16 ignored such a term, Odoo 17 refuses it: checked as before, left out as before.
+                    # Odoo 16 ignored such a term, Odoo 18 refuses it: checked as before, left out as before.
                     continue
             order_terms.append(term.strip())
         orderby = ",".join(order_terms)
@@ -4582,7 +4627,7 @@ class AiAssistantTools(models.AbstractModel):
             if model_name in self.env
             and not (self.env[model_name]._abstract or self.env[model_name]._transient)
             and not self._denied_model(model_name)
-            and self.env[model_name].check_access_rights("read", raise_exception=False)
+            and self.env[model_name].browse().has_access("read")
         ]
         descriptions = {row.model: row.name for row in IrModel.search([("model", "in", readable_names)])}
         ranked = []
@@ -4760,14 +4805,24 @@ class AiAssistantTools(models.AbstractModel):
         return result
 
     @api.model
+    def _is_groupable(self, field):
+        """Whether the tools group by `field`: a stored column of its table, of the model it is inherited from
+        too, as Odoo 17's groupable read it. Odoo 18 groups by more, through joins the tools do not check."""
+        base_field = field.base_field
+        return bool(base_field.store and base_field.column_type)
+
+    @api.model
     def _tool_fields(self, model):
         Model = self._tool_model(model)
         descriptions = Model.fields_get(list(self._visible_fields(model)), attributes=FIELD_ATTRIBUTES)
         for name, description in descriptions.items():
-            description["groupable"] = bool(Model._fields[name].base_field.groupable)
+            description["groupable"] = self._is_groupable(Model._fields[name])
             field = Model._fields[name]
             if field.type in STRUCTURED_FIELD_TYPES:
                 description.update(searchable=self._is_analytic_distribution(field), sortable=False, groupable=False)
+            if name == "display_name":
+                # Odoo 18 searches it by the model's name search, a filter the tools refuse (`_check_searchable`)
+                description["searchable"] = False
             for attribute in ("help", "selection", "relation"):
                 if not description.get(attribute):
                     description.pop(attribute, None)
@@ -4803,11 +4858,11 @@ class AiAssistantTools(models.AbstractModel):
     def _tool_record_history(self, model, res_id):
         Model = self._tool_model(model)
         record = Model.browse(res_id)
-        record.check_access_rights("read")
+        record.browse().check_access("read")
         try:
             is_readable = not self._denied_record(model, res_id) and bool(record.exists())
             if is_readable:
-                record.check_access_rule("read")
+                record.check_access("read")
         except (AccessError, MissingError):
             is_readable = False
         if not is_readable:
@@ -5034,10 +5089,10 @@ class AiAssistantTools(models.AbstractModel):
     def _tool_report_get(self, report_id):
         report = self.env["ai.report"].browse(report_id)
         try:
-            report.check_access_rights("read")
+            report.browse().check_access("read")
             is_readable = bool(report.exists())
             if is_readable:
-                report.check_access_rule("read")
+                report.check_access("read")
         except AccessError:
             is_readable = False
         if not is_readable:

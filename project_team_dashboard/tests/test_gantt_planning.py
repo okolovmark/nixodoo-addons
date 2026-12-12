@@ -41,7 +41,7 @@ class GanttPlanningCommon(TeamDashboardCommon):
     @classmethod
     def _set_own_task_write_policy(cls):
         """Let every employee write the tasks they are assigned to, and no other: the Gantt chart
-        follows whatever task-write policy a database has. Odoo 17's own rules let an employee
+        follows whatever task-write policy a database has. Odoo 18's own rules let an employee
         write no task of a project, so a group rule gives the write the global rule narrows."""
         task_model_id = cls.env["ir.model"]._get_id("project.task")
         cls.env["ir.model.access"].create(
@@ -540,7 +540,7 @@ class TestGanttPlanningPayload(GanttPlanningCommon):
             project_id=self.project.id,
         )
         self.assertEqual(visible_child.project_id, self.project)
-        self.assertFalse(hidden_parent.with_user(self.user_dev1)._filter_access_rules("read"))
+        self.assertFalse(hidden_parent.with_user(self.user_dev1)._filtered_access("read"))
         self.env.invalidate_all()
         payload = self._payload(self.user_dev1)
         task_ids = [task_data["id"] for task_data in payload["tasks"]]

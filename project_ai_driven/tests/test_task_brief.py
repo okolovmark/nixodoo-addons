@@ -1777,7 +1777,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
         cls.hidden_task = cls.Task.create(
             {"name": "Hidden sub-task", "project_id": cls.private_project.id, "parent_id": cls.brief_task.id}
         )
-        # Odoo 17 subscribes the followers of the parent to a new sub-task
+        # Odoo 18 subscribes the followers of the parent to a new sub-task
         cls.hidden_task.message_unsubscribe(partner_ids=cls.hidden_task.message_partner_ids.ids)
         cls.blocker_task = cls.Task.create({"name": "Blocker", "project_id": cls.project.id})
         cls.blocked_task = cls.Task.create({"name": "Blocked", "project_id": cls.project.id})
@@ -1821,7 +1821,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
             "- Resolution: Code",
             "- Modules: project",
             "- Tags: Brief Backend, Brief Urgent",
-            "- Link: %s/web#id=%d&model=project.task&view_type=form" % (task.get_base_url(), task.id),
+            "- Link: %s/odoo/project.task/%d" % (task.get_base_url(), task.id),
         ]
         for line in expected_lines:
             self.assertIn("\n%s\n" % line, header + "\n")
@@ -1885,7 +1885,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
         self.assertNotIn("Modules", other_brief)
 
     def test_related_tasks_the_reader_may_read(self):
-        self.assertFalse(self.hidden_task.with_user(self.user_dev)._filter_access_rules("read"))
+        self.assertFalse(self.hidden_task.with_user(self.user_dev)._filtered_access("read"))
         brief = self._brief()
         self.assertEqual(
             get_sections(brief)["Related tasks"],
@@ -2198,7 +2198,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
             ]
         ).active = False
         task = self.brief_task.with_user(employee)
-        self.assertFalse(task.check_access_rights("read", raise_exception=False))
+        self.assertFalse(task.browse().has_access("read"))
         with self.assertRaises(AccessError):
             task.read(["brief"])
         with self.assertRaises(AccessError):

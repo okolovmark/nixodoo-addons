@@ -3,6 +3,8 @@ import tempfile
 from datetime import timedelta
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo import Command, fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import Form, new_test_user, tagged
@@ -79,6 +81,14 @@ class TestReleaseNote(TransactionCase):
         }
         note_values.update(values)
         return self._create_note(**note_values)
+
+    def _pushed_users(self, bus_send):
+        """The users the announcement update was sent to, each call checked for its notification."""
+        users = self.env["res.users"]
+        for call in bus_send.call_args_list:
+            self.assertEqual(call.args[1:], ("release_notes/updated", {}))
+            users |= call.args[0]
+        return users
 
     def _announcement(self, user):
         return self.Note.with_user(user).get_announcement()
@@ -251,7 +261,7 @@ class TestReleaseNote(TransactionCase):
     def test_publish_announces_without_chat_or_email(self):
         note = self._create_note(deployer_id=self.manager.id, model_ids=[Command.set(self.partner_model.ids)])
         mail_count = self.env["mail.mail"].search_count([])
-        with patch.object(type(self.env["bus.bus"]), "_sendmany", autospec=True) as sendmany:
+        with patch.object(type(self.env["res.users"]), "_bus_send", autospec=True) as bus_send:
             note.with_user(self.manager).action_publish()
         self.assertTrue(note.is_published)
         self.assertTrue(note.is_notified)
@@ -259,9 +269,9 @@ class TestReleaseNote(TransactionCase):
         self.assertTrue(note.published_date)
         self.assertFalse(self._odoobot_chat_messages(self.internal_user, note), "No OdooBot chat any more")
         self.assertEqual(self.env["mail.mail"].search_count([]), mail_count, "No email is queued")
-        pushed = [(partner, kind) for partner, kind, _payload in sendmany.call_args.args[1]]
-        self.assertIn((self.internal_user.partner_id, "release_notes/updated"), pushed)
-        self.assertNotIn(self.portal_user.partner_id, [partner for partner, _kind in pushed])
+        pushed = self._pushed_users(bus_send)
+        self.assertIn(self.internal_user, pushed)
+        self.assertNotIn(self.portal_user, pushed)
         self.assertIn(note.id, self._announcement(self.internal_user)["note_ids"])
         self.assertNotIn(note.id, self._announcement(self.manager)["note_ids"], "The deployer read it already")
         self.assertIn(self.manager, note.seen_user_ids)
@@ -431,7 +441,7 @@ class TestReleaseNote(TransactionCase):
         self.assertNotIn(note.id, self._announcement(self.internal_user)["note_ids"])
         portal_note = self._publish_note(key="PROJ-PORTAL")
         self.assertTrue(
-            self.env["res.partner"].with_user(self.portal_user).check_access_rights("read", raise_exception=False),
+            self.env["res.partner"].with_user(self.portal_user).has_access("read"),
             "The portal user can read the note's model",
         )
         self.assertNotIn(portal_note.id, self._announcement(self.portal_user)["note_ids"], "Only internal users")
@@ -450,10 +460,10 @@ class TestReleaseNote(TransactionCase):
     def test_opened_note_is_no_longer_announced(self):
         first = self._publish_note(key="PROJ-ONE")
         second = self._publish_note(key="PROJ-TWO")
-        with patch.object(type(self.env["bus.bus"]), "_sendmany", autospec=True) as sendmany:
+        with patch.object(type(self.env["res.users"]), "_bus_send", autospec=True) as bus_send:
             first.with_user(self.internal_user).action_mark_seen()
         self.assertEqual(self._announcement(self.internal_user)["note_ids"], [second.id])
-        self.assertEqual(sendmany.call_args.args[1], [(self.internal_user.partner_id, "release_notes/updated", {})])
+        self.assertEqual(self._pushed_users(bus_send), self.internal_user)
         self.assertIn(self.internal_user, first.seen_user_ids)
         first.with_user(self.internal_user).action_mark_seen()
         self.assertEqual(first.seen_user_ids, self.internal_user, "Seen twice is one row")
@@ -485,10 +495,10 @@ class TestReleaseNote(TransactionCase):
 
     def test_unpublished_note_leaves_the_announcement(self):
         note = self._publish_note(deployer_id=self.manager.id)
-        with patch.object(type(self.env["bus.bus"]), "_sendmany", autospec=True) as sendmany:
+        with patch.object(type(self.env["res.users"]), "_bus_send", autospec=True) as bus_send:
             note.with_user(self.manager).action_unpublish()
         self.assertEqual(self._announcement(self.internal_user)["count"], 0)
-        self.assertIn(self.internal_user.partner_id, [partner for partner, _kind, _p in sendmany.call_args.args[1]])
+        self.assertIn(self.internal_user, self._pushed_users(bus_send))
 
     def test_hidden_note_cannot_be_marked_seen(self):
         note = self._create_note(model_ids=[Command.set(self.partner_model.ids)])
@@ -568,3 +578,12 @@ class TestReleaseNote(TransactionCase):
         self.Note.with_user(self.manager).create({"key": "PROJ-SELF", "name": "Self", "deployer_id": self.manager.id})
         note.with_user(self.admin_user).write({"deployer_id": self.other_manager.id})
         self.assertEqual(note.deployer_id, self.other_manager)
+
+
+@tagged("post_install", "-at_install")
+class TestReleaseNoteForm(TransactionCase):
+    def test_the_form_shows_the_chatter(self):
+        # Odoo 18 shows a chatter for its own tag: an oe_chatter div shows the follower and message fields as lists.
+        arch = etree.fromstring(self.env["release.note"].get_view(view_type="form")["arch"])
+        self.assertTrue(arch.xpath("//chatter"))
+        self.assertFalse(arch.xpath("//div[hasclass('oe_chatter')]"))

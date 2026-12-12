@@ -30,7 +30,7 @@ Admin of every project.
 * Move a task along the stages when you are one of its assignees; Editors
   and Admins move any task.
 * Move a task out of the project only with the sub-tasks you may edit: a
-  sub-task without a project of its own leaves with its parent.
+  sub-task that shows only under its parent leaves with it.
 * Admins keep the *Members* tab of the project form: add a user with a
   role, change a role, remove a member. A member's user is not changed:
   remove the member and add the other user. The last Admin stays until

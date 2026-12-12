@@ -25,9 +25,9 @@ tasks get keys, such as ``PROJ-12``, that name them and open them by link.
   a write is dropped and one sent at creation is recomputed from the hours.
   A portal user is the exception: core refuses their create or write that
   sends a size, as any field outside the portal's writable fields. With
-  Timesheets installed, the task form also shows the same field as
-  *Allocated Time*, before the deadline, to timesheet users on a project
-  that allows timesheets, in the unit the company encodes timesheets in.
+  Timesheets installed, the task form shows the same field as Timesheets'
+  *Allocated Time*, in the unit the company encodes timesheets in, to
+  timesheet users on a project that allows timesheets.
 * **Actual Hours** (``actual_hours``): the focused hours the task took to
   done, waits on other people not counted. On the form of a task of an
   AI-driven project, after the Estimate, in hours and minutes; changes are
@@ -58,9 +58,6 @@ tasks get keys, such as ``PROJ-12``, that name them and open them by link.
 * A **Technical Solution** tab with the Questions list and the Solution,
   shown to project users on the tasks of a project flagged **AI-driven
   Project**.
-* Assignment notifications honour the ``mail_auto_subscribe_no_notify``
-  context, so an account without an email address (an RPC service account)
-  can assign tasks without failing.
 
 **Checklist** (``project.task.checklist.item``)
 
@@ -96,11 +93,12 @@ key silences these posts for an account without an email address.
 The assignee or the reviewer of an item converts it into a sub-task of its
 task, whatever its state. The conversion needs the right to create a task in
 the task's project under the record rules of tasks, those other modules add
-included. In Odoo 17 a project visible to *Invited internal users* refuses
-it to whoever neither follows the project nor is a Project / Administrator
-(group ``project.group_project_manager``), even the item's assignee, as Odoo
-reads the new task before writing its assignees. The *Convert to Sub-task*
-icon and button show to a user who may convert the item under these rules;
+included. These rules, read and create, are evaluated on the sub-task with
+its assignee and without its followers, as Odoo checks them, so a project
+visible to *Invited internal users (private)* refuses it to whoever neither
+follows the project, nor is the item's assignee, nor is a Project /
+Administrator (group ``project.group_project_manager``). The *Convert to Sub-task* icon and button show on
+a saved item to a user who may convert it under these rules;
 the stage rules of the first stage, below, an author without an email
 address, and a rule on a field Odoo computes only once the task is created
 can still refuse the conversion after the click.
@@ -154,7 +152,8 @@ no assignee, and counts the cases Not run, Failed and Waiting. The
 *Not run* filter to see them all.
 Copying a task also copies its checklist items, keeping their states, and
 its test cases, keeping their status, Verified by, Verified on,
-Verification and Automated test reference.
+Verification and Automated test reference. The active sub-tasks that Odoo
+copies with the task take their own items and cases the same way.
 
 The next task of a recurrence, and each of its sub-tasks, starts the
 checklist items and the test cases of the task it repeats from zero: an item
@@ -163,8 +162,9 @@ case Not run without Verified by, Verified on and comments, keeping its
 steps, expected results and Automated test reference. A case prepared Not
 run keeps its Verification too, which says how it is to be verified; a case
 with a result loses the Verification of that result. The task it repeats
-keeps its lines. The next task is created as a new task, so its items are
-posted to their assignee and reviewer.
+keeps its lines. Odoo creates the next task as a copy of the task it
+repeats; its items, and those of its sub-tasks, are still posted to their
+assignee and reviewer, as the items of a new task are.
 
 A case is found, read, changed, deleted and created by the users who can
 read its task, as a checklist item is, and moves only onto a task they can
@@ -201,8 +201,8 @@ A row is named by the text of its question, cut at 80 characters, or of its
 answer when the question is blank, or else by its task. A row is found,
 read, changed, deleted and created by the users who can read its task, as a
 checklist item is. Copying a task copies its rows with all their values,
-the status, Answered by and Answered on included. The next task of a
-recurrence takes no row.
+the status, Answered by and Answered on included, and so does each active
+sub-task Odoo copies with it. The next task of a recurrence takes no row.
 
 **Sessions** (``project.task.session``)
 
@@ -313,23 +313,26 @@ The rule is checked when the task enters a stage: on creation, and on a
 write of its stage or its project (``stage_id``, ``project_id``) that leaves
 it in another stage or another project. A move to another project counts
 also when the task keeps its stage, as Odoo keeps it when the new project
-has it too, and so does the move of the sub-tasks Odoo 17 moves with their
-parent, those that show no project of their own. A write that gives a
-sub-task without a project of its own a new parent, together with that
-parent's project and no other stage than the one Odoo gives it there, is
-not checked. The Resolution and the pull request may come in the same write
-as the stage. Any other stage, a project that is not flagged AI-driven and a
+has it too. The sub-tasks that follow their parent (``display_in_project``
+off, as Odoo's list of sub-tasks creates them) are not checked when Odoo
+moves them into the project of their parent, after a move of the parent or
+onto a new parent: Odoo recomputes their project, it does not write it.
+Neither is a write that gives such a sub-task a new parent together with
+that parent's project and no other stage than the one Odoo gives it there.
+The Resolution and the pull request may come in the same write as the
+stage. Any other stage, a project that is not flagged AI-driven and a
 write that leaves the stage and the project as they are let everything
 through, so a task already sitting in a marked stage stays editable. No
 context key a caller sends skips the rule.
 
-The next task of a recurrence, which Odoo 17 creates when the last task of
-the recurrence closes (state Done or Canceled), enters the first stage of
-its project, or the stage of the task it repeats when the project lists
-none, unchecked by the three rules in either stage, its sub-tasks included:
-a refusal would refuse the closing of the task it repeats. It takes no
-Resolution, no pull request and no Actual Hours of the task it repeats, and
-it is checked as any task when it is moved into a marked stage later.
+The next task of a recurrence, which Odoo creates as a copy of the last
+task of the recurrence when that task closes (state Done or Cancelled),
+enters the first stage of its project, or the stage of the task it repeats
+when the project lists none, unchecked by the three rules in either stage,
+its sub-tasks included: a refusal would refuse the closing of the task it
+repeats. It takes no Resolution, no pull request and no Actual Hours of the
+task it repeats, and it is checked as any task when it is moved into a
+marked stage later.
 
 **The estimate rule**
 
@@ -391,7 +394,7 @@ requires them refuses it.
 ``get_estimate_coefficient(tag_ids, task_type, user_ids)`` on
 ``project.task`` gives the Estimate Coefficient for an estimate of a task
 with these tags and this type, done by these users. It reads the closed
-tasks of any project (state Done or Canceled) that one of the users is
+tasks of any project (state Done or Cancelled) that one of the users is
 assigned to, with Actual Hours, an
 Estimate and an Estimate Coefficient each finite and above zero. A task
 without a coefficient, a task with the Resolution No change and an archived
@@ -532,7 +535,7 @@ The category of a note:
   ``<b>Bug Fix (round 2)</b>``. Bold text naming two categories gets the
   first. ``<b>Progress report</b>`` and ``<b>Deploy notes</b>`` get none.
 
-Odoo 17 groups messages through their search, which leaves out the
+Odoo groups messages through their search, which leaves out the
 messages the user may not read: the groups and their counts in the **Task
 Notes** list hold only notes of tasks the user can read, whatever the
 domain.
@@ -836,11 +839,14 @@ projects and tasks by key. The task's ``url`` is the link to its form.
 * A task gets the next key of its project when it is created, a copy
   included; one created or copied with no project gets none. Moved to
   another project by a write of its project, it gets a key of the new one,
-  and so do the sub-tasks Odoo 17 moves with it: the active ones that show
-  no project of their own and that the writing user can read. Moved to a
-  project that gives no key, they lose theirs. A task taken out of its
-  project loses its key, and its sub-tasks stay in their project with
-  theirs. A new parent alone moves no task.
+  and so do the sub-tasks Odoo moves with it: those that follow their
+  parent (``display_in_project`` off), archived ones and ones the writing
+  user cannot read included. A sub-task that follows its parent and gets a
+  new parent moves into that parent's project, with the sub-tasks that
+  follow it, and they get keys of that project. Moved to a project that
+  gives no key, they lose theirs. A task taken out of its project loses its
+  key; Odoo refuses to take a task with sub-tasks out of its project, as a
+  sub-task needs a project.
 * Keys may skip numbers: a task draws its key as it is created, from a
   standard sequence that a refused or failed create does not take back. A
   create refused by a stage rule, or for an Estimate, Actual Hours or an

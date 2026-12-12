@@ -357,8 +357,8 @@ class AiAssistantExchange(models.Model):
             raise UserError(_("Ask AI works on a record with a chatter."))
         record = self.env[res_model].with_user(user).with_context(allowed_company_ids=company_ids).browse(res_id)
         try:
-            record.check_access_rights("read")
-            record.check_access_rule("read")
+            record.browse().check_access("read")
+            record.check_access("read")
             is_available = bool(record.exists()) and not (
                 self.env["ai.assistant.engine"]._assistant_tools(user, company_ids)._denied_record(res_model, res_id)
             )
@@ -924,7 +924,7 @@ class AiAssistantExchange(models.Model):
             "date": format_datetime(self.env, asked.create_date, tz=self.user_id.tz, dt_format="short"),
             "question": question_quote(asked.question),
         }
-        # The job runs as the asker, whom Odoo 17 never notifies of their own posts: the AI Assistant writes this one.
+        # The job runs as the asker, whom Odoo 18 never notifies of their own posts: the AI Assistant writes this one.
         self.conversation_id.sudo().with_context(mail_notify_author=True).message_post(
             body=Markup('<p>%s</p><p><a href="%s">%s</a></p>') % (text, app_url, _("Open it in the AI Assistant")),
             author_id=self.env.ref(ASSISTANT_PARTNER).id,
@@ -1094,7 +1094,7 @@ class AiAssistantExchange(models.Model):
             self.env[self.res_model]
             .sudo()
             .browse(self.res_id)
-            # The job runs as the asker, whom Odoo 17 never notifies of their own posts: the AI Assistant writes it.
+            # The job runs as the asker, whom Odoo 18 never notifies of their own posts: the AI Assistant writes it.
             .with_context(mail_create_nosubscribe=True, mail_notify_author=True)
             .message_post(
                 body=Markup('<p class="text-muted">%s</p>%s') % (quote, body),
@@ -1213,8 +1213,8 @@ class AiAssistantExchange(models.Model):
         """The exchange as one item of the digest, marked new when `is_new`."""
         self.ensure_one()
         base_url = self.env["ir.config_parameter"].sudo().get_param("web.base.url")
-        answer_url = f"{base_url}/web#id={self.id}&model=ai.assistant.exchange&view_type=form"
-        conversation_url = f"{base_url}/web#id={self.conversation_id.id}&model=ai.conversation&view_type=form"
+        answer_url = f"{base_url}/odoo/ai.assistant.exchange/{self.id}"
+        conversation_url = f"{base_url}/odoo/ai.conversation/{self.conversation_id.id}"
         kind = dict(self._fields["kind"]._description_selection(self.env))[self.kind]
         if self.reply_to_id:
             kind = _("%(kind)s, new answer to the question of %(date)s") % {

@@ -1,5 +1,5 @@
 from odoo import Command
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 
 from .common import NO_ESTIMATE, ProjectAiDrivenCommon
 

@@ -1,6 +1,4 @@
-/** @odoo-module **/
-
-import { Chatter } from "@mail/core/web/chatter";
+import { Chatter } from "@mail/chatter/web_portal/chatter";
 import { onWillDestroy } from "@odoo/owl";
 import { patch } from "@web/core/utils/patch";
 import { session } from "@web/session";
@@ -15,16 +13,14 @@ patch(Chatter.prototype, {
         // The AI Assistant posted its answer on a record the asker may have open: a record's chatter
         // gets no new messages over the bus otherwise.
         const busService = this.env.services.bus_service;
-        const onNotification = ({ detail: notifications }) => {
+        const onAnswer = ({ model, id }) => {
             const thread = this.state.thread;
-            for (const { type, payload } of notifications) {
-                if (type === ANSWER_NOTIFICATION && thread?.model === payload.model && thread.id === payload.id) {
-                    this.threadService.fetchNewMessages(thread);
-                }
+            if (thread?.model === model && thread.id === id) {
+                thread.fetchNewMessages();
             }
         };
-        busService.addEventListener("notification", onNotification);
-        onWillDestroy(() => busService.removeEventListener("notification", onNotification));
+        busService.subscribe(ANSWER_NOTIFICATION, onAnswer);
+        onWillDestroy(() => busService.unsubscribe(ANSWER_NOTIFICATION, onAnswer));
     },
 
     /** Ask AI is for the AI Assistant's group, on a saved record, never on the assistants' own records. */
@@ -38,7 +34,7 @@ patch(Chatter.prototype, {
         this.env.services.dialog.add(AskAiDialog, {
             resModel: thread.model,
             resId: thread.id,
-            onAsked: () => this.threadService.fetchNewMessages(thread),
+            onAsked: () => thread.fetchNewMessages(),
         });
     },
 });
