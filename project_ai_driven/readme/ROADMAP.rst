@@ -1,14 +1,3 @@
-* This module does not keep the former Html ``questions`` and ``answers`` of
-  the task: without another module that declares them, the update to
-  16.0.2.7.0 deletes them with their columns, and their content is in the
-  question rows only.
-* The conversion pairs list items by position: two lists of as many items
-  pair the first question with the first answer, also where an answer was
-  written for another question.
-* A row kept whole holds every question and answer of its task: split it by
-  hand.
-* The round of a converted row is the text of a heading, without its
-  formatting.
 * Question rows have no chatter: a change of status or answer leaves no
   trace but **Answered by** and **Answered on**.
 * Session rows have no chatter either: a session that writes its row again
@@ -24,16 +13,15 @@
   **Deploy Date** are set by hand or over RPC.
 * The pull requests of a task are tracked only through ``pr_uri``: one that
   is added without becoming the task's first leaves no trace in the chatter.
-  Odoo 16 tracks no many2many field.
-* A change of the Modules of a task leaves no trace in the chatter, for the
-  same reason.
+* A change of the Modules of a task leaves no trace in the chatter either.
 * A module that a pull request of the task brings into the code base is
   added to the task only once it is installed in the database.
 * Deleting a module from the module list, which Odoo refuses for a module
   installed or about to be, takes it off every task that held it.
 * The three stage rules are checked on the tasks of a write that names
   their stage or their project. A stage recomputed for another reason is not
-  checked, as for a subtask whose parent changes project.
+  checked, nor is a sub-task that a write gives a new parent together with
+  that parent's project and the stage Odoo gives it there.
 * A module that writes a task's new project on its own, before the other
   values of the same write, runs the rules before the Resolution, the task
   type, the estimate and the Actual Hours of that write arrive. Setting them
@@ -44,18 +32,16 @@
   repeats, so a task can sit in a marked stage without what the stage
   requires: a Resolution, a pull request, a task type, an estimate or Actual
   Hours. Such a task stops the duplication of its project until it gets it.
-* A duplicated project copies its closed tasks with their Actual Hours, and
-  each copy gets the time of the copy as its last stage update: the copies
-  count again in ``get_estimate_coefficient``, as the most recently closed
-  tasks of their assignees, while they are among the newest 30.
+* A duplicated project copies its closed tasks without a parent closed,
+  with their Actual Hours in a stage that requires them, and each copy gets
+  the time of the copy as its last stage update: such copies count again in
+  ``get_estimate_coefficient``, as the most recently closed tasks of their
+  assignees, while they are among the newest 30.
 * The creation of the next task of a recurrence is told by a marker in the
   context of that creation: a task that an automated action creates inside
   it, on the creation of the next task, enters its stage unchecked too, and
   a test case it creates there Not run keeps the Verification given with
   it.
-* A stage saved for *All tasks* or *This and following tasks* of a
-  recurrence is refused when one of the tasks it reaches has no project:
-  Odoo's check of a personal stage runs on every task reached.
 * The priority star is hidden on the views the description lists. The
   portal keeps it: the project sharing views, the task list and the task
   page.
@@ -71,8 +57,8 @@
 * The stage name of a row is the source-language name (``en_US``) of the
   stage when the row was written. A row *From the chatter* has the name the
   chatter tracked.
-* During an update with the server running, a worker that still runs the
-  previous code changes stages without writing a row, and the fill does not
+* During an install with the server running, a worker that has not loaded
+  the module yet changes stages without writing a row, and the fill does not
   come back to a task that has rows.
 * The fill tells a changed stage from the stage of creation by the 2 seconds
   between the creation of the task and its last stage update. The creation

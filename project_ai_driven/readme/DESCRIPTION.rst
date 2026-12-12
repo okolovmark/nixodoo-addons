@@ -18,23 +18,24 @@ tasks get keys, such as ``PROJ-12``, that name them and open them by link.
   Debt), next to the tags on the task form. The type is also a column of the
   task list; its tracking messages name the field **AI-driven Task Type**.
   Neither the type nor the estimate has a default value.
-* **Estimate** is the core field ``allocated_hours`` (*Initially Planned
-  Hours*), in hours. **Size** (``tshirt_estimate``) is stored, read-only and
+* **Estimate** is the core field ``allocated_hours`` (*Allocated Time*), in
+  hours. **Size** (``tshirt_estimate``) is stored, read-only and
   follows it: XS up to 2 hours, S up to 6, M up to 12, L up to 32, XL up to
   60, XXL above; empty while the estimate is not above zero. A size sent in
   a write is dropped and one sent at creation is recomputed from the hours.
   A portal user is the exception: core refuses their create or write that
   sends a size, as any field outside the portal's writable fields. With
-  Timesheets installed, its tab on the task shows the same field as
-  *Allocated Hours* (*Allocated Days* where the company encodes timesheets
-  in days).
+  Timesheets installed, the task form also shows the same field as
+  *Allocated Time*, before the deadline, to timesheet users on a project
+  that allows timesheets, in the unit the company encodes timesheets in.
 * **Actual Hours** (``actual_hours``): the focused hours the task took to
   done, waits on other people not counted. On the form of a task of an
   AI-driven project, after the Estimate, in hours and minutes; changes are
   tracked. They are a finite number, zero or more, in any project: a
-  negative value, NaN and infinity are refused. A copy starts without them
-  unless it keeps the stage of its source; the next task of a recurrence
-  starts without them.
+  negative value, NaN and infinity are refused. A copy takes them only when
+  it keeps the stage of its source and that stage requires Actual Hours
+  (*The Actual Hours rule*); the next task of a recurrence starts without
+  them.
 * **Estimate Coefficient** (``estimate_coefficient``): the factor the
   estimate multiplied the anchor price by; empty (zero) for an estimate not
   priced from the anchors. It has no default: a task created without it has
@@ -52,7 +53,7 @@ tasks get keys, such as ``PROJ-12``, that name them and open them by link.
   **AI-driven Project**: on the form, the kanban card, the task list, the
   *Sub-tasks* and *Blocked By* lists of the form and the calendar popover.
   Its stored value is not touched: core still orders tasks by it, and the
-  filters *High Priority* and *Low Priority* still search on it. The tasks
+  *Starred Tasks* filter still searches on it. The tasks
   of other projects keep the star.
 * A **Technical Solution** tab with the Questions list and the Solution,
   shown to project users on the tasks of a project flagged **AI-driven
@@ -93,11 +94,10 @@ into *All checklist updates* on the task or on its project. The same context
 key silences these posts for an account without an email address.
 
 The assignee or the reviewer of an item converts it into a sub-task of its
-task, whatever its state, in a project with **Sub-tasks** turned on, so never
-on a task without a project. The conversion needs the right to create a task
-in that project under the record rules of tasks, those other modules add
-included. In Odoo 16 a project visible to *Invited internal users* refuses it
-to whoever neither follows the project nor is a Project / Administrator
+task, whatever its state. The conversion needs the right to create a task in
+the task's project under the record rules of tasks, those other modules add
+included. In Odoo 17 a project visible to *Invited internal users* refuses
+it to whoever neither follows the project nor is a Project / Administrator
 (group ``project.group_project_manager``), even the item's assignee, as Odoo
 reads the new task before writing its assignees. The *Convert to Sub-task*
 icon and button show to a user who may convert the item under these rules;
@@ -106,17 +106,16 @@ address, and a rule on a field Odoo computes only once the task is created
 can still refuse the conversion after the click.
 
 The sub-task takes the item's description as its title, its assignee, and
-the date of its deadline in the time zone of the user converting it, or no
-deadline. Its parent is the task, its project the task's, its stage the
-first unfolded stage of that project; it takes no default of the screen the
-conversion starts from. The assignee and the reviewer follow it. When the
-reviewer converts an item assigned to another user, that user gets Odoo's
-*You have been assigned to* notice. The task gets an internal note, without
-a category, linking the sub-task, and the item is deleted. The conversion
-also takes the right to delete the item, and when a stage rule marks that
-first unfolded stage, the stage refuses the sub-task, which has no
-Resolution, type, estimate or Actual Hours. Any refusal leaves the
-item and the task as they were, with no sub-task.
+its deadline, or no deadline. Its parent is the task, its project the
+task's, its stage the first unfolded stage of that project; it takes no
+default of the screen the conversion starts from. The assignee and the
+reviewer follow it. When the reviewer converts an item assigned to another
+user, that user gets Odoo's *You have been assigned to* notice. The task
+gets an internal note, without a category, linking the sub-task, and the
+item is deleted. The conversion also takes the right to delete the item, and
+when a stage rule marks that first unfolded stage, the stage refuses the
+sub-task, which has no Resolution, type, estimate or Actual Hours. Any
+refusal leaves the item and the task as they were, with no sub-task.
 
 The task's kanban card shows the current user's completion percentage over
 their non-cancelled items and the number of their TODO and Waiting items.
@@ -286,10 +285,12 @@ access.
 * **PR (old value)** (``pr_legacy``), read-only: the whole text ``pr_uri``
   held before the conversion described under *Installation*, where that text
   was anything but one plain pull request link.
-* A duplicated task starts without pull requests, Resolution and old value.
-  A copy that keeps the stage of its source, as every task and subtask of a
-  duplicated project does, takes the Resolution, the pull requests and the
-  Actual Hours of its source.
+* A copy of a task keeps the stage of its source unless it is given
+  another, as every task and subtask of a duplicated project keeps its own.
+  In a stage that requires a Resolution (*The closing rule*) the copy takes
+  the Resolution and the pull requests of its source, and in a stage that
+  requires Actual Hours its Actual Hours. Otherwise it starts without pull
+  requests and Resolution. No copy takes the old value.
 
 **The closing rule**
 
@@ -309,34 +310,26 @@ Data, Configuration, No change  present       let through, pull request kept
 ==============================  ============  ===============================
 
 The rule is checked when the task enters a stage: on creation, and on a
-write of its stage or its project (``stage_id``, ``project_id``, or
-``display_project_id``, the project of a sub-task) that leaves it in another
-stage or another project. A move to another project counts also when the
-task keeps its stage, as Odoo keeps it when the new project has it too. The
-Resolution and the pull request may come in the same write as the stage. Any
-other stage, a project that is not flagged AI-driven and a write that leaves
-the stage and the project as they are let everything through, so a task
-already sitting in a marked stage stays editable. No context key a caller
-sends skips the rule.
+write of its stage or its project (``stage_id``, ``project_id``) that leaves
+it in another stage or another project. A move to another project counts
+also when the task keeps its stage, as Odoo keeps it when the new project
+has it too, and so does the move of the sub-tasks Odoo 17 moves with their
+parent, those that show no project of their own. A write that gives a
+sub-task without a project of its own a new parent, together with that
+parent's project and no other stage than the one Odoo gives it there, is
+not checked. The Resolution and the pull request may come in the same write
+as the stage. Any other stage, a project that is not flagged AI-driven and a
+write that leaves the stage and the project as they are let everything
+through, so a task already sitting in a marked stage stays editable. No
+context key a caller sends skips the rule.
 
-A change saved for the following or for all tasks of a recurrence is
-checked on each task it moves, and one refusal refuses the whole change.
-The tasks it reaches are those of the recurrence as it is before the save,
-also when the same save turns Recurrent off: the following ones are those
-created at or after the task saved, and a task without a recurrence is
-saved alone. Odoo itself looked for them after removing the recurrence,
-and saved the change to the later tasks of every project, or to none. New
-assignees are notified on the task saved only, as in Odoo; **Assigning Date**
-of each task reached is set or cleared as Odoo's write of several tasks
-sets or clears it, where Odoo did so on the task saved only.
-
-The next task of a recurrence, created by Odoo's recurrence job, enters the
-first stage of its project, or the stage of the task it repeats when the
-project lists none, unchecked by the three rules in either stage, its
-sub-tasks included: one refusal would undo the run of the job for every due
-recurrence. It takes no Resolution, no pull request and no Actual Hours of
-the task it repeats, and it is checked as any task when it is moved into a
-marked stage later.
+The next task of a recurrence, which Odoo 17 creates when the last task of
+the recurrence closes (state Done or Canceled), enters the first stage of
+its project, or the stage of the task it repeats when the project lists
+none, unchecked by the three rules in either stage, its sub-tasks included:
+a refusal would refuse the closing of the task it repeats. It takes no
+Resolution, no pull request and no Actual Hours of the task it repeats, and
+it is checked as any task when it is moved into a marked stage later.
 
 **The estimate rule**
 
@@ -355,17 +348,17 @@ project that is not flagged AI-driven and a write that leaves the stage and
 the project as they are let everything through, so a task already sitting
 in a marked stage stays editable. No context key a caller sends skips the
 rule. A stage marked for the closing rule too refuses for the Resolution
-first. A change saved for the following or for all tasks of a recurrence,
-and the creation of the next task of a recurrence, are handled as by the
-closing rule (above).
+first. A move of sub-tasks with their parent or a new parent, and the
+creation of the next task of a recurrence, are handled as by the closing
+rule (above).
 
 The kanban quick create of an AI-driven project shows **Task Type** and
 **Estimate** after the assignees: required in the column of a marked stage,
 optional in the others. It shows neither on another project or without a
 project. The web client takes an Estimate left at zero as filled, so the
-rule refuses it, and Odoo's kanban then opens the full form of a new task
-with the title typed. A column whose stage also requires a Resolution still
-refuses the quick create, which has no Resolution.
+rule refuses it, and Odoo's kanban then opens the form of a new task in a
+dialog, with the title typed. A column whose stage also requires a
+Resolution still refuses the quick create, which has no Resolution.
 
 The next task of a recurrence takes the task type of the last one, as it
 takes its estimate, and the Estimate Coefficient that estimate applied.
@@ -388,18 +381,18 @@ everything through: a task already sitting in a marked stage stays editable,
 and its Actual Hours may be cleared there. No context key a caller sends
 skips the rule. A stage marked for every rule refuses for the Resolution
 first, then for the type and the estimate, then for the Actual Hours. A
-change saved for the following or for all tasks of a recurrence, and the
-creation of the next task of a recurrence, are handled as by the closing
-rule (above). The kanban quick create asks for no Actual Hours, so a column
-whose stage requires them refuses it.
+move of sub-tasks with their parent or a new parent, and the creation of the
+next task of a recurrence, are handled as by the closing rule (above). The
+kanban quick create asks for no Actual Hours, so a column whose stage
+requires them refuses it.
 
 **The Estimate Coefficient** (``get_estimate_coefficient``)
 
 ``get_estimate_coefficient(tag_ids, task_type, user_ids)`` on
 ``project.task`` gives the Estimate Coefficient for an estimate of a task
 with these tags and this type, done by these users. It reads the closed
-tasks of any project (in a folded stage, a stage of cancelled tasks
-included) that one of the users is assigned to, with Actual Hours, an
+tasks of any project (state Done or Canceled) that one of the users is
+assigned to, with Actual Hours, an
 Estimate and an Estimate Coefficient each finite and above zero. A task
 without a coefficient, a task with the Resolution No change and an archived
 task are not counted, at any level. It takes the first of these levels with
@@ -539,13 +532,10 @@ The category of a note:
   ``<b>Bug Fix (round 2)</b>``. Bold text naming two categories gets the
   first. ``<b>Progress report</b>`` and ``<b>Deploy notes</b>`` get none.
 
-Odoo lets only administrators group messages. A project user also groups
-them on a domain that filters on ``is_task_readable``, as the **Task Notes**
-list does: the groups and their counts hold only messages of tasks the user
-can read, and a group opens on the user's own domain with the condition of
-the group. The group-by fields are category, task, author, date, model,
-message type and subtype; any other group-by, and any other grouped read of
-messages, stays refused to users who are not administrators.
+Odoo 17 groups messages through their search, which leaves out the
+messages the user may not read: the groups and their counts in the **Task
+Notes** list hold only notes of tasks the user can read, whatever the
+domain.
 
 **Images in task texts** (``project.task.image.mixin``)
 
@@ -587,8 +577,9 @@ included.
   no other chatter message, and no write logic of another module runs again.
 * Core reads the image first (``ir.attachment._check_contents``), as for
   every attachment upload, and resizes it as described under
-  *Configuration*. An image it cannot read (markup, an image too large to
-  open, a truncated file) stays inline and the save passes. A lack of
+  *Configuration*; an image of a type core resizes must also decode as an
+  image. An image that cannot be read (markup, an image too large to open,
+  a truncated file) stays inline and the save passes. A lack of
   memory, the CPU time limit of a worker and a database error fail the save.
 * The images show among the attachments of the task's chatter. Deleting the
   task deletes them.
@@ -621,9 +612,9 @@ copy outlives the task it was made from.
 * Any other link stays as it is, and so does a link to another task's
   image or file that a write pastes.
 
-Texts saved before 16.0.2.13.0 keep their inline images until the text is
-saved again or ``_move_inline_images_to_attachments`` runs on its task (see
-*Usage*).
+Texts saved before the module was installed keep their inline images until
+the text is saved again or ``_move_inline_images_to_attachments`` runs on
+its task (see *Usage*).
 
 **Task brief** (``project.task``)
 
@@ -844,11 +835,12 @@ projects and tasks by key. The task's ``url`` is the link to its form.
   until one is set.
 * A task gets the next key of its project when it is created, a copy
   included; one created or copied with no project gets none. Moved to
-  another project, by its own project, its parent or the project it shows
-  in, it gets a key of the new one, and so do the sub-tasks that move with
-  it, archived ones and those the user cannot read included, and the other
-  tasks of its recurrence that the same edit moves; taken out of its
-  project, or moved to a project that gives no key, they lose theirs.
+  another project by a write of its project, it gets a key of the new one,
+  and so do the sub-tasks Odoo 17 moves with it: the active ones that show
+  no project of their own and that the writing user can read. Moved to a
+  project that gives no key, they lose theirs. A task taken out of its
+  project loses its key, and its sub-tasks stay in their project with
+  theirs. A new parent alone moves no task.
 * Keys may skip numbers: a task draws its key as it is created, from a
   standard sequence that a refused or failed create does not take back. A
   create refused by a stage rule, or for an Estimate, Actual Hours or an
@@ -874,18 +866,6 @@ under the same names and columns, and this module takes its place: a
 database that ran it keeps every key and the next number of every
 sequence. While ``project_key`` is loaded it gives the keys as before; this
 module gives them once it is uninstalled. Uninstall ``project_key`` only
-once this module is updated to 16.0.2.17.0, in the same run at the
-earliest: uninstalled before, it drops the key columns with every key. What
-the install and that update do is under *Installation* (*Coming from
-project_key*).
-
-**Former names**
-
-``project.task.subtask`` is the former name of the checklist model, and
-``subtask_ids`` and ``kanban_subtasks`` those of the task fields
-``checklist_item_ids`` and ``kanban_checklist``. What the update to
-16.0.2.6.0 renames is under *Installation*.
-
-``questions`` and ``answers``, two Html fields of the task, are the former
-form of the question rows; this module does not declare them. What the
-update to 16.0.2.7.0 makes of them is under *Installation*.
+once this module is installed, in the same run at the earliest: uninstalled
+before, it drops the key columns with every key. What the install does is
+under *Installation* (*Coming from project_key*).
