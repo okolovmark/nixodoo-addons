@@ -18,9 +18,9 @@ class TestTaskViews(TransactionCase):
     def test_backlog_list_names_the_hours_as_the_form_does(self):
         # the node project_ai_driven adds to the form: hr_timesheet adds another one
         form = etree.fromstring(self.env.ref("project_ai_driven.view_task_form2_common").arch)
-        form_label = form.xpath("//field[@name='planned_hours']")[0].get("string")
+        form_label = form.xpath("//field[@name='allocated_hours']")[0].get("string")
         arch = self.env.ref("project_team_dashboard.project_task_backlog_view_tree")._get_combined_arch()
-        self.assertEqual(arch.xpath("//field[@name='planned_hours']")[0].get("string"), "%s (h)" % form_label)
+        self.assertEqual(arch.xpath("//field[@name='allocated_hours']")[0].get("string"), "%s (h)" % form_label)
 
 
 @tagged("post_install", "-at_install")

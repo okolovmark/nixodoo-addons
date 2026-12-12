@@ -1,18 +1,15 @@
 import importlib.util
 import logging
-from pathlib import Path
 from unittest.mock import patch
 
 from odoo import Command
 from odoo.models import BaseModel
 from odoo.tests.common import tagged
-from odoo.tools import config
 
 from ..models.project_task_key import ProjectTask as KeyedTask
 from .common import ProjectAiDrivenCommon
 
 KEY_PREFIX = "ZQ"
-STALE_KEY_MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.17.3" / "post-migration.py"
 
 
 def _load_script(path):
@@ -41,9 +38,8 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         self.key_project = self.Project.create({"name": "Zulu Quebec Xray"})
         self.other_project = self.Project.create({"name": "Zulu Quebec Oscar", "key": "ZQOTHER"})
         self.parent_task = self.Task.create({"name": "Parent", "project_id": self.key_project.id})
-        self.sub_task = self.Task.create(
-            {"name": "Sub-task", "parent_id": self.parent_task.id, "project_id": self.key_project.id}
-        )
+        # no project of its own: Odoo 17 gives it its parent's, which it then follows (display_in_project)
+        self.sub_task = self.Task.create({"name": "Sub-task", "parent_id": self.parent_task.id})
 
     def _create_portal_collaborator_project(self):
         user_portal = (
@@ -127,7 +123,8 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         )
         self.assertEqual(
             [project.task_key_sequence_id.company_id for project in projects],
-            [company, self.env.company, self.env.company],
+            # Odoo 17 leaves a project created without a company without one, and its sequence too
+            [company, self.env["res.company"], self.env["res.company"]],
         )
 
     def test_a_generated_key_skips_a_key_given_later_in_the_same_batch(self):
@@ -274,13 +271,15 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         )
 
     def test_the_display_name_puts_the_key_before_the_name_other_modules_return(self):
-        def name_get(records):
-            return [(record.id, "%s (other module)" % record.name) for record in records]
+        def compute_display_name(records):
+            for record in records:
+                record.display_name = "%s (other module)" % record.name
 
-        with patch.object(BaseModel, "name_get", name_get):
-            names = self.parent_task.name_get()
+        with patch.object(BaseModel, "_compute_display_name", compute_display_name):
+            self.parent_task.invalidate_recordset(["display_name"])
+            name = self.parent_task.display_name
 
-        self.assertEqual(names, [(self.parent_task.id, "ZQX-1 - Parent (other module)")])
+        self.assertEqual(name, "ZQX-1 - Parent (other module)")
 
     def test_a_task_written_with_its_own_project_keeps_its_key(self):
         self.parent_task.project_id = self.key_project
@@ -295,20 +294,18 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         self.assertEqual(self.sub_task.project_id, self.other_project)
         self.assertEqual((self.parent_task | self.sub_task).mapped("key"), ["ZQOTHER-2", "ZQOTHER-3"])
 
-    def test_an_archived_sub_task_moves_with_its_parent_and_gets_a_key_of_the_new_project(self):
-        archived_sub_task = self.Task.create(
-            {"name": "Archived sub-task", "parent_id": self.parent_task.id, "project_id": self.key_project.id}
-        )
+    def test_an_archived_sub_task_stays_in_its_project_with_its_key(self):
+        """Odoo 17 moves the active sub-tasks alone with their parent."""
+        archived_sub_task = self.Task.create({"name": "Archived sub-task", "parent_id": self.parent_task.id})
         archived_sub_task.active = False
         self.Task.create({"name": "Other", "project_id": self.other_project.id})
 
         self.parent_task.project_id = self.other_project
         self.other_project.key = "ZQMOVED"
 
-        self.assertEqual(archived_sub_task.project_id, self.other_project)
+        self.assertEqual(archived_sub_task.project_id, self.key_project)
         self.assertEqual(
-            (self.parent_task | self.sub_task | archived_sub_task).mapped("key"),
-            ["ZQMOVED-2", "ZQMOVED-3", "ZQMOVED-4"],
+            (self.parent_task | self.sub_task | archived_sub_task).mapped("key"), ["ZQMOVED-2", "ZQMOVED-3", "ZQX-3"]
         )
 
     def test_tasks_moved_into_a_project_without_a_key_lose_theirs(self):
@@ -327,43 +324,48 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         self.assertEqual(moved_tasks.mapped("key"), [False, False, False], "ZQT-1 and ZQX-1 would both become ZQBACK-1")
         self.assertEqual(next_task.key, "ZQBACK-1")
 
-    def test_a_task_taken_out_of_its_project_loses_its_key_with_the_sub_tasks_that_follow_it(self):
+    def test_a_task_taken_out_of_its_project_loses_its_key_and_its_sub_tasks_keep_theirs(self):
         shown_sub_task = self.Task.create(
-            {"name": "Shown elsewhere", "parent_id": self.parent_task.id, "display_project_id": self.other_project.id}
+            {"name": "Shown elsewhere", "parent_id": self.parent_task.id, "project_id": self.other_project.id}
         )
 
         self.parent_task.project_id = False
 
-        self.assertFalse(self.sub_task.project_id)
-        self.assertEqual((self.parent_task | self.sub_task).mapped("key"), [False, False])
+        # Odoo 17 leaves a sub-task in its project when the parent leaves it
+        self.assertEqual(self.sub_task.project_id, self.key_project)
+        self.assertEqual((self.parent_task | self.sub_task).mapped("key"), [False, "ZQX-2"])
         self.assertRecordValues(shown_sub_task, [{"project_id": self.other_project.id, "key": "ZQOTHER-1"}])
 
-    def test_a_sub_task_moved_by_its_new_parent_or_displayed_project_gets_a_key_of_its_new_project(self):
+    def test_a_sub_task_moved_by_a_project_of_its_own_gets_a_key_of_it_and_a_new_parent_moves_none(self):
+        """Odoo 17 moves a sub-task by its project alone: a new parent leaves it in its project."""
         other_parent = self.Task.create({"name": "Other parent", "project_id": self.other_project.id})
         grandchild = self.Task.create({"name": "Grandchild", "parent_id": self.sub_task.id})
         shown_sub_task = self.Task.create({"name": "Shown", "parent_id": self.parent_task.id})
-        private_sub_task = self.Task.create({"name": "Private", "parent_id": self.parent_task.id})
 
         self.sub_task.parent_id = other_parent
-        shown_sub_task.display_project_id = self.other_project
-        private_sub_task.parent_id = self.Task.create({"name": "Private parent"})
+        shown_sub_task.project_id = self.other_project
 
-        self.assertEqual((self.sub_task | grandchild | shown_sub_task).project_id, self.other_project)
-        self.assertEqual(
-            (self.sub_task | grandchild | shown_sub_task).mapped("key"), ["ZQOTHER-2", "ZQOTHER-3", "ZQOTHER-4"]
+        self.assertRecordValues(
+            self.sub_task | grandchild | shown_sub_task,
+            [
+                {"project_id": self.key_project.id, "key": "ZQX-2"},
+                {"project_id": self.key_project.id, "key": "ZQX-3"},
+                {"project_id": self.other_project.id, "key": "ZQOTHER-2"},
+            ],
         )
-        self.assertRecordValues(private_sub_task, [{"project_id": False, "key": False}])
         self.assertEqual(self.parent_task.key, "ZQX-1")
 
     def test_a_project_user_moves_a_task_with_sub_tasks_they_cannot_read(self):
         followers_project = self.Project.create({"name": "Zulu Quebec Followers", "privacy_visibility": "followers"})
         shown_sub_task = self.Task.create(
-            {"name": "Shown", "parent_id": self.parent_task.id, "display_project_id": followers_project.id}
+            {"name": "Shown", "parent_id": self.parent_task.id, "project_id": followers_project.id}
         )
         assigned_task = self.Task.create(
             {"name": "Assigned", "project_id": followers_project.id, "user_ids": [Command.link(self.user_dev.id)]}
         )
         hidden_sub_task = self.Task.create({"name": "Hidden", "parent_id": assigned_task.id})
+        # Odoo 17 subscribes the followers of the parent to a new sub-task
+        (shown_sub_task | hidden_sub_task).message_unsubscribe(partner_ids=self.user_dev.partner_id.ids)
         self.assertFalse(
             (shown_sub_task | hidden_sub_task).with_user(self.user_dev)._filter_access_rules("read"),
             "the developer must not read the sub-tasks",
@@ -381,7 +383,8 @@ class TestTaskKeys(ProjectAiDrivenCommon):
             shown_sub_task | hidden_sub_task,
             [
                 {"project_id": followers_project.id, "key": "ZQF-1"},
-                {"project_id": self.other_project.id, "key": "ZQOTHER-4"},
+                # Odoo 17 moves the sub-tasks the writing user reads: this one stays, with its key
+                {"project_id": followers_project.id, "key": "ZQF-3"},
             ],
         )
         self.assertEqual(
@@ -399,10 +402,10 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         self.assertEqual(template_task.key, "ZQX-3")
         self.assertFalse(out_of_project_copy.key)
         self.assertFalse(template_copy_without_project.key)
-        self.assertEqual(template_copy.key, "ZQX-4")
+        # Odoo 17 copies the sub-task that stayed in the project with the copy out of it: ZQX-4
+        self.assertEqual(template_copy.key, "ZQX-5")
 
     def _create_recurrence_of_three(self):
-        self.key_project.allow_recurring_tasks = True
         first_task = self.Task.create(
             {
                 "name": "Every Monday",
@@ -410,12 +413,19 @@ class TestTaskKeys(ProjectAiDrivenCommon):
                 "recurring_task": True,
                 "repeat_interval": 1,
                 "repeat_unit": "week",
-                "mon": True,
                 "repeat_type": "forever",
             }
         )
-        first_task.recurrence_id._create_next_task()
-        first_task.recurrence_id._create_next_task()
+        first_task.recurrence_id._create_next_occurrence(
+            first_task.recurrence_id.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted(
+                "id"
+            )[-1]
+        )
+        first_task.recurrence_id._create_next_occurrence(
+            first_task.recurrence_id.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted(
+                "id"
+            )[-1]
+        )
         recurring_tasks = first_task.recurrence_id.task_ids.sorted("id")
         self.assertEqual(recurring_tasks.mapped("key"), ["ZQX-3", "ZQX-4", "ZQX-5"])
         return recurring_tasks
@@ -424,50 +434,15 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         last_task = self._create_recurrence_of_three()[2]
 
         last_task.project_id = False
-        last_task.recurrence_id._create_next_task()
+        last_task.recurrence_id._create_next_occurrence(
+            last_task.recurrence_id.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted(
+                "id"
+            )[-1]
+        )
 
         next_task = last_task.recurrence_id.task_ids.sorted("id")[-1]
         self.assertNotEqual(next_task, last_task)
         self.assertEqual((last_task | next_task).mapped("key"), [False, False])
-
-    def test_a_project_written_on_all_tasks_of_a_recurrence_gives_each_a_key_of_it(self):
-        recurring_tasks = self._create_recurrence_of_three()
-
-        recurring_tasks[2].write({"project_id": self.other_project.id, "recurrence_update": "all"})
-
-        self.assertEqual(recurring_tasks.project_id, self.other_project)
-        self.assertEqual(recurring_tasks.mapped("key"), ["ZQOTHER-1", "ZQOTHER-2", "ZQOTHER-3"])
-
-    def test_a_project_written_on_subsequent_tasks_of_a_recurrence_gives_those_a_key_of_it(self):
-        recurring_tasks = self._create_recurrence_of_three()
-        self.env.flush_all()
-        for day, task in enumerate(recurring_tasks, start=1):
-            self.env.cr.execute(
-                "UPDATE project_task SET create_date = %s WHERE id = %s", ("2020-01-0%s" % day, task.id)
-            )
-        recurring_tasks.invalidate_recordset(["create_date"])
-        self.key_project.key = False
-        self.key_project.key = "ZQBACK"
-
-        recurring_tasks[1].write({"project_id": self.other_project.id, "recurrence_update": "subsequent"})
-
-        self.assertRecordValues(
-            recurring_tasks,
-            [
-                {"project_id": self.key_project.id, "key": False},
-                {"project_id": self.other_project.id, "key": "ZQOTHER-1"},
-                {"project_id": self.other_project.id, "key": "ZQOTHER-2"},
-            ],
-        )
-
-    def test_keyless_tasks_of_a_recurrence_written_with_their_own_project_get_a_key(self):
-        recurring_tasks = self._create_recurrence_of_three()
-        self.key_project.key = False
-        self.key_project.key = "ZQBACK"
-
-        recurring_tasks[2].write({"project_id": self.key_project.id, "recurrence_update": "all"})
-
-        self.assertEqual(recurring_tasks.mapped("key"), ["ZQBACK-6", "ZQBACK-7", "ZQBACK-8"])
 
     def test_a_project_given_a_key_freed_by_a_rename_or_a_deletion_numbers_its_tasks_from_1(self):
         gone_project = self.Project.create({"name": "Zulu Quebec Gone", "key": "ZQGONE"})
@@ -519,7 +494,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
             self.key_project.key = "ZQLEFT"
             sequence = self.key_project.task_key_sequence_id
             self.key_project.unlink()
-            names = (self.parent_task | self.sub_task).name_get()
+            names = [(task.id, task.display_name) for task in self.parent_task | self.sub_task]
 
         self.assertFalse(project.key)
         self.assertFalse(project.task_key_sequence_id)
@@ -606,31 +581,6 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         self.assertEqual(self.Task._renew_stale_keys(moved_task | projectless_task), (1, 1))
 
         self.assertEqual((moved_task | projectless_task).mapped("key"), ["ZQGONE-1", False])
-
-    def test_the_stale_key_migration_runs_on_an_update_with_keys_on(self):
-        projectless_task = self.Task.create({"name": "Copied out of its project"})
-        projectless_task.key = "ZQX-90"
-        self.parent_task.key = "ZQOTHER-90"
-        stale_tasks = projectless_task | self.parent_task
-        script = _load_script(STALE_KEY_MIGRATION_SCRIPT)
-        renew_stale_keys = KeyedTask._renew_stale_keys
-
-        def renew_own_stale_keys(task_model):
-            return renew_stale_keys(task_model, stale_tasks)
-
-        # The migration runs over every task: limited to this test's, so that it spends no numbers of
-        # the database's projects, which no rollback gives back.
-        with patch.object(KeyedTask, "_renew_stale_keys", renew_own_stale_keys):
-            script.migrate(self.env.cr, "16.0.2.17.2")
-            self.assertEqual(stale_tasks.mapped("key"), ["ZQX-90", "ZQOTHER-90"], "Keys are off in a test run")
-
-            with patch.dict(config.options, test_enable=False):
-                script.migrate(self.env.cr, None)
-                self.assertEqual(stale_tasks.mapped("key"), ["ZQX-90", "ZQOTHER-90"], "An install changes nothing")
-
-                script.migrate(self.env.cr, "16.0.2.17.2")
-
-        self.assertEqual(stale_tasks.mapped("key"), [False, "ZQX-3"])
 
 
 @tagged("post_install", "-at_install")

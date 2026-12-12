@@ -1,4 +1,3 @@
-import json
 from datetime import datetime
 
 from freezegun import freeze_time
@@ -9,6 +8,7 @@ from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests.common import Form, tagged
 from odoo.tools import mute_logger
+from odoo.tools.safe_eval import safe_eval
 
 from ..models.project_task_question import DISPLAY_NAME_PLACEHOLDER, DISPLAY_NAME_WIDTH
 from .common import ProjectAiDrivenCommon
@@ -196,9 +196,11 @@ class TestTaskSessions(ProjectAiDrivenCommon):
         form_view = self.env.ref("project.view_task_form2")
         views = self.env["project.task"].with_user(self.user_dev).get_views([(form_view.id, "form")])
         (sessions_page,) = etree.fromstring(views["views"]["form"]["arch"]).xpath("//page[@name='sessions']")
-        hiding_domain = json.loads(sessions_page.get("modifiers"))["invisible"]
+        hiding_condition = sessions_page.get("invisible")
         tasks = self.task | plain_task
-        self.assertEqual(self.env["project.task"].search([("id", "in", tasks.ids)] + hiding_domain), plain_task)
+        self.assertEqual(
+            tasks.filtered(lambda task: safe_eval(hiding_condition, {"is_ai_driven": task.is_ai_driven})), plain_task
+        )
 
 
 @tagged("post_install", "-at_install")

@@ -491,8 +491,11 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
         }
 
     def _create_task(self, name, *items_vals, **vals):
-        """A task the lead saves together with its items, in one create."""
-        return self.Task.with_user(self.user_lead).create(self._task_vals(name, *items_vals, **vals))
+        """A task the lead saves together with its items, in one create. Without the context
+        key core's create leaves on the tasks it returns, as a later request reads them.
+        """
+        task = self.Task.with_user(self.user_lead).create(self._task_vals(name, *items_vals, **vals))
+        return task.with_context(mail_create_nosubscribe=None)
 
     def _count_follower_rows(self, task, user):
         return self.env["mail.followers"].search_count(
@@ -752,7 +755,7 @@ class TestChecklistAccess(ProjectAiDrivenCommon):
             task_model, "_filter_access_rules_python", autospec=True, side_effect=task_model._filter_access_rules_python
         ) as task_check:
             items._filter_access_rules_python("unlink")
-        return '"project_task"' in items._search([]).select()[0], task_check.called
+        return '"project_task"' in items._search([]).select().code, task_check.called
 
     def test_items_of_a_task_the_user_cannot_read_are_not_found(self):
         domain = [("task_id", "in", self.both_tasks.ids)]
@@ -763,7 +766,7 @@ class TestChecklistAccess(ProjectAiDrivenCommon):
             self.task.ids,
         )
         self.assertEqual([name for _item_id, name in self.as_developer.name_search("item", domain)], ["Visible item"])
-        listed = self.as_developer.web_search_read(domain, ["name"])
+        listed = self.as_developer.web_search_read(domain, {"name": {}})
         self.assertEqual((listed["length"], [record["name"] for record in listed["records"]]), (1, ["Visible item"]))
         self.env.invalidate_all()
         task_form = self.task.with_user(self.user_dev).read(["checklist_item_ids"])[0]

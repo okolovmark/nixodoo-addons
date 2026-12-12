@@ -1756,7 +1756,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
                     "parent_id": cls.parent_task.id,
                     "stage_id": cls.stage.id,
                     "task_type": "feature",
-                    "planned_hours": 6,
+                    "allocated_hours": 6,
                     "priority_level": "3",
                     "date_deadline": date(2026, 12, 1),
                     "user_ids": [Command.set((cls.user_dev | cls.user_lead).ids)],
@@ -1777,6 +1777,8 @@ class TestTaskBrief(ProjectAiDrivenCommon):
         cls.hidden_task = cls.Task.create(
             {"name": "Hidden sub-task", "project_id": cls.private_project.id, "parent_id": cls.brief_task.id}
         )
+        # Odoo 17 subscribes the followers of the parent to a new sub-task
+        cls.hidden_task.message_unsubscribe(partner_ids=cls.hidden_task.message_partner_ids.ids)
         cls.blocker_task = cls.Task.create({"name": "Blocker", "project_id": cls.project.id})
         cls.blocked_task = cls.Task.create({"name": "Blocked", "project_id": cls.project.id})
         cls.brief_task.write(
@@ -1813,7 +1815,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
             "- Type: Feature",
             "- Estimate: 6 h, size S",
             "- Priority: High",
-            "- Deadline: 2026-12-01",
+            "- Deadline: 2026-12-01 00:00:00 UTC",
             "- Assignees: Developer, Project Lead",
             "- Author: Project Lead, created %s" % self._since(task.create_date),
             "- Resolution: Code",
@@ -1842,7 +1844,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
 
     def test_header_shows_the_estimate_coefficient_and_the_actual_hours(self):
         task = self.blocker_task
-        task.write({"planned_hours": 3, "estimate_coefficient": 1.2, "actual_hours": 2.5})
+        task.write({"allocated_hours": 3, "estimate_coefficient": 1.2, "actual_hours": 2.5})
         header = get_sections(self._brief(task))[""]
         for line in ("- Estimate: 3 h, size S, coefficient 1.2", "- Actual Hours: 2.5 h"):
             self.assertIn("\n%s\n" % line, header + "\n")
@@ -1852,7 +1854,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
         unestimated_task = self.Task.create(
             {"name": "Unestimated", "project_id": self.project.id, "estimate_coefficient": 1.0}
         )
-        self.assertEqual((unestimated_task.planned_hours, unestimated_task.estimate_coefficient), (0, 1.0))
+        self.assertEqual((unestimated_task.allocated_hours, unestimated_task.estimate_coefficient), (0, 1.0))
         estimated_lines = get_sections(self._brief())[""].splitlines()
         self.assertIn("- Estimate: 6 h, size S", estimated_lines)
         self.assertFalse([line for line in estimated_lines if line.startswith("- Actual Hours")], estimated_lines)

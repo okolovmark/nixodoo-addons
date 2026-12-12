@@ -4,9 +4,9 @@ app, the systray panel and *Ask AI*. The app's *Review* and *Configuration*
 menus, the *Fixed*, *Dismiss* and *Send new answer* buttons, every
 conversation and every AI report are for Settings administrators.
 
-*AI Assistant > Configuration > Settings* opens the *AI Assistant* block of
-the Settings app, also listed there. Its section *AI Assistant* sets the
-parameters below, prefix ``ai_assistant.``. A value in brackets is installed
+*AI Assistant > Configuration > Settings* opens the *AI Assistant* page of
+the Settings app, also listed in its sidebar. Its block *AI Assistant* sets
+the parameters below, a setting per item, prefix ``ai_assistant.``. A value in brackets is installed
 with the module only: an update neither brings back an emptied parameter
 nor adds one new to the data file, which takes a migration. An emptied
 text field or effort removes its parameter; its default then applies and

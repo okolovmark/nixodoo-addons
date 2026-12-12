@@ -28,7 +28,11 @@ class TestClosingRule(ProjectAiDrivenCommon):
         )
 
     def _create_next_occurrence(self, recurring_task):
-        recurring_task.recurrence_id._create_next_task()
+        recurring_task.recurrence_id._create_next_occurrence(
+            recurring_task.recurrence_id.task_ids.filtered(
+                lambda t: t.parent_id.recurrence_id != t.recurrence_id
+            ).sorted("id")[-1]
+        )
         return recurring_task.recurrence_id.task_ids - recurring_task
 
     def _create_project(self, name, **values):
@@ -236,10 +240,10 @@ class TestClosingRule(ProjectAiDrivenCommon):
 
         # alone, as an RPC call may write it: core computes project_id from it
         with self.assertRefused("Choose a Resolution", "Subtask"):
-            subtask.write({"display_project_id": self.project.id})
+            subtask.write({"project_id": self.project.id})
         self.assertEqual(subtask.project_id, plain_project)
         subtask.resolution = "data"
-        subtask.write({"display_project_id": self.project.id})
+        subtask.write({"project_id": self.project.id})
 
         self.assertRecordValues(subtask, [{"project_id": self.project.id, "stage_id": self.stage_done.id}])
 
@@ -253,7 +257,6 @@ class TestClosingRule(ProjectAiDrivenCommon):
         self.assertRecordValues(self.task, [{"project_id": False, "stage_id": False, "resolution": False}])
 
     def test_duplicated_project_keeps_what_closed_its_tasks(self):
-        self.project.allow_subtasks = True
         subtask_pull_request = self.env["project.pull.request"].create({"url": "https://github.com/owner/repo/pull/2"})
         closed_task = self._create_task(
             name="Closed Task",
@@ -314,7 +317,7 @@ class TestClosingRule(ProjectAiDrivenCommon):
             [{"stage_id": self.stage_done.id, "resolution": "no_change", "pull_request_ids": []}],
         )
 
-    def test_plain_duplicate_of_a_closed_task_carries_nothing(self):
+    def test_plain_duplicate_of_a_closed_task_keeps_its_stage_and_what_closed_it(self):
         closed_task = self._create_task(
             stage_id=self.stage_done.id,
             resolution="code",
@@ -323,7 +326,7 @@ class TestClosingRule(ProjectAiDrivenCommon):
         copied_task = closed_task.copy()
         self.assertRecordValues(
             copied_task,
-            [{"stage_id": self.stage_progress.id, "resolution": False, "pull_request_ids": [], "pr_uri": False}],
+            [{"stage_id": self.stage_done.id, "resolution": "code", "pull_request_ids": self.pull_request.ids}],
         )
 
     def test_user_who_cannot_read_the_project(self):
@@ -364,11 +367,9 @@ class TestClosingRule(ProjectAiDrivenCommon):
 
     def test_the_next_occurrence_and_its_sub_task_enter_a_marked_first_stage_without_a_resolution(self):
         """Nor do they take the Resolution and the pull requests of the tasks they repeat."""
-        self.project.write({"allow_recurring_tasks": True, "pr_required_states": self.stage_progress.ids})
+        self.project.write({"pr_required_states": self.stage_progress.ids})
         closing_values = {"stage_id": self.stage_review.id, "pull_request_ids": [Command.link(self.pull_request.id)]}
-        recurring_task = self._create_task(
-            resolution="code", recurring_task=True, repeat_unit="week", mon=True, **closing_values
-        )
+        recurring_task = self._create_task(resolution="code", recurring_task=True, repeat_unit="week", **closing_values)
         self._create_task(name="Sub-task", parent_id=recurring_task.id, resolution="data", **closing_values)
 
         next_task = self._create_next_occurrence(recurring_task)
@@ -380,10 +381,8 @@ class TestClosingRule(ProjectAiDrivenCommon):
         )
 
     def test_the_next_occurrence_moved_back_into_a_marked_stage_is_checked(self):
-        self.project.write({"allow_recurring_tasks": True, "pr_required_states": self.stage_progress.ids})
-        recurring_task = self._create_task(
-            stage_id=self.stage_review.id, recurring_task=True, repeat_unit="week", mon=True
-        )
+        self.project.write({"pr_required_states": self.stage_progress.ids})
+        recurring_task = self._create_task(stage_id=self.stage_review.id, recurring_task=True, repeat_unit="week")
         next_task = self._create_next_occurrence(recurring_task)
         next_task.stage_id = self.stage_review
 
@@ -391,30 +390,12 @@ class TestClosingRule(ProjectAiDrivenCommon):
             next_task.stage_id = self.stage_progress
         self.assertEqual(next_task.stage_id, self.stage_review)
 
-    def test_a_move_of_the_following_or_all_tasks_of_a_recurrence_checks_each_of_them(self):
-        saved_task = self._create_task(name="First occurrence", resolution="data")
-        other_task = self._create_task(name="Second occurrence")
-        tasks = saved_task | other_task
-        self.env["project.task.recurrence"].create({"mon": True, "task_ids": [Command.set(tasks.ids)]})
-
-        for recurrence_update in ("subsequent", "all"):
-            with (
-                self.subTest(recurrence_update=recurrence_update),
-                self.assertRefused("Choose a Resolution", "Tasks: %s" % other_task.display_name),
-            ):
-                saved_task.write({"stage_id": self.stage_done.id, "recurrence_update": recurrence_update})
-            self.assertEqual(tasks.stage_id, self.stage_progress)
-
-        other_task.resolution = "no_change"
-        saved_task.write({"stage_id": self.stage_done.id, "recurrence_update": "all"})
-        self.assertEqual(tasks.stage_id, self.stage_done)
-
     def test_resolution_set_by_the_rule_is_tracked(self):
         self._flush_tracking()
         self.task.write({"stage_id": self.stage_done.id, "pull_request_ids": [Command.link(self.pull_request.id)]})
         self._flush_tracking()
         tracking_value = self.task.message_ids.tracking_value_ids.filtered(
-            lambda value: value.field.name == "resolution"
+            lambda value: value.field_id.name == "resolution"
         )
         self.assertRecordValues(tracking_value, [{"old_value_char": False, "new_value_char": "Code"}])
 

@@ -2,7 +2,6 @@ import re
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
-from odoo.osv import expression
 
 NOTE_CATEGORIES = {
     "requirement_change": "Requirement Change",
@@ -17,7 +16,6 @@ NOTE_CATEGORIES = {
 NOTE_MODEL = "project.task"
 NOTE_SUBTYPE = "mail.mt_note"
 # Grouped as superuser: a many2many group-by would skip the record rules of its comodel.
-TASK_MESSAGE_GROUPBY_FIELDS = ("note_category", "task_id", "author_id", "date", "model", "message_type", "subtype_id")
 # Spelled out: PostgreSQL and Python do not read \s alike, and the Html sanitizer stores U+00A0 as &nbsp;.
 SPACE = "(?:[ \t\r\n\u00a0]|&nbsp;)"
 
@@ -137,58 +135,6 @@ class MailMessage(models.Model):
     @api.model
     def _group_expand_note_category(self, categories, domain, order):
         return [category for category in NOTE_CATEGORIES if category in categories]
-
-    @api.model
-    def _read_group_raw(self, domain, fields, groupby, offset=0, limit=None, orderby=False, lazy=True):
-        """Core groups messages for administrators alone: a grouped read skips
-        the document check of _search. A project user groups the messages of a
-        domain on is_task_readable, see _get_readable_task_message_query, by
-        TASK_MESSAGE_GROUPBY_FIELDS; the domain of each group is built on the
-        caller's, as the client sends it back to read the group.
-        """
-        is_task_message_read = self._is_task_message_domain(domain) and self._is_task_message_groupby(groupby)
-        if self.env.is_admin() or not is_task_message_read:
-            return super()._read_group_raw(
-                domain, fields, groupby, offset=offset, limit=limit, orderby=orderby, lazy=lazy
-            )
-        readable_query = self._get_readable_task_message_query(domain)
-        groups = super(MailMessage, self.sudo())._read_group_raw(
-            [("id", "in", readable_query)], fields, groupby, offset=offset, limit=limit, orderby=orderby, lazy=lazy
-        )
-        caller_domain = expression.normalize_domain(domain)
-        for group in groups:
-            # core ends the domain of a group with the one it grouped: the query, which stays here
-            if "__domain" in group:
-                group["__domain"] = group["__domain"][:-1] + caller_domain
-        return groups
-
-    @api.model
-    def _is_task_message_domain(self, domain):
-        return self.env.user.has_group("project.group_project_user") and any(
-            expression.is_leaf(element) and element[0] == "is_task_readable" for element in domain
-        )
-
-    @api.model
-    def _is_task_message_groupby(self, groupby):
-        groupby_specs = [groupby] if isinstance(groupby, str) else groupby
-        return all(
-            isinstance(spec, str) and spec.split(":")[0] in TASK_MESSAGE_GROUPBY_FIELDS for spec in groupby_specs
-        )
-
-    @api.model
-    def _get_readable_task_message_query(self, domain):
-        """The messages of domain on tasks the user can read, messages to one
-        user aside, as an SQL query run as the user: what the document check
-        of _search keeps of them.
-        """
-        self.check_access_rights("read")
-        readable_domain = expression.AND(
-            [domain, [("is_task_readable", "=", True), ("message_type", "!=", "user_notification")]]
-        )
-        self._flush_search(readable_domain)
-        query = self._where_calc(readable_domain)
-        self._apply_ir_rules(query, "read")
-        return query
 
     @api.model
     def _get_task_note_domain(self):

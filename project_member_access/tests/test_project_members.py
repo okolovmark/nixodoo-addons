@@ -1,5 +1,3 @@
-from ast import literal_eval
-
 from lxml import etree
 from psycopg2 import IntegrityError
 
@@ -191,20 +189,18 @@ class TestProjectMembers(MemberAccessCommon):
         arch = self.env.ref("project.edit_project")._get_combined_arch()
         visibility = arch.xpath("//field[@name='privacy_visibility']")[0]
         self.assertIn("access_mode", [node.get("name") for node in visibility.itersiblings(preceding=True)])
-        self.assertEqual(literal_eval(visibility.get("attrs")), {"invisible": [("access_mode", "!=", "standard")]})
+        self.assertEqual(visibility.get("invisible"), "access_mode != 'standard'")
         members_list = arch.xpath("//page[@name='members']/field[@name='member_ids']/tree")[0]
         self.assertEqual(members_list.get("editable"), "bottom")
         self.assertEqual([field.get("name") for field in members_list.iter("field")], ["user_id", "role"])
         for member_user in arch.xpath(
             "//page[@name='members']/field[@name='member_ids']/*[self::tree or self::form]//field[@name='user_id']"
         ):
-            self.assertEqual(literal_eval(member_user.get("attrs")), {"readonly": [("id", "!=", False)]})
+            self.assertEqual(member_user.get("readonly"), "id")
         self.assertTrue(arch.xpath("//page[@name='members']/field[@name='member_ids']/kanban"), "cards on a phone")
 
     def test_sharing_is_hidden_inside(self):
-        shown_on_portal_outside = {
-            "invisible": ["|", ("privacy_visibility", "!=", "portal"), ("access_mode", "!=", "standard")]
-        }
+        shown_on_portal_outside = "privacy_visibility != 'portal' or access_mode != 'standard'"
         form_arch = self._arch_with_this_module(
             "project.edit_project", "project_project_view_form_inherit_member_access"
         )
@@ -217,7 +213,7 @@ class TestProjectMembers(MemberAccessCommon):
         self.assertEqual(len(share_buttons), 2)
         self.assertEqual(len(collaborators_buttons), 1)
         for button in share_buttons + collaborators_buttons:
-            self.assertEqual(literal_eval(button.get("attrs")), shown_on_portal_outside)
+            self.assertEqual(button.get("invisible"), shown_on_portal_outside)
         kanban_arch = self._arch_with_this_module(
             "project.view_project_kanban", "project_project_view_kanban_inherit_member_access"
         )

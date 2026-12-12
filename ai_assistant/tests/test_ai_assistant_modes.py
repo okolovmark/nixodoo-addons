@@ -15,7 +15,6 @@ from psycopg2 import errors as pg_errors
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
-from odoo.modules.migration import load_script
 from odoo.tests import tagged
 from odoo.tools import human_size, mute_logger
 from odoo.tools.safe_eval import safe_eval
@@ -150,8 +149,10 @@ class ModeCase(AppCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.employee.groups_id = [Command.link(cls.env.ref(MODE.group).id)]
-        # The AI Assistant's partner has no address: its notification mails go from the catchall domain's.
-        cls.env["ir.config_parameter"].sudo().set_param("mail.catchall.domain", "example.com")
+        # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
+        # which Odoo 17 keeps on the company's alias domain.
+        alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
+        cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 
     def setUp(self):
         super().setUp()
@@ -953,28 +954,6 @@ class TestAiAssistantModes(ModeCase):
             self.env.add_to_compute(retry._fields["assistant_mode_label"], retry)
             self.assertEqual(retry.with_context(lang="fr_FR").assistant_mode_label, "en_US", "in English whoever asks")
 
-    def test_the_upgrade_labels_again_the_questions_of_a_mode_another_module_adds(self):
-        _conversation, exchange = self._unanswered()
-        exchange.flush_recordset()
-        self.env.cr.execute(
-            "UPDATE ai_assistant_exchange SET assistant_mode_label = assistant_mode WHERE id = %s", [exchange.id]
-        )
-        exchange.invalidate_recordset(["assistant_mode_label"])
-        self.assertEqual(exchange.assistant_mode_label, MODE.key, "as filled while ai_assistant loaded alone")
-        upgrade = load_script("ai_assistant/migrations/16.0.1.3.1/end-mode-label.py", "ai_assistant")
-        upgrade.migrate(self.env.cr, "16.0.1.3.0")
-        exchange.invalidate_recordset(["assistant_mode_label"])
-        self.assertEqual(exchange.assistant_mode_label, MODE.label)
-
-    def test_the_upgrade_labels_a_question_of_a_mode_no_module_adds_by_the_mode_s_key(self):
-        _conversation, exchange = self._unanswered()
-        self.assertEqual(exchange.assistant_mode_label, MODE.label)
-        upgrade = load_script("ai_assistant/migrations/16.0.1.3.1/end-mode-label.py", "ai_assistant")
-        with self._without_mode():
-            upgrade.migrate(self.env.cr, "16.0.1.3.0")
-        exchange.invalidate_recordset(["assistant_mode_label"])
-        self.assertEqual(exchange.assistant_mode_label, MODE.key)
-
     def test_what_the_preparation_writes_through_its_env_is_rolled_back(self):
         def prepare(tools, exchange):
             exchange.env["res.partner"].browse(self.partner.id).write({"comment": "Prepared."})
@@ -1412,7 +1391,7 @@ class TestAiAssistantModeIncidents(ModeCase):
         failed = {**common, "assistant_mode": MODE.key, "state": "unavailable", "attempts": CONFIG_FAILURES}
         answered = {**common, "state": "answered", "provider": "claude", "attempts": "claude-sonnet-5-5: answered"}
         Exchange.create([failed] * mode_failed + [answered] * app_answered)
-        last_mail_id = self.env["mail.mail"].search([], order="id desc", limit=1).id
+        last_mail_id = self.env["mail.mail"].search([], order="id desc", limit=1).id or 0
         with (
             patch.dict(os.environ, {ASSISTANT_KEY_ENV: "test-key"}),
             patch.object(type(self.env["mail.mail"]), "send", autospec=True),

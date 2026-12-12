@@ -14,7 +14,7 @@ BRIEF_TASK_FIELDS = (
     "stage_id",
     "date_last_stage_update",
     "task_type",
-    "planned_hours",
+    "allocated_hours",
     "tshirt_estimate",
     "estimate_coefficient",
     "actual_hours",
@@ -259,7 +259,7 @@ class ProjectTask(models.Model):
             return format_value(self, fname) if fname in readable_fnames else ""
 
         since = value("date_last_stage_update")
-        estimate = value("planned_hours")
+        estimate = value("allocated_hours")
         size = value("tshirt_estimate")
         coefficient = value("estimate_coefficient")
         planned_start = value("planned_date_start")

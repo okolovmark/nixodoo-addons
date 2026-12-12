@@ -6,7 +6,18 @@ _logger = logging.getLogger(__name__)
 
 TASK_URL = "/web#id=%s&view_type=form&model=project.task&action=%s"
 # A sub-task's project is computed from its parent and its displayed project.
-PROJECT_MOVING_FIELDS = ("project_id", "parent_id", "display_project_id")
+PROJECT_MOVING_FIELDS = ("project_id", "parent_id")
+# The context key under which a write leaves the keys of the tasks it moves to itself: core moves
+# the sub-tasks in a write nested in it.
+KEYED_BY_OUTER_WRITE_KEY = "project_ai_driven_keyed_by_outer_write"
+
+
+class KeyedByOuterWriteTaskIds(frozenset):
+    """The ids of the tasks a write numbers itself, under KEYED_BY_OUTER_WRITE_KEY: a type no call
+    over RPC can send.
+    """
+
+
 # Only a key ending in a hyphen and a number can collide: a sequence or a rename gave it. A key
 # typed by hand stays, as the rename of a project key leaves it.
 STALE_KEY_TASKS = """
@@ -54,29 +65,35 @@ class ProjectTask(models.Model):
 
     def write(self, vals):
         """A task that changes project gets the next key of its new project, or loses its key
-        outside a project, and so does each sub-task that moves with it, with its new parent or
-        with its own displayed project, and each other task of its recurrence that the write
-        reaches (_get_tasks_written_with); a task written with its own project keeps its key, or
-        gets one if it has none.
+        outside a project, and so does each sub-task that moves with it, as Odoo 17 moves the
+        sub-tasks that show no project of their own; a task written with its own project keeps its
+        key, or gets one if it has none. Core moves those sub-tasks in a write of its own, nested
+        in this one: their keys are left to this write, which numbers every moved task in id order.
         """
         if vals.keys().isdisjoint(PROJECT_MOVING_FIELDS) or not self.env["project.project"]._gives_task_keys():
             return super().write(vals)
+        outer_task_ids = self.env.context.get(KEYED_BY_OUTER_WRITE_KEY)
+        if isinstance(outer_task_ids, KeyedByOuterWriteTaskIds) and outer_task_ids.issuperset(self.ids):
+            return super().write(vals)
         # Sudo: core moves sub-tasks the writing user may not read.
-        written_tasks = self._get_tasks_written_with(vals).sudo()
+        written_tasks = self.sudo()
         keyless_tasks = written_tasks.filtered(lambda record: not record.key) if "project_id" in vals else self.browse()
-        # Core moves archived sub-tasks with their parent too; its search for them reads active_test.
-        moving_tasks = written_tasks | written_tasks.with_context(active_test=False)._get_all_subtasks()
+        moving_tasks = written_tasks | written_tasks._get_all_subtasks()
         former_projects = {task: task.project_id for task in moving_tasks}
-        result = super().write(vals)
+        keyed_here = self.with_context(**{KEYED_BY_OUTER_WRITE_KEY: KeyedByOuterWriteTaskIds(moving_tasks.ids)})
+        result = super(ProjectTask, keyed_here).write(vals)
         moved_tasks = moving_tasks.filtered(lambda record: record.project_id != former_projects[record])
         (moved_tasks | keyless_tasks).sorted("id")._set_next_key()
         return result
 
-    def name_get(self):
+    @api.depends("key")
+    def _compute_display_name(self):
+        super()._compute_display_name()
         if not self.env["project.project"]._gives_task_keys():
-            return super().name_get()
-        names = dict(super().name_get())
-        return [(task.id, "%s - %s" % (task.key, names[task.id]) if task.key else names[task.id]) for task in self]
+            return
+        for task in self:
+            if task.key:
+                task.display_name = "%s - %s" % (task.key, task.display_name)
 
     @api.model
     def _add_next_keys(self, vals_list):

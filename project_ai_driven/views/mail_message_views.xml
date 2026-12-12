@@ -92,8 +92,7 @@
                     <field name="body" />
                     <field
                         name="attachment_ids"
-                        widget="many2many_binary"
-                        attrs="{'invisible': [('attachment_ids', '=', [])]}"
+                        widget="many2many_binary" invisible="attachment_ids == []"
                     />
                 </sheet>
             </form>
@@ -187,8 +186,7 @@
                     type="object"
                     class="oe_stat_button"
                     icon="fa-sticky-note-o"
-                    attrs="{'invisible': [('note_count', '=', 0)]}"
-                    groups="project.group_project_user"
+                    groups="project.group_project_user" invisible="note_count == 0"
                 >
                     <field name="note_count" widget="statinfo" string="Notes" />
                 </button>

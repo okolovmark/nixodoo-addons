@@ -1,5 +1,5 @@
 // The draft's form sits in a pane, as in a dialog, where Odoo hides the chatter
 // too: beside the sheet on a wide screen it would not fit the pane.
-.o_ai_assistant_draft_form .o_FormRenderer_chatterContainer {
+.o_ai_assistant_draft_form .o-mail-Form-chatter {
     display: none;
 }

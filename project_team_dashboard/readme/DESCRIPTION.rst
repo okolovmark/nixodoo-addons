@@ -12,8 +12,9 @@ task from them) and **Backlog Stage** (tasks there form the backlog).
 **Planned dates and sub-tasks**
 
 A task has a planned start and a planned end (``planned_date_start``,
-``planned_date_end``), on the task form and, hidden by default, in the task
-list. A task without sub-tasks keeps the planned dates it is given, and
+``planned_date_end``): one **Planned Dates** range just above the Deadline
+on the task form, and two columns of the task list, hidden by default. A
+task without sub-tasks keeps the planned dates it is given, and
 none until it is given some: assigning or closing the task sets none of
 them. An end before the start is refused. These are the fields of the OCA
 module ``project_timeline``, which this module does not need. With it
@@ -30,29 +31,30 @@ the Deadline follows a rolled-up planned end as it follows one entered by
 hand (see Usage); elsewhere the roll-up leaves the Deadline alone. Such a
 task is flagged ``is_planned_from_subtasks``: its planned dates are
 read-only on the task form and list, and a write that changes them is
-refused with a message to change the sub-tasks instead. A save of a
-recurring task for *This and following tasks* or *All tasks* does the same
-on every task of the recurrence it writes: it is refused when it changes
-the planned dates of one planned from its sub-tasks, and the message names
-that task; a save that changes sub-tasks rolls up the planned dates of
-each of them again.
+refused with a message to change the sub-tasks instead.
 
 **Backlog**
 
 **Project > Backlog** lists the tasks in a Backlog stage with Key, Task,
-Assignee, Type, Priority, Size and Estimate (h), filters *My Tasks*,
-*Unassigned*, *Blocked*, *Overdue* and groupings by Assignee, Start Date,
-Project and Type. Project users also search it by **Module**, a module's
-technical name or title, as in the task search of ``project_ai_driven``.
-It opens filtered on unassigned tasks and on the user's **Default
-Dashboard Project** when the user reads it in the selected companies and
-it is not archived.
-**Estimate (h)** is the task's **Estimate** in hours,
-and **Size** the size ``project_ai_driven`` computes from it.
+Task Type, Priority Level, Size, Assignees, Deadline (the planned end),
+Estimate (h) and Tags (Project, Stage and Start among the optional
+columns), filters *My Tasks*, *Unassigned*, *Blocked*, *Overdue* and
+groupings by Assignee, Start Date, Project and Type. *Blocked* lists the
+tasks in Odoo 17's *Waiting* state, the one Odoo gives a task of a project
+with Task Dependencies while a task it is blocked by is neither done nor
+cancelled; the list greys their rows. Project users also search it by
+**Module**, a module's technical name or title, as in the task search of
+``project_ai_driven``. It opens filtered on unassigned tasks and on the
+user's **Default Dashboard Project** when the user reads it in the
+selected companies and it is not archived.
+**Estimate (h)** is the task's **Estimate** in hours (``allocated_hours``,
+Odoo's *Allocated Time*), and **Size** the size ``project_ai_driven``
+computes from it.
 
 **Team Dashboard**
 
-**Project > Team Dashboard** is a client action with three modes:
+**Project > Team Dashboard** is an OWL client action with three modes,
+picked with its **Project**, **Manager** and **Department** buttons:
 
 * **View by Project**: one card per user assigned to an open task of the
   project (plus an *Unassigned* card).
@@ -65,10 +67,13 @@ Each card shows the member's current task (the most recently updated task in
 an In Progress stage), the queue of other in-progress tasks, the backlog,
 other open tasks, open task count, estimated and remaining hours, hours logged
 today and in the selected period (This Week, Last Week, This Month, Last
-Month or a custom range), and an estimated completion date. The estimate
-plans the remaining hours on the employee's working schedule with leaves
-taken into account, and falls back to 5.7 hours a day when no employee or
-schedule exists. Links open the member's kanban, backlog or closed tasks.
+Month or a custom range; a week starts on the first day of the week of the
+user's language), and an estimated completion date. The estimate plans the
+remaining hours on the employee's working schedule with leaves taken into
+account, and falls back to 5.7 hours a day when no employee or schedule
+exists. The card's *Closed* button opens the member's closed tasks, and in
+View by Project its *Backlog* and *Kanban* buttons open the member's
+backlog and kanban.
 
 The days are the reader's, in their time zone (UTC when none is set): the
 dates of the tasks, in the Gantt chart's Excel export too, which of them
@@ -129,12 +134,12 @@ raises an access error. A project row follows the project's own access
 (its visibility, or its members where ``project_member_access`` is
 installed); a manager row is the user's own or that of a manager below
 one of their employees; a department row is that of the user's department
-or one they manage. Timesheet approvers, every project manager among them,
-and HR officers find every manager and department. Either way a manager or
-a department of a company the user has not selected stays hidden, the
-user's own manager row aside, and the screen does not open it either. A
-user who may not read timesheets finds no project row, as the screen
-refuses them a project too.
+or one they manage. Timesheet approvers, every project administrator
+among them, and HR officers find every manager and department. Either way
+a manager or a department of a company the user has not selected stays
+hidden, the user's own manager row aside, and the screen does not open it
+either. A user who may not read timesheets finds no project row, as the
+screen refuses them a project too.
 Reading every field of a project computes no dashboard, as the board is a
 model of its own, and a read of the board naming no fields lists its rows
 without ``data``. The design record
@@ -143,8 +148,9 @@ in this repository.
 
 **Gantt Chart**
 
-The **Gantt Chart** view plots the planned dates of the tasks of the
-selected projects the user reads (a task they follow in a project they
+The **Gantt Chart**, shown in View by Project with the chart button next
+to the cards button, plots the planned dates of the tasks of the selected
+projects the user reads (a task they follow in a project they
 cannot read stays out, also as the parent of a task shown) on a timeline:
 Day, Week or Month scale paged a month at a time (a week on Day, a quarter
 on Month), grouped by user (the default), by task or by stage, optional
@@ -162,8 +168,9 @@ end into the successor's start.
 have planned dates or a deadline as an .xlsx Gantt chart named after the
 first of those projects the user reads, sorted by start date; closed
 tasks are always left out, and the search facets and grouping are not
-applied. The chart is drawn with the vis-timeline library, which
-the module ships (``static/lib/vis-timeline``, MIT License).
+applied. The chart is an OWL component drawn with the vis-timeline
+library, which the module ships (``static/lib/vis-timeline``, MIT License)
+and loads the first time the chart is shown.
 
 * **Attribute columns**: the left pane can show Assignees, Deadline, Estimate,
   Spent hours and Stage next to the task name, as a fixed-width grid
@@ -184,12 +191,11 @@ the module ships (``static/lib/vis-timeline``, MIT License).
   link whose successor starts before the predecessor's end plus the lag is
   drawn red with a warning. No date moves automatically. Copying a task
   keeps the lags of the dependencies that are copied with it; removing a
-  dependency removes its lag, on every task of a recurrence the save
-  reaches.
+  dependency removes its lag.
 * **Baseline** (``project.baseline`` / ``project.baseline.line``): *Save
-  Baseline* (Project Managers) stores the planned start, planned end and
-  deadline of every open task with at least one of these dates, one
-  baseline per project shown. The new baseline becomes the project's
+  Baseline* (Project / Administrator) stores the planned start, planned
+  end and deadline of every open task with at least one of these dates,
+  one baseline per project shown. The new baseline becomes the project's
   **Active Baseline** (``baseline_id``) and replaces the previous one.
   *Show Baseline* draws it as grey bars under the tasks, and the tooltip
   shows the shift of the planned end, e.g. "+3 d vs baseline". Turning

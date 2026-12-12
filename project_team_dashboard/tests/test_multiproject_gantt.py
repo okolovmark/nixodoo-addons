@@ -223,7 +223,6 @@ class TestMultiProjectGantt(TeamDashboardCommon):
             {
                 "name": "Child in a readable project",
                 "project_id": self.project.id,
-                "display_project_id": self.project.id,
                 "parent_id": followed_parent.id,
                 "stage_id": self.stage_in_progress.id,
                 "planned_date_start": self.now,
@@ -257,7 +256,6 @@ class TestMultiProjectGantt(TeamDashboardCommon):
             {
                 "name": "Child in an active project",
                 "project_id": self.project.id,
-                "display_project_id": self.project.id,
                 "parent_id": parent.id,
                 "stage_id": self.stage_in_progress.id,
                 "planned_date_start": self.now,
@@ -281,7 +279,6 @@ class TestMultiProjectGantt(TeamDashboardCommon):
             {
                 "name": "Child in a selected project",
                 "project_id": self.project.id,
-                "display_project_id": self.project.id,
                 "parent_id": parent.id,
                 "stage_id": self.stage_in_progress.id,
                 "planned_date_start": self.now,
@@ -305,7 +302,6 @@ class TestMultiProjectGantt(TeamDashboardCommon):
             {
                 "name": "Child in a selected project",
                 "project_id": self.project.id,
-                "display_project_id": self.project.id,
                 "parent_id": parent.id,
                 "stage_id": self.stage_in_progress.id,
                 "planned_date_start": self.now,

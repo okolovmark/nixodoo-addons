@@ -1,5 +1,5 @@
 @startuml claude_layer
-' Odoo 16 - the Claude layer (ai_claude) and what an assistant module adds to it.
+' Odoo 17 - the Claude layer (ai_claude) and what an assistant module adds to it.
 ' Every gateway method takes the assistant's prefix and reads <prefix>.<name>.
 ' Preview: Alt+D (PlantUML extension)
 

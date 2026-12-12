@@ -1,7 +1,4 @@
-import json
-import re
-from datetime import date, datetime, timedelta
-from unittest.mock import patch
+from datetime import datetime, timedelta
 
 from lxml import etree
 from psycopg2 import sql
@@ -15,7 +12,7 @@ from ..models.project_task import PLANNED_DATE_FIELDS
 from ..models.project_task import Task as DashboardTask
 from .common import TeamDashboardCommon
 
-READ_ONLY_ON_ROLLED_UP_TASKS = [["is_planned_from_subtasks", "=", True]]
+READ_ONLY_ON_ROLLED_UP_TASKS = "is_planned_from_subtasks"
 # With project_timeline and the glue module, these views show the planned dates instead of this module's.
 TIMELINE_VIEWS = (
     "project_timeline.view_task_form2",
@@ -33,7 +30,6 @@ class TestTaskDateRollup(TeamDashboardCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.Task = cls.env["project.task"]
-        cls.project.allow_subtasks = True
         cls.day_one = datetime(2026, 3, 2, 9)
 
     def _day(self, offset):
@@ -192,7 +188,7 @@ class TestTaskDateRollup(TeamDashboardCommon):
         self._assert_planned_dates(parent, self._day(1), self._day(2))
 
     def test_rollup_never_touches_the_deadline_outside_ai_driven_projects(self):
-        deadline = date(2026, 6, 30)
+        deadline = datetime(2026, 6, 30, 12)
         parent = self._create_task("Parent", date_deadline=deadline, project_id=self.project_plain.id)
         child = self._create_task(
             "Child", self._day(4), self._day(7), parent_id=parent.id, project_id=self.project_plain.id
@@ -207,62 +203,6 @@ class TestTaskDateRollup(TeamDashboardCommon):
         self._create_task("Child", self._day(4), self._day(7), parent_id=parent.id)
         with self.assertRaisesRegex(UserError, "Parent"):
             parent.write({"planned_date_start": self._day(1)})
-
-    def test_a_save_reaching_the_occurrences_refuses_dates_of_one_planned_from_its_subtasks(self):
-        for recurrence_update in ("subsequent", "all"):
-            with self.subTest(recurrence_update=recurrence_update):
-                first, second = self._create_occurrences()
-                self._create_task("Sub-task of Second", self._day(4), self._day(7), parent_id=second.id)
-                self.assertEqual((first | second).mapped("is_planned_from_subtasks"), [False, True])
-                with self.assertRaisesRegex(UserError, "task '%s'" % re.escape(second.display_name)):
-                    first.write({"planned_date_start": self._day(1), "recurrence_update": recurrence_update})
-
-    def test_a_save_on_the_subsequent_occurrences_leaves_an_earlier_one_planned_from_its_subtasks(self):
-        first, second = self._create_occurrences()
-        self._create_task("Sub-task of First", self._day(4), self._day(7), parent_id=first.id)
-        self._stagger_create_dates(first | second)
-        self.assertTrue(first.is_planned_from_subtasks)
-        second.write({"planned_date_start": self._day(1), "recurrence_update": "subsequent"})
-        self._assert_planned_dates(first, self._day(4), self._day(7))
-        self.assertEqual(second.planned_date_start, self._day(1))
-
-    def test_the_occurrences_are_looked_for_only_for_a_field_the_module_acts_on(self):
-        TaskModel = self.registry["project.task"]
-        occurrences = self._create_occurrences()
-        with patch.object(
-            TaskModel, "_get_tasks_written_with", autospec=True, side_effect=TaskModel._get_tasks_written_with
-        ) as get_written_tasks:
-            renaming_tasks = occurrences[0]._get_tasks_written_by({"name": "Renamed", "recurrence_update": "all"})
-            self.assertEqual((renaming_tasks, get_written_tasks.called), (occurrences[0], False))
-            planning_tasks = occurrences[0]._get_tasks_written_by(
-                {"planned_date_start": self._day(1), "recurrence_update": "all"}
-            )
-            self.assertEqual((planning_tasks, get_written_tasks.called), (occurrences, True))
-
-    def test_a_save_of_subtasks_reaching_the_occurrences_rolls_each_up(self):
-        for recurrence_update in ("subsequent", "all"):
-            with self.subTest(recurrence_update=recurrence_update):
-                occurrences = self._create_occurrences()
-                occurrences[0].write(
-                    {
-                        "planned_date_start": self._day(0),
-                        "planned_date_end": self._day(30),
-                        "child_ids": [
-                            Command.create(
-                                {
-                                    "name": "Added",
-                                    "project_id": self.project.id,
-                                    "planned_date_start": self._day(5),
-                                    "planned_date_end": self._day(6),
-                                }
-                            ),
-                        ],
-                        "recurrence_update": recurrence_update,
-                    }
-                )
-                for occurrence in occurrences:
-                    self.assertEqual(len(occurrence.child_ids), 1)
-                    self._assert_planned_dates(occurrence, self._day(5), self._day(6))
 
     def test_write_of_rolled_up_value_is_allowed(self):
         """`_check_subtask_driven_dates` lets a write of the rolled-up values through."""
@@ -341,30 +281,37 @@ class TestTaskDateRollup(TeamDashboardCommon):
         for field_name in ("planned_date_start", "planned_date_end"):
             with self.assertRaisesRegex(AssertionError, "readonly"):
                 setattr(parent_form, field_name, self._day(1))
+        # The date range widget of the start sets the end too, a field the form keeps invisible.
         leaf_form = Form(leaf, view="project.view_task_form2")
         leaf_form.planned_date_start = self._day(3)
-        leaf_form.planned_date_end = self._day(8)
         leaf_form.save()
-        self._assert_planned_dates(leaf, self._day(3), self._day(8))
+        self._assert_planned_dates(leaf, self._day(3), self._day(7))
 
     def test_list_planned_dates_are_read_only_on_a_rolled_up_parent(self):
         arch = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_tree2").id, "tree")["arch"])
-        for field_name in ("planned_date_start", "planned_date_end"):
+        for field_name in PLANNED_DATE_FIELDS:
             nodes = arch.xpath("//field[@name='%s']" % field_name)
             self.assertEqual(len(nodes), 1)
-            self.assertEqual(
-                json.loads(nodes[0].get("modifiers"))["readonly"], [["is_planned_from_subtasks", "=", True]]
-            )
+            self.assertEqual(nodes[0].get("readonly"), READ_ONLY_ON_ROLLED_UP_TASKS)
+            self.assertEqual(nodes[0].get("optional"), "hide")
 
-    def test_form_shows_the_planned_dates_once_read_only_on_a_rolled_up_parent(self):
+    def test_form_shows_the_planned_dates_once_next_to_the_deadline(self):
         arch = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_form2").id, "form")["arch"])
-        self.assertEqual(len(arch.xpath("//label[@for='planned_date_start']")), 1)
-        for field_name in PLANNED_DATE_FIELDS:
-            nodes = arch.xpath("//field[@name='%s'][not(ancestor::field)]" % field_name)
-            self.assertEqual(len(nodes), 1)
-            self.assertEqual(
-                json.loads(nodes[0].get("modifiers"))["readonly"], [["is_planned_from_subtasks", "=", True]]
-            )
+        self._assert_planned_dates_next_to_the_deadline(arch)
+
+    def _assert_planned_dates_next_to_the_deadline(self, arch):
+        start_nodes, end_nodes = (
+            arch.xpath("//field[@name='%s'][not(ancestor::field)]" % field_name) for field_name in PLANNED_DATE_FIELDS
+        )
+        self.assertEqual((len(start_nodes), len(end_nodes)), (1, 1))
+        start_node, end_node = start_nodes[0], end_nodes[0]
+        self.assertEqual(start_node.get("widget"), "daterange")
+        self.assertIn("'end_date_field': 'planned_date_end'", start_node.get("options"))
+        self.assertTrue(end_node.get("invisible"))
+        self.assertEqual(start_node.getnext(), end_node)
+        self.assertEqual(end_node.getnext().get("for"), "date_deadline")
+        for node in (start_node, end_node):
+            self.assertEqual(node.get("readonly"), READ_ONLY_ON_ROLLED_UP_TASKS)
 
     def test_the_views_of_this_module_show_the_planned_dates_read_only_on_a_rolled_up_parent(self):
         if self.env["ir.module.module"].search_count([("name", "=", "project_timeline"), ("state", "=", "installed")]):
@@ -372,16 +319,13 @@ class TestTaskDateRollup(TeamDashboardCommon):
                 self.env.ref(xmlid).active = False
 
         form = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_form2").id, "form")["arch"])
-        self.assertEqual(len(form.xpath("//label[@name='planned_dates'][@for='planned_date_start']")), 1)
+        self._assert_planned_dates_next_to_the_deadline(form)
         tree = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_tree2").id, "tree")["arch"])
         for field_name in PLANNED_DATE_FIELDS:
-            form_nodes = form.xpath("//field[@name='%s'][not(ancestor::field)]" % field_name)
-            self.assertEqual(form_nodes, form.xpath("//div[@name='planned_dates']/field[@name='%s']" % field_name))
             tree_nodes = tree.xpath("//field[@name='%s']" % field_name)
-            self.assertEqual(len(form_nodes + tree_nodes), 2, field_name)
+            self.assertEqual(len(tree_nodes), 1, field_name)
             self.assertEqual(tree_nodes[0].get("optional"), "hide")
-            for node in form_nodes + tree_nodes:
-                self.assertEqual(json.loads(node.get("modifiers", "{}")).get("readonly"), READ_ONLY_ON_ROLLED_UP_TASKS)
+            self.assertEqual(tree_nodes[0].get("readonly"), READ_ONLY_ON_ROLLED_UP_TASKS)
         parent = self._create_task("Parent")
         self._create_task("Leaf", self._day(4), self._day(7), parent_id=parent.id)
         parent_form = Form(parent, view="project.view_task_form2")

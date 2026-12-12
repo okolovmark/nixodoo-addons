@@ -1,6 +1,3 @@
-import importlib.util
-from pathlib import Path
-
 from odoo.tests.common import tagged
 
 from ..hooks import (
@@ -18,7 +15,6 @@ from .common import ProjectAiDrivenCommon
 
 URL = "https://github.com/owner/repo/pull/12"
 OTHER_URL = "https://github.com/owner/repo/pull/13"
-MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.1.0" / "post-migration.py"
 CONVERTED_STATE_QUERIES = (
     "SELECT id, pr_uri, pr_legacy, resolution, write_date FROM project_task ORDER BY id",
     "SELECT id, url, repository, number, state FROM project_pull_request ORDER BY id",
@@ -247,17 +243,5 @@ class TestOldPrUriValues(ProjectAiDrivenCommon):
 
     def test_post_init_hook_converts(self):
         task = self._create_task_with_old_value(URL + "/files")
-        post_init_hook(self.env.cr, self.env.registry)
-        self.assertRecordValues(task, [{"pr_uri": URL, "pr_legacy": URL + "/files", "resolution": "code"}])
-
-    def test_migration_script_converts_on_update_only(self):
-        spec = importlib.util.spec_from_file_location("post_migration", MIGRATION_SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        task = self._create_task_with_old_value(URL + "/files")
-
-        script.migrate(self.env.cr, None)
-        self.assertRecordValues(task, [{"pr_uri": URL + "/files", "pr_legacy": False, "resolution": False}])
-
-        script.migrate(self.env.cr, "16.0.2.0.0")
+        post_init_hook(self.env)
         self.assertRecordValues(task, [{"pr_uri": URL, "pr_legacy": URL + "/files", "resolution": "code"}])

@@ -204,8 +204,10 @@ class AiAssistantExchange(models.Model):
             mode = modes.get(exchange.assistant_mode)
             exchange.assistant_mode_label = mode.label if mode else exchange.assistant_mode
 
-    def name_get(self):
-        return [(exchange.id, question_quote(exchange.question)) for exchange in self]
+    @api.depends("question")
+    def _compute_display_name(self):
+        for exchange in self:
+            exchange.display_name = question_quote(exchange.question)
 
     def action_mark_fixed(self):
         """Close the selected answers still to review as Fixed: what made them wrong was corrected."""
@@ -350,7 +352,7 @@ class AiAssistantExchange(models.Model):
             res_model not in self.env
             or not isinstance(self.env[res_model], self.pool["mail.thread"])
             or fnmatchcase(res_model, ASK_AI_EXCLUDED_MODELS)
-            or res_model == "mail.channel"
+            or res_model == "discuss.channel"
         ):
             raise UserError(_("Ask AI works on a record with a chatter."))
         record = self.env[res_model].with_user(user).with_context(allowed_company_ids=company_ids).browse(res_id)
@@ -922,7 +924,8 @@ class AiAssistantExchange(models.Model):
             "date": format_datetime(self.env, asked.create_date, tz=self.user_id.tz, dt_format="short"),
             "question": question_quote(asked.question),
         }
-        self.conversation_id.sudo().message_post(
+        # The job runs as the asker, whom Odoo 17 never notifies of their own posts: the AI Assistant writes this one.
+        self.conversation_id.sudo().with_context(mail_notify_author=True).message_post(
             body=Markup('<p>%s</p><p><a href="%s">%s</a></p>') % (text, app_url, _("Open it in the AI Assistant")),
             author_id=self.env.ref(ASSISTANT_PARTNER).id,
             message_type="comment",
@@ -1091,7 +1094,8 @@ class AiAssistantExchange(models.Model):
             self.env[self.res_model]
             .sudo()
             .browse(self.res_id)
-            .with_context(mail_create_nosubscribe=True)
+            # The job runs as the asker, whom Odoo 17 never notifies of their own posts: the AI Assistant writes it.
+            .with_context(mail_create_nosubscribe=True, mail_notify_author=True)
             .message_post(
                 body=Markup('<p class="text-muted">%s</p>%s') % (quote, body),
                 author_id=self.env.ref(ASSISTANT_PARTNER).id,

@@ -279,7 +279,7 @@ class TestInlineImages(InlineImagesCase):
         self._flush_tracking()
         tracking_messages = (self.task.message_ids - messages_before).filtered("tracking_value_ids")
         self.assertEqual(len(tracking_messages), 1, "one tracking message for the transaction")
-        self.assertEqual(set(tracking_messages.tracking_value_ids.field.mapped("name")), {"name", "resolution"})
+        self.assertEqual(set(tracking_messages.tracking_value_ids.field_id.mapped("name")), {"name", "resolution"})
 
     def assertStaysInline(self, source):
         """A save of an inline image core fails to read passes and leaves the
@@ -538,31 +538,6 @@ class TestInlineImages(InlineImagesCase):
         self.assertTrue(self.env["project.task"].browse().write({"x_not_a_field": 1}))
         self.assertTrue(self.task.write({"parent_path": "1/", "name": "Renamed"}))
         self.assertEqual(self.task.name, "Renamed")
-
-    def test_recurrence_gives_each_task_its_own_attachments(self):
-        self.project.allow_recurring_tasks = True
-        description = image_html(image_tag(data_uri(RED)))
-        task = self.env["project.task"].create(
-            {
-                "name": "Every Monday",
-                "project_id": self.project.id,
-                "description": description,
-                "recurring_task": True,
-                "repeat_interval": 1,
-                "repeat_unit": "week",
-                "mon": True,
-                "repeat_type": "forever",
-            }
-        )
-        task.recurrence_id._create_next_task()
-        next_task = task.recurrence_id.task_ids - task
-        self.assertEqual(len(next_task), 1)
-        self.assertMovedTo(next_task.description, description, [(RED, "image-1.png")], next_task)
-
-        new_description = image_html(image_tag(data_uri(BLUE)))
-        task.write({"description": new_description, "recurrence_update": "all"})
-        for recurring_task in task | next_task:
-            self.assertMovedTo(recurring_task.description, new_description, [(BLUE, "image-1.png")], recurring_task)
 
     def test_create_of_several_tasks_gives_each_its_own_attachments(self):
         description = image_html(image_tag(data_uri(RED)))

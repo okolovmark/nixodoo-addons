@@ -200,7 +200,7 @@ class TestDevelopsThisOdoo(ProjectAiDrivenCommon):
         self.assertEqual(self.Project.search([("develops_this_odoo", "=", True)]), self.other_project)
         for project, old_value, new_value in ((self.project, 1, 0), (self.other_project, 0, 1)):
             tracking_values = project.message_ids.tracking_value_ids.filtered(
-                lambda value: value.field.name == "develops_this_odoo"
+                lambda value: value.field_id.name == "develops_this_odoo"
             )
             self.assertEqual(
                 [(value.old_value_integer, value.new_value_integer) for value in tracking_values],

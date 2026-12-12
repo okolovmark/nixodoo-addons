@@ -185,18 +185,16 @@ class AiReport(models.Model):
             report.is_stale = report.data_date != report.conclusions_date
 
     @api.model
-    def _search(self, domain, offset=0, limit=None, order=None, count=False, access_rights_uid=None):
+    def _search(self, domain, offset=0, limit=None, order=None, access_rights_uid=None):
         self._check_hidden_terms(domain, order)
-        return super()._search(
-            domain, offset=offset, limit=limit, order=order, count=count, access_rights_uid=access_rights_uid
-        )
+        return super()._search(domain, offset=offset, limit=limit, order=order, access_rights_uid=access_rights_uid)
 
     @api.model
     def read_group(self, domain, fields, groupby, offset=0, limit=None, orderby=False, lazy=True):
         """Refuse what `_check_hidden_terms` refuses before Odoo groups: it names the groups as superuser."""
         groupby_specs = [groupby] if isinstance(groupby, str) else list(groupby)
         self._check_hidden_terms(domain, orderby, [*groupby_specs, *(fields or ())])
-        return super().read_group(domain, fields, groupby, offset=offset, limit=limit, orderby=orderby, lazy=lazy)
+        return super().read_group(domain, fields or [], groupby, offset=offset, limit=limit, orderby=orderby, lazy=lazy)
 
     def action_refresh(self):
         """Run the specification again as the owner, without the model, and keep its data with the new date.

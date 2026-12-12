@@ -530,7 +530,7 @@ class TestGanttChartData(TeamDashboardCommon):
                 "stage_id": self.stage_in_progress.id,
                 "planned_date_start": self.now,
                 "planned_date_end": self.now + timedelta(days=3),
-                "planned_hours": 20.0,
+                "allocated_hours": 20.0,
                 "user_ids": [(6, 0, [self.user_dev1.id])],
             },
         )
@@ -618,7 +618,7 @@ class TestGanttChartData(TeamDashboardCommon):
                 "stage_id": self.stage_in_progress.id,
                 "planned_date_start": self.now,
                 "planned_date_end": self.now + timedelta(days=2),
-                "planned_hours": 16.0,
+                "allocated_hours": 16.0,
             },
         )
         result = self.Project.get_gantt_chart_data(self.project.id)

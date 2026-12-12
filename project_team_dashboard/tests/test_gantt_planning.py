@@ -41,7 +41,8 @@ class GanttPlanningCommon(TeamDashboardCommon):
     @classmethod
     def _set_own_task_write_policy(cls):
         """Let every employee write the tasks they are assigned to, and no other: the Gantt chart
-        follows whatever task-write policy a database has, and core's lets a follower write."""
+        follows whatever task-write policy a database has. Odoo 17's own rules let an employee
+        write no task of a project, so a group rule gives the write the global rule narrows."""
         task_model_id = cls.env["ir.model"]._get_id("project.task")
         cls.env["ir.model.access"].create(
             {
@@ -52,7 +53,19 @@ class GanttPlanningCommon(TeamDashboardCommon):
                 "perm_write": True,
             }
         )
-        # A global rule: it is AND-ed with the group rules that grant a follower write.
+        cls.env["ir.rule"].create(
+            {
+                "name": "Task: employees write tasks",
+                "model_id": task_model_id,
+                "groups": [Command.set(cls.env.ref("base.group_user").ids)],
+                "domain_force": "[(1, '=', 1)]",
+                "perm_read": False,
+                "perm_write": True,
+                "perm_create": False,
+                "perm_unlink": False,
+            }
+        )
+        # A global rule: it is AND-ed with the group rules that grant the write.
         cls.env["ir.rule"].create(
             {
                 "name": "Task: employees write only their own tasks",
@@ -185,31 +198,6 @@ class TestDependencyLag(GanttPlanningCommon):
         lag = self.Lag.create({"task_id": self.task_b.id, "depends_on_id": self.task_a.id, "lag_days": 1})
         self.task_a.write({"dependent_ids": [Command.clear()]})
         self.assertFalse(lag.exists())
-
-    def test_lags_pruned_on_every_occurrence_a_save_reaches(self):
-        for recurrence_update in ("subsequent", "all"):
-            with self.subTest(recurrence_update=recurrence_update):
-                recurrence = self.env["project.task.recurrence"].create({"repeat_unit": "week", "mon": True})
-                occurrences = self.Task.create(
-                    [
-                        {
-                            "name": name,
-                            "project_id": self.project.id,
-                            "recurrence_id": recurrence.id,
-                            "depend_on_ids": [Command.link(self.task_a.id)],
-                        }
-                        for name in ("First", "Second")
-                    ]
-                )
-                lags = self.Lag.create(
-                    [
-                        {"task_id": occurrence.id, "depends_on_id": self.task_a.id, "lag_days": 2}
-                        for occurrence in occurrences
-                    ]
-                )
-                occurrences[0].write({"depend_on_ids": [Command.clear()], "recurrence_update": recurrence_update})
-                self.assertFalse(occurrences.depend_on_ids)
-                self.assertFalse(lags.exists())
 
 
 @tagged("post_install", "-at_install")
@@ -516,7 +504,7 @@ class TestGanttPlanningPayload(GanttPlanningCommon):
         self.assertFalse(self._task_data(payload, self.task_a)["is_deadline_only"])
 
     def test_unscheduled_lists_open_undated_tasks(self):
-        undated_task = self._create_task("Undated", planned_hours=6.0)
+        undated_task = self._create_task("Undated", allocated_hours=6.0)
         closed_undated_task = self._create_task("Closed Undated", stage_id=self.stage_done.id)
         payload = self._payload()
         unscheduled_by_id = {entry["id"]: entry for entry in payload["unscheduled"]}
@@ -550,7 +538,6 @@ class TestGanttPlanningPayload(GanttPlanningCommon):
             datetime(2026, 3, 3, 17),
             parent_id=hidden_parent.id,
             project_id=self.project.id,
-            display_project_id=self.project.id,
         )
         self.assertEqual(visible_child.project_id, self.project)
         self.assertFalse(hidden_parent.with_user(self.user_dev1)._filter_access_rules("read"))

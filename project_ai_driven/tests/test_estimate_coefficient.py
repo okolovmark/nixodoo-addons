@@ -28,9 +28,11 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         values = {
             "project_id": project.id,
             "stage_id": self.stage_done.id,
+            # Odoo 17 closes a task by its state, whatever its stage
+            "state": "1_done",
             "user_ids": [Command.set(self.user_dev.ids)],
             "task_type": "feature",
-            "planned_hours": 1,
+            "allocated_hours": 1,
             "estimate_coefficient": 1.0,
             **values,
         }
@@ -64,7 +66,7 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         """
         stored_values = [
             (column, value)
-            for column in ("actual_hours", "planned_hours", "estimate_coefficient")
+            for column in ("actual_hours", "allocated_hours", "estimate_coefficient")
             for value in (float("nan"), float("inf"))
         ]
         stored_tasks = self._create_closed_tasks([1] * len(stored_values), name="Stored by SQL")
@@ -162,9 +164,11 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         )
         # created last, closed first: the order is the closing date's
         self._create_closed_tasks([10] * 5, name="Old outlier", days_ago=30)
-        self._create_closed_tasks([10] * 5, name="Open", days_ago=0, stage_id=self.stage_progress.id)
+        self._create_closed_tasks(
+            [10] * 5, name="Open", days_ago=0, stage_id=self.stage_progress.id, state="01_in_progress"
+        )
         self._create_closed_tasks([0], name="No actual hours", days_ago=0)
-        self._create_closed_tasks([5], name="No estimate", days_ago=0, planned_hours=0)
+        self._create_closed_tasks([5], name="No estimate", days_ago=0, allocated_hours=0)
         self._create_closed_tasks([10] * 5, name="Of the lead", days_ago=0, user_ids=[Command.set(self.user_lead.ids)])
 
         self.assertEqual(
@@ -178,7 +182,7 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         )
 
     def test_the_coefficient_each_estimate_applied_is_taken_out(self):
-        self._create_closed_tasks([2] * 5, planned_hours=2, estimate_coefficient=2.0)
+        self._create_closed_tasks([2] * 5, allocated_hours=2, estimate_coefficient=2.0)
         self.assertEqual(self._get_coefficient([], "feature")["coefficient"], 2.0)
 
     def test_tasks_without_a_coefficient_or_closed_as_no_change_do_not_count_at_any_level(self):
@@ -224,34 +228,14 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         )
 
     def test_a_new_estimate_written_without_a_coefficient_empties_it(self):
-        self.task.write({"planned_hours": 2.5, "estimate_coefficient": 1.1})
+        self.task.write({"allocated_hours": 2.5, "estimate_coefficient": 1.1})
         self.assertEqual(self.task.estimate_coefficient, 1.1)
 
-        self.task.planned_hours = 2.5
+        self.task.allocated_hours = 2.5
         self.assertEqual(self.task.estimate_coefficient, 1.1, "the same Estimate again keeps its coefficient")
 
-        self.task.planned_hours = 3
-        self.assertRecordValues(self.task, [{"planned_hours": 3, "estimate_coefficient": 0}])
-
-    def test_a_new_estimate_of_the_tasks_of_a_recurrence_empties_the_coefficient_of_those_it_changes(self):
-        tasks = self.env["project.task"].create(
-            [
-                {"name": name, "project_id": self.project.id, "planned_hours": hours, "estimate_coefficient": 1.2}
-                for name, hours in (("First occurrence", 2), ("Second occurrence", 3), ("Third occurrence", 4))
-            ]
-        )
-        self.env["project.task.recurrence"].create({"mon": True, "task_ids": [Command.set(tasks.ids)]})
-
-        tasks[0].write({"planned_hours": 3, "recurrence_update": "all"})
-
-        self.assertRecordValues(
-            tasks,
-            [
-                {"planned_hours": 3, "estimate_coefficient": 0},
-                {"planned_hours": 3, "estimate_coefficient": 1.2},
-                {"planned_hours": 3, "estimate_coefficient": 0},
-            ],
-        )
+        self.task.allocated_hours = 3
+        self.assertRecordValues(self.task, [{"allocated_hours": 3, "estimate_coefficient": 0}])
 
     def test_a_new_estimate_of_a_task_in_a_stage_of_the_rules_moves_nothing(self):
         """In the stage before the project listed it: a stage rule run by the clearing would refuse it."""
@@ -260,7 +244,7 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
                 "name": "Closed Task",
                 "project_id": self.project.id,
                 "stage_id": self.stage_done.id,
-                "planned_hours": 2,
+                "allocated_hours": 2,
                 "estimate_coefficient": 1.2,
             }
         )
@@ -271,10 +255,10 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
             }
         )
 
-        task.planned_hours = 3
+        task.allocated_hours = 3
 
         self.assertRecordValues(
-            task, [{"stage_id": self.stage_done.id, "planned_hours": 3, "estimate_coefficient": 0, "actual_hours": 0}]
+            task, [{"stage_id": self.stage_done.id, "allocated_hours": 3, "estimate_coefficient": 0, "actual_hours": 0}]
         )
 
     def test_tasks_with_a_nan_or_an_infinity_stored_by_sql_do_not_count(self):
@@ -301,16 +285,14 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         self.assertEqual((result["coefficient"], result["count"], result["level"]), (2.0, 30, 3))
 
     def test_the_next_occurrence_and_its_sub_task_take_the_estimate_and_the_coefficient_it_applied(self):
-        self.project.allow_recurring_tasks = True
         task_values = {"project_id": self.project.id, "stage_id": self.stage_done.id}
         recurring_task = self.env["project.task"].create(
             {
                 "name": "Recurring Task",
-                "planned_hours": 3,
+                "allocated_hours": 3,
                 "estimate_coefficient": 1.5,
                 "recurring_task": True,
                 "repeat_unit": "week",
-                "mon": True,
                 **task_values,
             }
         )
@@ -318,48 +300,54 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
             {
                 "name": "Sub-task",
                 "parent_id": recurring_task.id,
-                "planned_hours": 2,
+                "allocated_hours": 2,
                 "estimate_coefficient": 2.5,
                 **task_values,
             }
         )
 
-        recurring_task.recurrence_id._create_next_task()
+        recurring_task.recurrence_id._create_next_occurrence(
+            recurring_task.recurrence_id.task_ids.filtered(
+                lambda t: t.parent_id.recurrence_id != t.recurrence_id
+            ).sorted("id")[-1]
+        )
 
         next_task = recurring_task.recurrence_id.task_ids - recurring_task
         self.assertEqual(next_task.child_ids.name, "Sub-task")
         self.assertRecordValues(
             next_task | next_task.child_ids,
             [
-                {"stage_id": self.stage_progress.id, "planned_hours": 3, "estimate_coefficient": 1.5},
-                {"stage_id": self.stage_progress.id, "planned_hours": 2, "estimate_coefficient": 2.5},
+                {"stage_id": self.stage_progress.id, "allocated_hours": 3, "estimate_coefficient": 1.5},
+                {"stage_id": self.stage_progress.id, "allocated_hours": 2, "estimate_coefficient": 2.5},
             ],
         )
 
     def test_the_next_occurrence_of_a_task_without_a_coefficient_has_none(self):
-        self.project.allow_recurring_tasks = True
         recurring_task = self.env["project.task"].create(
             {
                 "name": "Recurring Task",
                 "project_id": self.project.id,
                 "stage_id": self.stage_done.id,
-                "planned_hours": 3,
+                "allocated_hours": 3,
                 "recurring_task": True,
                 "repeat_unit": "week",
-                "mon": True,
             }
         )
 
-        recurring_task.recurrence_id._create_next_task()
+        recurring_task.recurrence_id._create_next_occurrence(
+            recurring_task.recurrence_id.task_ids.filtered(
+                lambda t: t.parent_id.recurrence_id != t.recurrence_id
+            ).sorted("id")[-1]
+        )
 
         next_task = recurring_task.recurrence_id.task_ids - recurring_task
-        self.assertRecordValues(next_task, [{"planned_hours": 3, "estimate_coefficient": 0}])
+        self.assertRecordValues(next_task, [{"allocated_hours": 3, "estimate_coefficient": 0}])
 
     def test_a_copy_keeps_the_coefficient_or_its_absence(self):
         tasks = self.env["project.task"].create(
             [
-                {"name": "Priced", "project_id": self.project.id, "planned_hours": 2, "estimate_coefficient": 1.3},
-                {"name": "Not priced", "project_id": self.project.id, "planned_hours": 2},
+                {"name": "Priced", "project_id": self.project.id, "allocated_hours": 2, "estimate_coefficient": 1.3},
+                {"name": "Not priced", "project_id": self.project.id, "allocated_hours": 2},
             ]
         )
 
@@ -367,7 +355,7 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
 
         self.assertRecordValues(
             copied_tasks,
-            [{"planned_hours": 2, "estimate_coefficient": 1.3}, {"planned_hours": 2, "estimate_coefficient": 0}],
+            [{"allocated_hours": 2, "estimate_coefficient": 1.3}, {"allocated_hours": 2, "estimate_coefficient": 0}],
         )
 
     def test_tasks_of_several_users_count_together(self):

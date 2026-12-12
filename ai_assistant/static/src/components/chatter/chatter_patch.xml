@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-inherit="mail.Chatter" t-inherit-mode="extension">
+        <!-- An icon on a phone, like Send message and Log note there, so the topbar keeps its room. -->
+        <xpath expr="//button[hasclass('o-mail-Chatter-logNote')]" position="after">
+            <button t-if="hasAskAi"
+                    class="o-mail-Chatter-askAi btn btn-secondary text-nowrap me-1"
+                    type="button"
+                    title="Ask AI"
+                    t-on-click="onClickAskAi">
+                <i class="fa fa-magic d-md-none" role="img" aria-label="Ask AI"/>
+                <span class="d-none d-md-inline">Ask AI</span>
+            </button>
+        </xpath>
+    </t>
+
+</templates>

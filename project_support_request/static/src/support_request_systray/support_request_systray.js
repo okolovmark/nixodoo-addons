@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { sprintf } from "@web/core/utils/strings";
@@ -122,7 +123,7 @@ export class SupportRequestSystray extends Component {
     }
 
     priorityTitle(label) {
-        return sprintf(this.env._t("Priority: %s"), label);
+        return sprintf(_t("Priority: %s"), label);
     }
 
     _openRequest(requestId) {
@@ -205,7 +206,7 @@ export class SupportRequestSystray extends Component {
             ev.stopPropagation();
         }
         if (!this.state.createName.trim()) {
-            this.notification.add(this.env._t("Please enter a title for the support request."), { type: "warning" });
+            this.notification.add(_t("Please enter a title for the support request."), { type: "warning" });
             return;
         }
         this.state.creating = true;
@@ -223,7 +224,7 @@ export class SupportRequestSystray extends Component {
             this.state.isOpen = false;
             this._openRequest(result.ticket_id);
         } catch {
-            this.notification.add(this.env._t("Error creating the support request"), { type: "danger" });
+            this.notification.add(_t("Error creating the support request"), { type: "danger" });
         }
         this.state.creating = false;
     }
@@ -242,7 +243,7 @@ export class SupportRequestSystray extends Component {
             this.state.tickets = result.tickets;
             this.state.showAll = true;
         } catch {
-            this.notification.add(this.env._t("Error loading support requests"), { type: "danger" });
+            this.notification.add(_t("Error loading support requests"), { type: "danger" });
         }
         this.state.loading = false;
     }
@@ -257,7 +258,7 @@ export class SupportRequestSystray extends Component {
             const configResult = await this.rpc("/project_support_request/config", {});
             if (!configResult.project_id) {
                 this.notification.add(
-                    this.env._t(
+                    _t(
                         "No active project develops this Odoo: a Settings administrator ticks Develops This Odoo on the AI-driven project that develops it, or restores the archived one that carries it."
                     ),
                     { type: "warning" }
@@ -266,10 +267,10 @@ export class SupportRequestSystray extends Component {
             }
             this.actionService.doAction({
                 type: "ir.actions.act_window",
-                name: this.env._t("Closed Support Requests"),
+                name: _t("Closed Support Requests"),
                 res_model: "project.task",
                 views: [
-                    [false, "list"],
+                    [configResult.closed_list_view_id, "list"],
                     [false, "form"],
                 ],
                 domain: [
@@ -280,7 +281,7 @@ export class SupportRequestSystray extends Component {
                 target: "current",
             });
         } catch {
-            this.notification.add(this.env._t("Error opening closed support requests"), { type: "danger" });
+            this.notification.add(_t("Error opening closed support requests"), { type: "danger" });
         }
     }
 }

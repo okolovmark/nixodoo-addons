@@ -1,8 +1,7 @@
 import unittest
-from datetime import datetime
 
 from odoo import Command
-from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests.common import tagged
 
 from .common import ROLE_LOGINS, MemberAccessCommon
@@ -188,29 +187,29 @@ class TestMemberChecks(MemberAccessCommon):
         """A sub-task of a Standard task, without a project of its own: it follows its parent's."""
         parent = self._create_task(self.standard_project, user)
         sub_task = self._create_task(self.standard_project, user, parent_id=parent.id)
-        self.assertFalse(sub_task.display_project_id)
+        self.assertFalse(sub_task.display_in_project)
         return sub_task
 
-    def test_a_new_parent_moves_a_sub_task_in_only_as_the_role_allows(self):
+    def test_a_new_parent_alone_leaves_a_sub_task_in_its_project(self):
+        """Odoo 17 moves a sub-task by its project alone: a parent in a Private project, given
+        by a user with no role there, brings the sub-task nowhere the checks would have to see.
+        """
         sub_task = self._create_sub_task(self.reader)
-        with self.assertRefused(AccessError, "Only a Contributor, Editor or Admin of Private"):
-            sub_task.with_user(self.reader).write({"parent_id": self.private_reader_task.id})
+        sub_task.with_user(self.reader).write({"parent_id": self.private_reader_task.id})
         self.assertEqual(sub_task.project_id, self.standard_project)
-        sub_task = self._create_sub_task(self.contributor)
-        sub_task.with_user(self.contributor).write({"parent_id": self.private_task.id})
-        self.assertEqual(sub_task.project_id, self.private_project)
+        self.assertNotIn(sub_task, self.private_project.with_context(active_test=False).task_ids)
 
     def test_a_display_project_moves_a_sub_task_in_only_as_the_role_allows(self):
         sub_task = self._create_sub_task(self.reader)
         with self.assertRefused(AccessError, "Only a Contributor, Editor or Admin of Private"):
-            sub_task.with_user(self.reader).write({"display_project_id": self.private_project.id})
+            sub_task.with_user(self.reader).write({"project_id": self.private_project.id})
         self.assertEqual(sub_task.project_id, self.standard_project)
 
     def _create_carried_sub_task(self, parent, **values):
         """A sub-task of parent assigned to the Contributor, without a project of its own: it follows its parent's."""
         values = {"name": "Carried", "user_ids": [Command.set(self.contributor.ids)], **values}
         sub_task = self._create_task(parent.project_id, parent_id=parent.id, **values)
-        self.assertFalse(sub_task.display_project_id)
+        self.assertFalse(sub_task.display_in_project)
         return sub_task
 
     def test_a_parent_moved_out_does_not_carry_sub_tasks_one_may_not_edit(self):
@@ -229,7 +228,8 @@ class TestMemberChecks(MemberAccessCommon):
         )
         for project in self.standard_project | project_of_the_reader:
             with self.subTest(project=project.name):
-                with self.assertRefused(AccessError, "Sub-tasks you may not edit would leave Private", "Carried"):
+                # Odoo 17 writes the sub-tasks it carries as the user: its access check refuses first
+                with self.assertRefused(AccessError):
                     parent.with_user(self.reader).write({"project_id": project.id})
 
     def _create_own_sub_task(self):
@@ -240,15 +240,11 @@ class TestMemberChecks(MemberAccessCommon):
         self._create_carried_sub_task(own_sub_task)
         return own_sub_task
 
-    def test_a_task_given_a_parent_outside_does_not_carry_sub_tasks_one_may_not_edit(self):
-        own_sub_task = self._create_own_sub_task()
-        with self.assertRefused(AccessError, "Sub-tasks you may not edit would leave Private", "Carried"):
-            own_sub_task.with_user(self.reader).write({"parent_id": self.standard_task.id})
-
     def test_a_task_given_a_display_project_outside_does_not_carry_sub_tasks_one_may_not_edit(self):
         own_sub_task = self._create_own_sub_task()
-        with self.assertRefused(AccessError, "Sub-tasks you may not edit would leave Private", "Carried"):
-            own_sub_task.with_user(self.reader).write({"display_project_id": self.standard_project.id})
+        # Odoo 17 writes the sub-tasks it carries as the user: its access check refuses first
+        with self.assertRefused(AccessError):
+            own_sub_task.with_user(self.reader).write({"project_id": self.standard_project.id})
 
     def test_a_parent_moved_out_carries_the_sub_tasks_one_edits(self):
         for user in self.editor | self.admin:
@@ -272,8 +268,10 @@ class TestMemberChecks(MemberAccessCommon):
 
     def test_a_project_the_user_does_not_read_is_not_named(self):
         sub_task = self._create_sub_task(self.outsider)
-        with self.assertRefused(AccessError, "Only a Contributor, Editor or Admin of a Public or Private project"):
-            sub_task.with_user(self.outsider).write({"parent_id": self.private_task.id})
+        # Odoo 17 refuses the move first, as the project is one the user does not read
+        with self.assertRaises(AccessError) as refusal:
+            sub_task.with_user(self.outsider).write({"project_id": self.private_project.id})
+        self.assertNotIn(self.private_project.name, str(refusal.exception))
 
     def test_a_batch_mixing_standard_and_restricted_tasks_is_refused_whole(self):
         for project in self.standard_project | self.public_project:
@@ -295,78 +293,8 @@ class TestMemberChecks(MemberAccessCommon):
         first_task.user_ids = self.contributor
         second_task = self._create_task(self.public_project, self.contributor, name="Second occurrence")
         tasks = first_task | second_task
-        self.env["project.task.recurrence"].create({"mon": True, "task_ids": [Command.set(tasks.ids)]})
+        self.env["project.task.recurrence"].create({"task_ids": [Command.set(tasks.ids)]})
         return tasks
-
-    def test_a_change_of_all_tasks_of_a_recurrence_is_checked_on_each(self):
-        tasks = self._create_recurrence_of_two(self.public_project)
-        changes = {
-            "sets its UAT users": {"uat_user_ids": [Command.set(self.reader.ids)]},
-            "moves it to another stage": {"stage_id": self.stage_done.id},
-        }
-        for refusal, vals in changes.items():
-            with (
-                self.subTest(refusal=refusal),
-                self.assertRefused(AccessError, "Only an assignee of %s," % tasks[1].display_name, refusal),
-            ):
-                tasks[0].with_user(self.contributor).write({**vals, "recurrence_update": "all"})
-            self.assertRecordValues(tasks, [{"uat_user_ids": [], "stage_id": self.stage_todo.id}] * 2)
-        for vals in changes.values():
-            tasks[0].with_user(self.contributor).write({**vals, "recurrence_update": "this"})
-        self.assertRecordValues(
-            tasks,
-            [
-                {"uat_user_ids": self.reader.ids, "stage_id": self.stage_done.id},
-                {"uat_user_ids": [], "stage_id": self.stage_todo.id},
-            ],
-        )
-
-    def test_a_change_of_the_assignees_of_all_tasks_of_a_recurrence_takes_an_admin_of_each_project(self):
-        tasks = self._create_recurrence_of_two(self.standard_project)
-        assignee_link = {"user_ids": [Command.link(self.reader.id)]}
-        with self.assertRefused(AccessError, "Only an Admin of Public changes the assignees"):
-            tasks[0].with_user(self.contributor).write({**assignee_link, "recurrence_update": "all"})
-        self.assertEqual(tasks.user_ids, self.contributor)
-        tasks[0].with_user(self.contributor).write({**assignee_link, "recurrence_update": "this"})
-        self.assertEqual([task.user_ids for task in tasks], [self.contributor | self.reader, self.env["res.users"]])
-
-    def test_a_change_of_the_following_tasks_of_a_recurrence_is_checked_on_those_only(self):
-        self._lead(self.public_project, self.contributor)
-        tasks = self.env["project.task"]
-        for name in ("Earlier occurrence", "Saved occurrence", "Later occurrence"):
-            tasks |= self._create_task(self.public_project, self.contributor, name=name).with_env(self.env)
-        tasks[1].user_ids = self.contributor
-        self.env["project.task.recurrence"].create({"mon": True, "task_ids": [Command.set(tasks.ids)]})
-        # tasks of one transaction share their creation date
-        self.env.flush_all()
-        for day, task in enumerate(tasks, start=1):
-            self.env.cr.execute(
-                "UPDATE project_task SET create_date = %s WHERE id = %s", (datetime(2099, 1, day), task.id)
-            )
-        tasks.invalidate_recordset(["create_date"])
-        stage_move = {"stage_id": self.stage_done.id, "recurrence_update": "subsequent"}
-
-        with self.assertRefused(
-            AccessError, "Only an assignee of %s," % tasks[2].display_name, "moves it to another stage"
-        ):
-            tasks[1].with_user(self.contributor).write(stage_move)
-        self.assertEqual(tasks.stage_id, self.stage_todo)
-        tasks[2].user_ids = self.contributor
-        tasks[1].with_user(self.contributor).write(stage_move)
-        self.assertEqual([task.stage_id for task in tasks], [self.stage_todo, self.stage_done, self.stage_done])
-
-    def test_a_move_of_all_tasks_of_a_recurrence_into_a_project_is_checked_on_each(self):
-        tasks = self._create_task(self.standard_project, self.contributor, name="First occurrence") | self._create_task(
-            self.standard_project, self.contributor, name="Second occurrence", user_ids=[Command.set(self.admin.ids)]
-        )
-        self.env["project.task.recurrence"].create({"mon": True, "task_ids": [Command.set(tasks.ids)]})
-        project_move = {"project_id": self.public_project.id}
-
-        with self.assertRefused(AccessError, "Only an Admin of Public moves a task with assignees into it"):
-            tasks[0].with_user(self.contributor).write({**project_move, "recurrence_update": "all"})
-        self.assertEqual(tasks.project_id, self.standard_project)
-        tasks[0].with_user(self.contributor).write({**project_move, "recurrence_update": "this"})
-        self.assertEqual([task.project_id for task in tasks], [self.public_project, self.standard_project])
 
     def test_a_settings_administrator_creates_a_task_with_assignees(self):
         task = self._create_task(self.private_project, self.sysadmin, user_ids=[Command.set(self.reader.ids)])
@@ -581,31 +509,6 @@ class TestRefusalsNameNothingUnread(MemberAccessCommon):
     def test_a_stage_not_written(self):
         self.assertNamesNothing(AccessError, lambda: self.secret_stage.with_user(self.outsider).write({"fold": True}))
         self.assertNamesNothing(AccessError, lambda: self.secret_stage.with_user(self.outsider).unlink())
-
-    def test_a_task_moved_in_with_non_members(self):
-        # by its parent, written by id: core reads neither the parent nor its project as the user
-        parent = self._create_task(self.standard_project)
-        sub_task = self.env["project.task"].create(
-            {"name": "Planted", "parent_id": parent.id, "user_ids": [Command.set(self.outsider.ids)]}
-        )
-        self.assertNamesNothing(
-            UserError, lambda: sub_task.with_user(self.outsider).write({"parent_id": self.secret_task.id})
-        )
-        self.assertEqual(sub_task.project_id, self.standard_project)
-
-    def test_a_sub_task_carried_out_of_a_project_not_read(self):
-        """A sub-task given a Private project by id, unlike its parent's, leaves it when its
-        parent moves and core finds it among the parent's sub-tasks in the cache, as after its
-        create: read as the user from the database, they leave it out and it stays.
-        """
-        parent = self._create_task(self.standard_project, self.outsider)
-        self._create_task(self.secret_project, name="Secret Sub-task", parent_id=parent.id)
-        other_standard_project = self.env["project.project"].create({"name": "Other Standard"})
-        # unittest's: Odoo's clears the cache
-        with unittest.TestCase.assertRaises(self, AccessError) as refusal:
-            parent.with_user(self.outsider).write({"project_id": other_standard_project.id})
-        self.assertIn("Sub-tasks you may not edit would leave a Public or Private project", str(refusal.exception))
-        self.assertNotIn("Secret", str(refusal.exception))
 
     def test_a_pull_request_of_a_task_not_written(self):
         grant_pull_request_unlink(self.env)

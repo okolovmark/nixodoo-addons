@@ -15,7 +15,6 @@ from odoo.tools import file_open
 from odoo.addons.ai_assistant.models import ai_report as ai_report_module
 from odoo.addons.ai_assistant.models.ai_assistant_engine import MODE_PROMPTS
 from odoo.addons.ai_assistant.models.ai_assistant_tools import (
-    PRIVATE_ADDRESS_LABEL,
     REPORT_TOOL_DEFINITIONS,
     REPORT_TOOL_NAMES,
     TOOL_NAMES,
@@ -272,14 +271,6 @@ class TestAiReportTools(ReportCase):
             counts((self.company | self.other_company).ids), {self.company.name: 1, self.other_company.name: 1}
         )
 
-    def test_report_run_never_counts_a_private_address(self):
-        self.env["res.partner"].create(
-            {"name": PARTNER_PREFIX + "Home", "type": "private", "country_id": self.belgium.id}
-        )
-        payload, _is_error = self._run(user=self.hr_officer)
-        rows = {row["country_id"][1]: row["__count"] for row in self._rows(payload)}
-        self.assertEqual(rows["Belgium"], 2)
-
     def test_a_dataset_that_asks_for_every_row_never_comes_back_cut(self):
         self._set_param("max_rows", "2")
         listed = partner_dataset(groupby=[], measures=[], fields=["name"], formulas=[])
@@ -468,43 +459,6 @@ class TestAiReportTools(ReportCase):
             " rest of a revised page anew." % (len(payload["page"]), len(long_page)),
         )
         self.assertEqual((payload["spec"], payload["bindings"]), (report_spec(), BINDINGS), "the rest whole")
-
-    def test_a_merge_never_joins_two_masked_contacts(self):
-        homes = self.env["res.partner"].create(
-            [{"name": "AI Merge Home %s" % index, "type": "private"} for index in range(2)]
-        )
-        values = {"model": "res.partner", "res_id": self.partner.id, "message_type": "comment"}
-        self.env["mail.message"].create(
-            [{**values, "subject": "AI Merge %s" % index, "author_id": home.id} for index, home in enumerate(homes)]
-            + [{**values, "subject": "AI Merge again", "author_id": homes[0].id}]
-        )
-
-        def message_dataset(name, measures):
-            return {
-                "name": name,
-                "model": "mail.message",
-                "domain": json.dumps([["subject", "=like", "AI Merge %"]]),
-                "groupby": ["author_id"],
-                "measures": measures,
-                "fields": [],
-                "order": "",
-                "limit": 0,
-                "formulas": [],
-            }
-
-        spec = report_spec(
-            message_dataset("counts", ["__count"]),
-            message_dataset("messages", ["messages:count(id)"]),
-            merges=[{"name": "joined", "left": "counts", "right": "messages", "how": "full", "formulas": []}],
-        )
-        # Only an administrator may group messages.
-        payload, is_error = self._run(spec, user=self.administrator)
-        self.assertFalse(is_error, payload)
-        self.assertEqual([row["author_id"] for row in self._rows(payload, "counts")], [PRIVATE_ADDRESS_LABEL] * 2)
-        joined = self._rows(payload, "joined")
-        self.assertEqual(len(joined), 4, "two masked contacts a side, none joined to a row of the other side")
-        self.assertEqual(sorted(row["__count"] for row in joined if row["__count"]), [1, 2])
-        self.assertEqual(sorted(row["messages"] for row in joined if row["messages"]), [1, 2])
 
     def _call_app(self, user, name, **arguments):
         content, is_error = self._app_tools(user)._execute(name, arguments)
@@ -1082,7 +1036,7 @@ class TestAiReportFrame(ReportCase):
         data_script, chart_script, renderer_script = page.xpath("//script")
         self.assertEqual((data_script.get("type"), data_script.get("id")), ("application/json", REPORT_DATA_ID))
         self.assertFalse(chart_script.get("src") or renderer_script.get("src"), "nothing loads from outside")
-        self.assertIn("Chart.js v2.9.4", chart_script.text)
+        self.assertIn("Chart.js v4.3.0", chart_script.text)
         self.assertIn("data-report-rendered", renderer_script.text)
         script_policy = next(part.strip() for part in csp.split(";") if part.strip().startswith("script-src"))
         self.assertEqual(
@@ -1133,7 +1087,7 @@ class TestAiReportFrame(ReportCase):
 
     def test_chart_js_source_is_odoo_s_chart_js_minified(self):
         source = chart_js_source()
-        self.assertTrue(source.startswith("/*!\n * Chart.js v2.9.4"), "the licence header stays")
+        self.assertTrue(source.startswith("/*!\n * Chart.js v4.3.0"), "the licence header stays")
         self.assertNotIn("</script", source)
         self.assertIn("Chart", source)
         with file_open(CHART_JS_PATH) as chart_file:

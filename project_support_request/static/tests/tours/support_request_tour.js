@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import tour from "web_tour.tour";
+import { registry } from "@web/core/registry";
 
 const REQUEST_TITLE = "Request from the tour";
 
@@ -9,7 +9,9 @@ function openSupportItem() {
 }
 
 // The user files and reads requests of the support project in a company they did not select.
-tour.register("project_support_request_tour", { test: true, url: "/web" }, [
+registry.category("web_tour.tours").add("project_support_request_tour", {
+    test: true, url: "/web",
+    steps: () => [
     openSupportItem(),
     {
         content: "Open the form of a new request",
@@ -26,7 +28,7 @@ tour.register("project_support_request_tour", { test: true, url: "/web" }, [
     },
     {
         content: "The new request opens on its task form",
-        trigger: `.o_form_view .breadcrumb-item.active:contains(${REQUEST_TITLE})`,
+        trigger: `.o_form_view .o_last_breadcrumb_item.active:contains(${REQUEST_TITLE})`,
         run: () => {},
     },
     openSupportItem(),
@@ -46,7 +48,8 @@ tour.register("project_support_request_tour", { test: true, url: "/web" }, [
     },
     {
         content: "It opens on its task form, and no error showed on the way",
-        trigger: `body:not(:has(.modal)) .o_form_view .breadcrumb-item.active:contains(${REQUEST_TITLE})`,
+        trigger: `body:not(:has(.modal)) .o_form_view .o_last_breadcrumb_item.active:contains(${REQUEST_TITLE})`,
         run: () => {},
     },
-]);
+],
+});

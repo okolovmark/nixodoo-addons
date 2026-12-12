@@ -1,4 +1,4 @@
-from odoo import Command, fields
+from odoo import Command
 from odoo.tests.common import tagged
 
 from .common import MemberAccessCommon
@@ -6,18 +6,11 @@ from .common import MemberAccessCommon
 
 @tagged("post_install", "-at_install")
 class TestRecurringTasks(MemberAccessCommon):
-    def _run_cron_on(self, recurrences):
-        """Run the recurrence cron with recurrences due, and no other recurrence of the database."""
-        self.env.user.groups_id += self.env.ref("project.group_project_recurring_tasks")
-        today = fields.Date.today()
-        recurrences.next_recurrence_date = today
-        self.env.flush_all()
-        self.env.cr.execute(
-            "UPDATE project_task_recurrence SET next_recurrence_date = NULL"
-            " WHERE next_recurrence_date <= %s AND id NOT IN %s",
-            (today, tuple(recurrences.ids)),
-        )
-        self.env["project.task.recurrence"]._cron_create_recurring_tasks()
+    def _create_next_occurrences(self, recurrences):
+        """Create the next task of each recurrence from its last one, as Odoo 17 does when that task closes."""
+        for recurrence in recurrences:
+            last_task = recurrence.task_ids.filtered(lambda task: task.parent_id.recurrence_id != recurrence)
+            recurrence._create_next_occurrence(last_task.sorted("id")[-1])
 
     def test_the_next_task_in_a_private_project_takes_the_assignees_still_members(self):
         assignees = self.reader | self.editor
@@ -29,10 +22,10 @@ class TestRecurringTasks(MemberAccessCommon):
         self._create_task(
             self.private_project, parent_id=recurring_tasks[0].id, user_ids=[Command.set(self.reader.ids)]
         )
-        recurring_tasks.write({"recurring_task": True, "repeat_unit": "week", "mon": True})
+        recurring_tasks.write({"recurring_task": True, "repeat_unit": "week"})
         self.private_project.member_ids.filtered(lambda member: member.user_id == self.reader).unlink()
 
-        self._run_cron_on(recurring_tasks.recurrence_id)
+        self._create_next_occurrences(recurring_tasks.recurrence_id)
 
         next_tasks = recurring_tasks.recurrence_id.task_ids - recurring_tasks
         self.assertEqual(next_tasks.project_id, self.projects)

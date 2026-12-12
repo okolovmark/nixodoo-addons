@@ -6,20 +6,19 @@ On the task form:
   task, after the Assignees.
 * *Checklist* tab: add items, each with an **Assigned to** user, yourself
   unless you pick another, and an optional deadline. You are the reviewer of
-  the items you add. A new task or sub-task, from the dialog of its parent's
-  *Sub-tasks* tab too, saves with the items added before its first save:
-  they are created right after the task, as items added to it once saved.
+  the items you add. A new task or sub-task saves with the items added
+  before its first save: they are created right after the task, as items
+  added to it once saved.
   The assignee or the reviewer moves an item with the state icons (TODO,
   Waiting, Done, Cancelled), changes its description or gives it another
   assignee. The task's kanban card shows
   your own completion percentage, only when you have non-cancelled items
   assigned to you.
-* *Checklist* tab, in a project with Sub-tasks turned on: the assignee or
-  the reviewer converts an item into a sub-task with the level-down icon of
-  its row, after a confirmation, if they may create a task in the project;
-  in a project of invited internal users, only if they follow the project or
-  are a Project / Administrator. The item is deleted and the task gets a
-  note linking the sub-task.
+* *Checklist* tab: the assignee or the reviewer converts an item into a
+  sub-task with the level-down icon of its row, after a confirmation, if
+  they may create a task in the project; in a project of invited internal
+  users, only if they follow the project or are a Project / Administrator.
+  The item is deleted and the task gets a note linking the sub-task.
 * *Test Cases* tab: add ordered cases with steps and expected results, then
   give each case its result with the icons of its row; a row offers the
   states other than its own (Passed, Failed, Not run, Waiting, Not
@@ -58,7 +57,8 @@ On the task form:
 * **Task Type** and **Estimate** (AI-driven projects): set both before
   moving the task to a stage that requires them. The refusal names what is
   missing. Changing the Estimate, in any project and also as *Allocated
-  Hours* on the Timesheets tab, empties the task's Estimate Coefficient.
+  Time*, which Timesheets shows before the deadline, empties the task's
+  Estimate Coefficient.
 * **Actual Hours** (AI-driven projects), after the Estimate: the focused
   hours the task took to done, in hours and minutes, waits on other people
   left out. Fill them before moving the task to a stage that requires them;
@@ -68,7 +68,7 @@ In the kanban view of an AI-driven project, the quick create of a column
 shows **Task Type** and **Estimate** after the assignees. In a column whose
 stage requires them, fill both, the Estimate above zero, before adding the
 task; elsewhere they may stay empty. When the quick create is refused, the
-full form of a new task opens with the title typed.
+form of a new task opens in a dialog with the title typed.
 
 An image pasted or dropped into a text of a task, of a question row or of a
 test case becomes an attachment of the task when the record is saved: it
@@ -117,14 +117,14 @@ A tool that writes over RPC sets ``pr_uri`` on the task to the link of the
 pull request, one link per write, or ``resolution`` to ``data``,
 ``configuration`` or ``no_change`` when there is none. A write of another
 link adds a second pull request to the task. The estimate is written to
-``planned_hours`` and the type to ``task_type``; a ``tshirt_estimate`` sent
+``allocated_hours`` and the type to ``task_type``; a ``tshirt_estimate`` sent
 with them is ignored. The estimate is a finite number: a NaN or an infinity
 is refused, in any project.
 
 A tool that estimates a task calls ``get_estimate_coefficient`` on
 ``project.task`` with the ids of the task's tags, its ``task_type`` and the
 ids of the users who will do it, then writes the anchor price times the
-returned ``coefficient`` to ``planned_hours`` and that coefficient to
+returned ``coefficient`` to ``allocated_hours`` and that coefficient to
 ``estimate_coefficient``, in one write. Over XML-RPC, for a task tagged 3 and
 7, of type Feature, for user 12::
 
@@ -141,7 +141,7 @@ moves it to a stage that requires them or before it.
 
 A tool that writes an Estimate not priced from the anchors leaves
 ``estimate_coefficient`` out. A task created without it has none, and a
-write that changes ``planned_hours`` without it empties it on each task
+write that changes ``allocated_hours`` without it empties it on each task
 whose Estimate changes; the same Estimate written again keeps it. Writing
 ``0`` or ``False`` to it empties it too.
 
@@ -227,11 +227,8 @@ with the category in bold, in a paragraph:
 ``<p><b>Progress</b> - in review</p>``. A body of more than one node that
 opens with an inline tag and holds no block tag, such as
 ``<b>Progress</b> - in review``, is stored inside a ``<span>`` and gets
-its category too. A grouped read
-(``read_group``) of messages takes a project user, ``("is_task_readable",
-"=", True)`` in the domain and group-bys among ``note_category``,
-``task_id``, ``author_id``, ``date``, ``model``, ``message_type`` and
-``subtype_id``.
+its category too. A grouped read (``read_group``) of messages holds only
+the messages its user can read.
 
 The stage log has no view and no menu. A system administrator reads
 ``project.task.stage.log`` over RPC: the rows come ordered by date, each
@@ -250,7 +247,7 @@ sends the ``/web/image/<id>`` or ``/web/content/<id>`` link as it read it,
 access token included: the new record gets its own copy.
 
 A migration or an ``odoo shell`` script moves the inline images of texts
-saved before 16.0.2.13.0 with
+saved before the module was installed with
 ``_move_inline_images_to_attachments(dry_run=False, store=True)`` on the
 tasks, a private method that RPC cannot call. It covers the texts of the
 tasks and of their question rows and test cases, and returns ``records``
@@ -289,8 +286,8 @@ in the attachments list. A pointer in a text names an ``ir.attachment``:
 
 The tool reads the file it needs from ``ir.attachment`` by that id, under
 its own rights. ``\[image not yet moved to an attachment\]``, which renders
-as the bracketed text, stands for an inline image of a text saved before
-16.0.2.13.0. Notes older than the last
-10 are read with ``search_read`` on ``mail.message``, as above. The help
-text of the field is the reference for the tokens and credentials removed
-from urls, and for the forms that may keep them.
+as the bracketed text, stands for an inline image that no save has moved to
+an attachment, as in a text saved before the module was installed. Notes
+older than the last 10 are read with ``search_read`` on ``mail.message``, as
+above. The help text of the field is the reference for the tokens and
+credentials removed from urls, and for the forms that may keep them.

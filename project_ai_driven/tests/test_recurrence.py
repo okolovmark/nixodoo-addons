@@ -1,10 +1,7 @@
 from datetime import datetime
 
-from odoo import Command
-from odoo.exceptions import AccessError, ValidationError
-from odoo.tests.common import new_test_user, tagged
+from odoo.tests.common import tagged
 
-from ..models.project_task import SILENT_ASSIGNMENT_KEY, SilentAssignmentTaskIds
 from .common import ProjectAiDrivenCommon
 
 EARLIER = datetime(2026, 1, 5, 9, 0)
@@ -17,7 +14,6 @@ class TestNextOccurrenceLines(ProjectAiDrivenCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.project.allow_recurring_tasks = True
         Task = cls.env["project.task"]
         cls.recurring_task = Task.create(
             {
@@ -25,7 +21,6 @@ class TestNextOccurrenceLines(ProjectAiDrivenCommon):
                 "project_id": cls.project.id,
                 "recurring_task": True,
                 "repeat_unit": "week",
-                "mon": True,
             }
         )
         cls.subtask = Task.create(
@@ -73,7 +68,11 @@ class TestNextOccurrenceLines(ProjectAiDrivenCommon):
 
     def _create_next_occurrences(self):
         """Return the next task of the recurrence and its sub-task."""
-        self.recurring_task.recurrence_id._create_next_task()
+        self.recurring_task.recurrence_id._create_next_occurrence(
+            self.recurring_task.recurrence_id.task_ids.filtered(
+                lambda t: t.parent_id.recurrence_id != t.recurrence_id
+            ).sorted("id")[-1]
+        )
         next_task = self.recurring_task.recurrence_id.task_ids - self.recurring_task
         return next_task | next_task.child_ids
 
@@ -148,19 +147,21 @@ class TestRecurrenceWrite(ProjectAiDrivenCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.project.allow_recurring_tasks = True
         first_task = cls.env["project.task"].create(
             {
                 "name": "Every Monday",
                 "project_id": cls.project.id,
                 "recurring_task": True,
                 "repeat_unit": "week",
-                "mon": True,
             }
         )
         cls.recurrence = first_task.recurrence_id
-        cls.recurrence._create_next_task()
-        cls.recurrence._create_next_task()
+        cls.recurrence._create_next_occurrence(
+            cls.recurrence.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted("id")[-1]
+        )
+        cls.recurrence._create_next_occurrence(
+            cls.recurrence.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted("id")[-1]
+        )
         cls.recurring_tasks = cls.recurrence.task_ids.sorted("id")
         other_project = cls.env["project.project"].create({"name": "Other Project"})
         cls.later_task = cls.env["project.task"].create({"name": "Later task", "project_id": other_project.id})
@@ -190,118 +191,3 @@ class TestRecurrenceWrite(ProjectAiDrivenCommon):
             )
             for task in self.recurring_tasks
         ]
-
-    def test_subsequent_tasks_written_with_recurrent_unticked_are_those_of_the_recurrence(self):
-        self.recurring_tasks[1].write({"color": 5, "recurring_task": False, "recurrence_update": "subsequent"})
-
-        self.assertEqual(self._colors(), [0, 0, 5, 5, 0])
-        self.assertFalse(self.recurrence.exists())
-        self.assertRecordValues(self.recurring_tasks, [{"recurring_task": False, "recurrence_id": False}] * 3)
-
-    def test_all_tasks_written_with_recurrent_unticked_are_those_of_the_recurrence(self):
-        self.recurring_tasks[1].write({"color": 5, "recurring_task": False, "recurrence_update": "all"})
-
-        self.assertEqual(self._colors(), [0, 5, 5, 5, 0])
-        self.assertFalse(self.recurrence.exists())
-        self.assertRecordValues(self.recurring_tasks, [{"recurring_task": False, "recurrence_id": False}] * 3)
-
-    def test_subsequent_tasks_of_a_task_without_recurrence_are_none(self):
-        self.task.write({"color": 5, "recurrence_update": "subsequent"})
-
-        self.assertEqual(self._colors(), [5, 0, 0, 0, 0])
-
-    def test_this_task_is_written_alone(self):
-        self.recurring_tasks[1].write({"color": 5, "recurrence_update": "this"})
-
-        self.assertEqual(self._colors(), [0, 0, 5, 0, 0])
-        self.assertEqual(self.recurring_tasks.recurrence_id, self.recurrence)
-
-    def test_subsequent_tasks_of_a_recurring_and_a_non_recurring_task_are_those_of_the_recurrence(self):
-        (self.task | self.recurring_tasks[1]).write({"color": 5, "recurrence_update": "subsequent"})
-
-        self.assertEqual(self._colors(), [5, 0, 5, 5, 0])
-
-    def test_an_archived_task_of_the_recurrence_is_not_written(self):
-        """A guard: core's search leaves archived tasks out too."""
-        # core's write of active=False removes the recurrence; archived in SQL, the task keeps it
-        self.env.cr.execute("UPDATE project_task SET active = false WHERE id = %s", (self.recurring_tasks[2].id,))
-        self.env["project.task"].invalidate_model(["active"])
-
-        for color, recurrence_update in ((5, "subsequent"), (6, "all")):
-            self.recurring_tasks[1].write({"color": color, "recurrence_update": recurrence_update})
-
-        self.assertEqual(self._colors(), [0, 6, 6, 0, 0])
-
-    def test_new_assignees_of_all_tasks_are_notified_on_the_task_saved_only(self):
-        self.recurring_tasks.user_ids = False
-        self.recurring_tasks[1].write({"user_ids": [Command.link(self.user_dev.id)], "recurrence_update": "all"})
-
-        self.assertEqual([task.user_ids for task in self.recurring_tasks], [self.user_dev] * 3)
-        self.assertEqual(self._count_assignment_notifications(self.user_dev), [0, 1, 0])
-        self.assertTrue(all(self.recurring_tasks.mapped("date_assign")), "each first assignee is dated")
-
-    def test_new_assignees_of_several_tasks_written_are_notified_on_each(self):
-        """A guard: a write of several tasks notifies on each, whatever value a caller sends
-        under the key that silences the other tasks of a recurrence.
-        """
-        written_tasks = self.recurring_tasks[:2]
-        written_tasks.with_context(**{SILENT_ASSIGNMENT_KEY: written_tasks.ids}).write(
-            {"user_ids": [Command.link(self.user_dev.id)]}
-        )
-
-        self.assertEqual(self._count_assignment_notifications(self.user_dev), [1, 1, 0])
-
-    def test_a_list_under_the_silent_assignment_key_silences_no_task(self):
-        task = self.recurring_tasks[0]
-        Task = self.env["project.task"].with_context(**{SILENT_ASSIGNMENT_KEY: task.ids})
-
-        Task._task_message_auto_subscribe_notify({task: self.user_dev})
-
-        self.assertEqual(self._count_assignment_notifications(self.user_dev), [1, 0, 0])
-
-    def test_a_write_notifies_its_own_tasks_under_the_silent_tasks_of_an_outer_write(self):
-        written_tasks = self.recurring_tasks[:2]
-        outer_silent_task_ids = SilentAssignmentTaskIds(written_tasks.ids)
-
-        written_tasks.with_context(**{SILENT_ASSIGNMENT_KEY: outer_silent_task_ids}).write(
-            {"user_ids": [Command.link(self.user_dev.id)]}
-        )
-
-        self.assertEqual(self._count_assignment_notifications(self.user_dev), [1, 1, 0])
-
-    def test_a_description_saved_for_all_tasks_from_a_stale_editor_history_is_refused(self):
-        saved_task = self.recurring_tasks[1]
-        saved_task.description = EDITOR_HISTORY % "11,12"
-
-        for recurrence_update in ("this", "all"):
-            with (
-                self.subTest(recurrence_update=recurrence_update),
-                self.assertLogs("odoo.addons.web_editor.controllers.main", "WARNING"),
-                self.assertRaises(ValidationError),
-            ):
-                saved_task.write({"description": EDITOR_HISTORY % "13,14", "recurrence_update": recurrence_update})
-        self.assertIn('data-last-history-steps="12"', saved_task.description)
-
-        saved_task.write({"description": EDITOR_HISTORY % "12,15", "recurrence_update": "all"})
-        for task in self.recurring_tasks:
-            self.assertIn('data-last-history-steps="15"', task.description, "only the last step is saved")
-
-    def test_a_portal_user_is_refused_a_recurrence_update(self):
-        portal_user = new_test_user(self.env, "project_ai_driven_portal", groups="base.group_portal")
-        self.project.write(
-            {
-                "privacy_visibility": "portal",
-                "collaborator_ids": [Command.create({"partner_id": portal_user.partner_id.id})],
-            }
-        )
-        self.project.message_subscribe(partner_ids=portal_user.partner_id.ids)
-        self.recurring_tasks.with_user(portal_user).check_access_rule("write")
-
-        for recurrence_update in ("this", "subsequent", "all"):
-            with self.subTest(recurrence_update=recurrence_update), self.assertRaises(AccessError):
-                self.recurring_tasks[1].with_user(portal_user).write(
-                    {"name": "Renamed", "recurrence_update": recurrence_update}
-                )
-        self.assertEqual(self.recurring_tasks.mapped("name"), ["Every Monday"] * 3)
-        self.recurring_tasks[1].with_user(portal_user).write({"name": "Renamed"})
-        self.assertEqual(self.recurring_tasks.mapped("name"), ["Every Monday", "Renamed", "Every Monday"])

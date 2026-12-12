@@ -19,7 +19,7 @@
             <tree
                 string="Backlog"
                 decoration-danger="planned_date_end and planned_date_end &lt; current_date"
-                decoration-muted="kanban_state == 'blocked'"
+                decoration-muted="state == '04_waiting_normal'"
                 default_order="sequence, id"
             >
                 <field name="sequence" widget="handle" />
@@ -48,14 +48,14 @@
                     widget="date"
                     optional="show"
                 />
-                <field name="planned_hours" string="Estimate (h)" optional="show" widget="float_time" />
+                <field name="allocated_hours" string="Estimate (h)" optional="show" widget="float_time" />
                 <field
                     name="tag_ids"
                     widget="many2many_tags"
                     options="{'color_field': 'color'}"
                     optional="show"
                 />
-                <field name="kanban_state" invisible="1" />
+                <field name="state" column_invisible="True" />
             </tree>
         </field>
     </record>
@@ -88,7 +88,7 @@
                 <filter
                     string="Blocked"
                     name="blocked"
-                    domain="[('kanban_state', '=', 'blocked')]"
+                    domain="[('state', '=', '04_waiting_normal')]"
                 />
                 <filter
                     string="Overdue"

@@ -2,7 +2,6 @@ import importlib.util
 import logging
 from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path
 from unittest.mock import patch
 
 from freezegun import freeze_time
@@ -23,7 +22,6 @@ LATER = datetime(2026, 3, 3, 15, 30)
 QUESTION = "<p>Who reviews it?</p>"
 ANSWER = "<p>The lead reviews it.</p>"
 BLANK_HTML = "<p>&nbsp;<br></p>"
-MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.7.0" / "post-migration.py"
 HOOKS_LOGGER = "odoo.addons.%s.hooks" % MODULE
 QUESTION_LIST_COLUMNS = [
     "sequence",
@@ -315,7 +313,7 @@ class TestQuestions(ProjectAiDrivenCommon):
                     ("answered_by_id", self.user_lead),
                     ("answered_on", LATER),
                 ):
-                    with self.assertRaisesRegex(AssertionError, "readonly field %s$" % field_name):
+                    with self.assertRaisesRegex(AssertionError, "readonly field '?%s'?$" % field_name):
                         setattr(question_form, field_name, value)
         self.assertEqual(self._answer_stamps(self.task.question_ids), [("answered", self.user_dev.id, EARLIER)])
 
@@ -773,22 +771,3 @@ class TestQuestionConversion(ProjectAiDrivenCommon):
             case_counts, state_counts = convert_questions_to_rows(self.env.cr)
         self.assertEqual(case_counts, dict.fromkeys(QUESTION_CASES, 0))
         self.assertEqual(state_counts, {"answered": 0, "open": 0})
-
-    def test_an_update_without_the_columns_warns(self):
-        script = _load_script(MIGRATION_SCRIPT)
-        with self._without_question_columns(), self.assertLogs(HOOKS_LOGGER, level=logging.WARNING) as logs:
-            script.migrate(self.env.cr, "16.0.2.6.1")
-        self.assertEqual(
-            [record.getMessage() for record in logs.records],
-            ["Questions and answers not converted to question rows: project_task has no column questions, answers"],
-        )
-
-    def test_migration_script_converts_on_update_only(self):
-        script = _load_script(MIGRATION_SCRIPT)
-        task = self._store(FREE_TEXT)
-
-        script.migrate(self.env.cr, None)
-        self.assertFalse(task.question_ids)
-
-        script.migrate(self.env.cr, "16.0.2.6.1")
-        self.assertEqual(self._rows(task), [(False, *FREE_TEXT, "answered")])

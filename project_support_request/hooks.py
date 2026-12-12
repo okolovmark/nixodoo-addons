@@ -1,6 +1,5 @@
 import logging
 
-from odoo import SUPERUSER_ID, api
 from odoo.osv import expression
 from odoo.tools.sql import escape_psql
 
@@ -16,11 +15,10 @@ _logger = logging.getLogger(__name__)
 READ_RULE = "project_support_request.project_task_rule_company_read"
 
 
-def uninstall_hook(cr, registry):
+def uninstall_hook(env):
     """Give core's company rule of tasks and its copies their read back, and archive the copies of the
     module's read rule: their domain calls a method that goes with the module. The read rule goes with
     its data."""
-    env = api.Environment(cr, SUPERUSER_ID, {})
     _give_read_back_to_task_company_rules(env)
     _archive_read_rule_copies(env)
 

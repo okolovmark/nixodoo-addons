@@ -45,8 +45,10 @@ class TestAiAssistantAppHttp(HttpCase):
             "claude_circuit_open_until": "0",
         }.items():
             icp.set_param(f"ai_assistant.{key}", value)
-        # The AI Assistant's partner has no address: its notification mails go from the catchall domain's.
-        icp.set_param("mail.catchall.domain", "example.com")
+        # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
+        # which Odoo 17 keeps on the company's alias domain.
+        alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
+        cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 
     @contextmanager
     def _answered_while_the_page_is_open(self, *claude_results, before_the_job=None):

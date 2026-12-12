@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import { _t } from "@web/core/l10n/translation";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { DropdownItem } from "@web/core/dropdown/dropdown_item";
@@ -38,7 +39,7 @@ export class AiAssistantApp extends Component {
         // Opened by its tag, from a link or a button, the action has no name: the breadcrumb
         // would read Unnamed.
         if (!this.props.action?.name) {
-            this.env.config.setDisplayName(this.env._t("AI Assistant"));
+            this.env.config.setDisplayName(_t("AI Assistant"));
         }
         this.orm = useService("orm");
         this.dialog = useService("dialog");
@@ -162,12 +163,12 @@ export class AiAssistantApp extends Component {
 
     get title() {
         if (this.state.page === "reports") {
-            return this.env._t("My reports");
+            return _t("My reports");
         }
         if (this.state.page === "report") {
             return this.state.reportName;
         }
-        return this.currentConversation ? this.currentConversation.name : this.env._t("New chat");
+        return this.currentConversation ? this.currentConversation.name : _t("New chat");
     }
 
     lastActivity(conversation) {
@@ -283,11 +284,11 @@ export class AiAssistantApp extends Component {
             return;
         }
         this.dialog.add(ConfirmationDialog, {
-            title: this.env._t("Delete conversation"),
-            body: this.env._t(
+            title: _t("Delete conversation"),
+            body: _t(
                 "Delete this conversation? Its questions and answers are deleted for good."
             ),
-            confirmLabel: this.env._t("Delete"),
+            confirmLabel: _t("Delete"),
             confirm: async () => {
                 const isOpen = conversation.id === this.state.conversationId;
                 if (isOpen) {
