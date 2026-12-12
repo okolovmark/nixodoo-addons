@@ -275,8 +275,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         self.assertEqual(found_ids, self.sub_task.ids)
         self.assertEqual(
             self.parent_task.url,
-            "/web#id=%s&view_type=form&model=project.task&action=%s"
-            % (self.parent_task.id, self.env.ref("project.action_view_task").id),
+            "/odoo/action-%s/%s" % (self.env.ref("project.action_view_task").id, self.parent_task.id),
         )
 
     def test_the_display_name_puts_the_key_before_the_name_other_modules_return(self):

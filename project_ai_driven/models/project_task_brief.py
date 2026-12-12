@@ -72,7 +72,7 @@ RELATED_TASK_FIELDS = (
 BRIEF_NOTE_LIMIT = 10
 TEXT_HEADING_LEVEL = 3
 ROW_TEXT_HEADING_LEVEL = 4
-TASK_FORM_LINK = "%s/web#id=%d&model=project.task&view_type=form"
+TASK_FORM_LINK = "%s/odoo/project.task/%d"
 
 
 def filter_readable(records):

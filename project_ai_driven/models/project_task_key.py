@@ -4,7 +4,8 @@ from odoo import api, fields, models
 
 _logger = logging.getLogger(__name__)
 
-TASK_URL = "/web#id=%s&view_type=form&model=project.task&action=%s"
+# the address of a task in Odoo 19's web client, in the tasks action
+TASK_URL = "/odoo/action-%s/%s"
 # A sub-task's project is computed from its parent and its displayed project.
 PROJECT_MOVING_FIELDS = ("project_id", "parent_id")
 # The context key under which a write leaves the keys of the tasks it moves to itself: core moves
@@ -52,7 +53,7 @@ class ProjectTask(models.Model):
     def _compute_url(self):
         action_id = self.env.ref("project.action_view_task").id
         for task in self:
-            task.url = TASK_URL % (task.id, action_id)
+            task.url = TASK_URL % (action_id, task.id)
 
     @api.model_create_multi
     def create(self, vals_list):
