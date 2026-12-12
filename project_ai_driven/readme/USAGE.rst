@@ -16,8 +16,9 @@ On the task form:
   assigned to you.
 * *Checklist* tab: the assignee or the reviewer converts an item into a
   sub-task with the level-down icon of its row, after a confirmation, if
-  they may create a task in the project; in a project of invited internal
-  users, only the item's assignee, a follower of the project or a Project /
+  they may create a task in the project; in a project visible to invited
+  users only (*Invited internal users*, *Invited internal and portal
+  users*), only the item's assignee, a follower of the project or a Project /
   Administrator.
   The item is deleted and the task gets a note linking the sub-task.
 * *Test Cases* tab: add ordered cases with steps and expected results, then
@@ -50,7 +51,7 @@ On the task form:
 * **Modules** (the project that develops this Odoo, project users), after
   the Resolution: the installed modules the task touches, as tags bearing
   their technical names. Type a technical name or a title to pick one; only
-  installed modules are offered, and *Search More...* lists them by
+  installed modules are offered, and *Search more...* lists them by
   technical name and title, cards on a phone. A module that is not installed
   is refused, and the refusal names it. A module uninstalled after it was
   added stays on the task, which still saves with it. Search tasks by
@@ -173,14 +174,13 @@ It converts items into sub-tasks with ``action_convert_to_subtask``, each
 into a sub-task of its own task, as the assignee or the reviewer of every
 item who may create a task in its project under the record rules of tasks:
 a refusal of one leaves them all. ``can_convert`` tells whether its user may
-convert an item under these rules; the stage rules of the first stage, the
-email address the note needs and a rule on a field Odoo computes only once
-the task is created are checked by the conversion only.
+convert an item under these rules; the stage rules of the first stage and a
+rule on a field Odoo computes only once the task is created are checked by
+the conversion only.
 The method returns ``True``. ``action_convert_to_subtask_open`` converts one
 item and returns the window action of its sub-task, the id in ``res_id``.
-The note on the task is posted in the name of the tool's user, who needs an
-email address even with ``mail_auto_subscribe_no_notify``; that key silences
-the assignee's notice.
+The note on the task is posted in the name of the tool's user, also with
+``mail_auto_subscribe_no_notify``; that key silences the assignee's notice.
 
 A tool that keeps the questions of a task over RPC creates
 ``project.task.question`` records with ``task_id`` and ``question``, and
@@ -227,8 +227,8 @@ with the category in bold, in a paragraph:
 ``<p><b>Progress</b> - in review</p>``. A body of more than one node that
 opens with an inline tag and holds no block tag, such as
 ``<b>Progress</b> - in review``, is stored inside a ``<span>`` and gets
-its category too. A grouped read (``read_group``) of messages holds only
-the messages its user can read.
+its category too. A grouped read (``formatted_read_group``) of messages
+holds only the messages its user can read.
 
 The stage log has no view and no menu. A system administrator reads
 ``project.task.stage.log`` over RPC: the rows come ordered by date, each

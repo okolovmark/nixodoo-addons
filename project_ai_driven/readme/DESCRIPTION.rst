@@ -53,7 +53,7 @@ tasks get keys, such as ``PROJ-12``, that name them and open them by link.
   **AI-driven Project**: on the form, the kanban card, the task list, the
   *Sub-tasks* and *Blocked By* lists of the form and the calendar popover.
   Its stored value is not touched: core still orders tasks by it, and the
-  *Starred Tasks* filter still searches on it. The tasks
+  *Priority* grouping of the task search still groups by it. The tasks
   of other projects keep the star.
 * A **Technical Solution** tab with the Questions list and the Solution,
   shown to project users on the tasks of a project flagged **AI-driven
@@ -87,21 +87,24 @@ is left, the post is a note addressed to no one. A change of description
 shows the former description under the former state. A post is written in
 the language of the user making the change. The subtype is not subscribed
 by default: other followers receive the posts of others only after opting
-into *All checklist updates* on the task or on its project. The same context
-key silences these posts for an account without an email address.
+into *All checklist updates* on the task or on its project. A post does not
+make its author a follower of the task, as Odoo 19 subscribes the author of
+a discussion message only. The context key ``mail_auto_subscribe_no_notify``
+silences these posts, as it silences Odoo's assignment notice.
 
 The assignee or the reviewer of an item converts it into a sub-task of its
 task, whatever its state. The conversion needs the right to create a task in
 the task's project under the record rules of tasks, those other modules add
 included. These rules, read and create, are evaluated on the sub-task with
 its assignee and without its followers, as Odoo checks them, so a project
-visible to *Invited internal users (private)* refuses it to whoever neither
-follows the project, nor is the item's assignee, nor is a Project /
-Administrator (group ``project.group_project_manager``). The *Convert to Sub-task* icon and button show on
-a saved item to a user who may convert it under these rules;
-the stage rules of the first stage, below, an author without an email
-address, and a rule on a field Odoo computes only once the task is created
-can still refuse the conversion after the click.
+visible to *Invited internal users* or *Invited internal and portal users*
+refuses it to whoever neither follows the project, nor is the item's
+assignee, nor is a Project / Administrator (group
+``project.group_project_manager``): the item's assignee converts it in a
+project they do not follow. The *Convert to Sub-task* icon and button show
+on a saved item to a user who may convert it under these rules; the stage
+rules of the first stage, below, and a rule on a field Odoo computes only
+once the task is created can still refuse the conversion after the click.
 
 The sub-task takes the item's description as its title, its assignee, and
 its deadline, or no deadline. Its parent is the task, its project the
@@ -517,9 +520,9 @@ search of the log first flushes the stage changes that are pending.
   changes, as when a note is edited.
 * ``is_task_readable``, not stored: whether the current user, in the
   companies they selected, can read the task of the message, archived tasks
-  included. It is searched as SQL, with ``=`` or ``!=`` and a boolean
-  (``True`` / ``False`` or ``1`` / ``0``), so that a page of a list holds only
-  messages of readable tasks.
+  included. It is searched as SQL, with ``=``, ``!=``, ``in`` or ``not in``,
+  the value read as true or false as Odoo 19 reads a boolean's, so that a
+  page of a list holds only messages of readable tasks.
 
 The category of a note:
 
@@ -637,7 +640,8 @@ A brief holds, in this order, each part only when it has something to show:
   window, the deadline, the Actual Hours, the timesheet hours (*Timesheet
   hours*), the assignees, the UAT users, the author and the creation date,
   the Resolution, the modules on a task of the project that develops this
-  Odoo, the tags, and the link to the task form. An empty value is left
+  Odoo, the tags, and the link to the task form
+  (``<base url>/odoo/project.task/<id>``). An empty value is left
   out, a coefficient or Actual Hours of zero included, and so is a
   coefficient on a task without an Estimate. The planned window,
   the timesheet hours and the UAT users show where a module declares their
@@ -827,7 +831,8 @@ of a project a key of its own (``key``, up to 20 characters) such as
 **Key Sequence** (``task_key_sequence_id``). Both keys are unique. A task's
 display name is its key before the name it has otherwise, so the
 breadcrumb, lists, cards and references show it, and a name search finds
-projects and tasks by key. The task's ``url`` is the link to its form.
+projects and tasks by key. The task's ``url`` is the link to its form in
+the tasks action, ``/odoo/action-<action id>/<task id>``.
 
 * A new project gets the initials of its name in upper case (the first
   three letters of a one-word name), followed by the lowest counter that
@@ -861,8 +866,10 @@ projects and tasks by key. The task's ``url`` is the link to its form.
 * A copied project gets a sequence of its own; a deleted project takes its
   sequence along.
 * ``/projects/<key>`` and ``/tasks/<key>`` open the form of the project or
-  task of that key, whatever its case, among those the user can read; any
-  other key opens an empty form. ``%`` and ``_`` in a key are no wildcards.
+  task of that key, whatever its case, among those the user can read, at
+  ``/odoo/action-<action id>/<id>``; any other key opens an empty form,
+  ``/odoo/action-<action id>/new``. ``%`` and ``_`` in a key are no
+  wildcards.
 * In a run with ``test_enable`` keys are off, unless the context sets
   ``test_project_key``: the tests of other modules compare display names
   without keys.
