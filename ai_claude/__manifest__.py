@@ -8,7 +8,7 @@ assistant, the cost of each call (web searches included), and the AI
 conversation record administrators review. A caller may give its own models,
 limits and breaker for one chain.
 """,
-    "version": "17.0.1.1.0",
+    "version": "18.0.1.1.0",
     "category": "Productivity",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -19,5 +19,5 @@ limits and breaker for one chain.
         "security/ir.model.access.csv",
         "views/ai_conversation_views.xml",
     ],
-    "installable": False,
+    "installable": True,
 }
