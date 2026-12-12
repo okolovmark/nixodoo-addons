@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import datetime
 
 from odoo.tests.common import tagged
 
@@ -21,12 +21,12 @@ class TestTaskDeadline(TeamDashboardCommon):
 
     def test_a_stage_change_keeps_a_deadline_set_by_hand(self):
         task = self._create_task(self.project)
-        task.date_deadline = date(2026, 4, 1)
+        task.date_deadline = datetime(2026, 4, 1, 12)
 
         for stage in (self.stage_other, self.stage_done):
             task.stage_id = stage
 
-            self.assertEqual(task.date_deadline, date(2026, 4, 1), stage.name)
+            self.assertEqual(task.date_deadline, datetime(2026, 4, 1, 12), stage.name)
 
     def test_a_stage_change_aligns_no_deadline_in_a_project_ticked_ai_driven(self):
         task = self._create_task(self.project_plain)

@@ -354,7 +354,7 @@ class ProjectProject(models.Model):
 
             is_deadline_only = not date_start and not date_end and bool(task.date_deadline)
             if is_deadline_only:
-                date_start = date_end = datetime.combine(task.date_deadline, datetime.min.time())
+                date_start = date_end = datetime.combine(self._get_reader_day(task.date_deadline), datetime.min.time())
 
             if not date_start and not date_end:
                 # Skip tasks with no dates at all (shouldn't happen often)

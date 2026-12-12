@@ -30,7 +30,7 @@ def local_date(utc_datetime, tz_name):
 class Task(models.Model):
     _inherit = "project.task"
 
-    date_deadline = fields.Date(compute="_compute_date_deadline", store=True, readonly=False)
+    date_deadline = fields.Datetime(compute="_compute_date_deadline", store=True, readonly=False)
     date_deadline_planned_end = fields.Datetime(
         string="Planned End of the Deadline",
         compute="_compute_date_deadline",
@@ -65,13 +65,12 @@ class Task(models.Model):
     # Not on project_id.is_ai_driven: flagging a project leaves the Deadlines of its tasks alone.
     @api.depends(*DEADLINE_PLAN_SOURCES.values())
     def _compute_date_deadline(self):
-        """In an AI-driven project the Deadline becomes the date of the planned end, a rolled-up one
-        included, when the planned end or the project differs from the plan the Deadline last
-        followed: its date in the timezone of the save's context (the web client sends the user's),
-        else of the user who saves. Odoo also runs this when a dependency of the planned end changes
-        and leaves it as it was (a stage change under project_timeline): the Deadline stays then.
-        Every saved task records its plan, so that ticking AI-driven Project aligns nothing; a task
-        without a planned end keeps its Deadline.
+        """In an AI-driven project the Deadline becomes the planned end, a rolled-up one included,
+        when the planned end or the project differs from the plan the Deadline last followed. Odoo
+        also runs this when a dependency of the planned end changes and leaves it as it was (a stage
+        change under project_timeline): the Deadline stays then. Every saved task records its plan,
+        so that ticking AI-driven Project aligns nothing; a task without a planned end keeps its
+        Deadline.
 
         The record a form edits records only a plan its Deadline follows, so that a project changed
         and changed back on the form aligns nothing; the form carries that plan from one onchange to
@@ -81,7 +80,7 @@ class Task(models.Model):
             followed_plan = task._get_followed_deadline_plan()
             should_align = bool(task.planned_date_end) and task.project_id.is_ai_driven and plan != followed_plan
             if should_align:
-                task.date_deadline = local_date(task.planned_date_end, self.env.context.get("tz") or self.env.user.tz)
+                task.date_deadline = task.planned_date_end
             # the followed plan is in cache now: assigning it unchanged writes nothing
             task.update(dict(zip(DEADLINE_PLAN_FIELDS, plan if should_align or task.id else followed_plan)))
 
@@ -323,7 +322,8 @@ class Task(models.Model):
         return {
             "parent_label": parent.key or parent.name or "",
             "project_id": self.project_id.id,
-            "date_deadline": fields.Date.to_string(self.date_deadline),
+            # the day the reader reads it: the chart lays out days
+            "date_deadline": fields.Date.to_string(self.env["project.project"]._get_reader_day(self.date_deadline)),
             "effective_hours": self.effective_hours,
             "can_write": self.id in writable_ids,
             "depend_on_lags": lags,

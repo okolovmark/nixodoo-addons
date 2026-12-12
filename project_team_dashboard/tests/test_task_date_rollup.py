@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from lxml import etree
 from psycopg2 import sql
@@ -188,7 +188,7 @@ class TestTaskDateRollup(TeamDashboardCommon):
         self._assert_planned_dates(parent, self._day(1), self._day(2))
 
     def test_rollup_never_touches_the_deadline_outside_ai_driven_projects(self):
-        deadline = date(2026, 6, 30)
+        deadline = datetime(2026, 6, 30, 12)
         parent = self._create_task("Parent", date_deadline=deadline, project_id=self.project_plain.id)
         child = self._create_task(
             "Child", self._day(4), self._day(7), parent_id=parent.id, project_id=self.project_plain.id

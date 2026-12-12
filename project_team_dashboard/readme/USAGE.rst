@@ -8,8 +8,8 @@ Plan a task
   sub-tasks and the task follows them.
 * In an AI-driven project the **Deadline** follows the planned end: when a
   task gets a planned end or its planned end really changes, by hand, in
-  the Gantt chart or from its sub-tasks, its Deadline becomes the day of
-  that end in your time zone (UTC when your preferences have none). A task
+  the Gantt chart or from its sub-tasks, its Deadline becomes that end, the
+  same moment for every user whatever their time zone. A task
   moved into an AI-driven project with a planned end gets that Deadline
   too. Nothing else moves the Deadline: not a stage change, not a start
   moved alone in the Gantt chart, not a change to a sub-task that leaves
@@ -19,7 +19,7 @@ Plan a task
   On the task form the Deadline changes as you edit the planned end, and
   so does that of a task in its row of the *Sub-tasks* or *Blocked By*
   list where the list shows a planned end, which the stock lists do not.
-  Changing the planned end back sets the Deadline to the day of that end
+  Changing the planned end back sets the Deadline to that end
   again, not to a Deadline you had set by hand; a Deadline you type after
   the planned end is the one saved.
   Changing the Deadline alone leaves the plan where it is, and clearing
