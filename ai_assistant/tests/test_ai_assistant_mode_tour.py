@@ -360,10 +360,10 @@ class TestAiAssistantModeTour(ModeTourCase):
                 "arch": """
                     <data>
                         <xpath expr="//field[@name='child_ids']" position="attributes">
-                            <attribute name="mode">tree</attribute>
+                            <attribute name="mode">list</attribute>
                         </xpath>
                         <xpath expr="//field[@name='child_ids']" position="inside">
-                            <tree editable="bottom"><field name="name"/></tree>
+                            <list editable="bottom"><field name="name"/></list>
                         </xpath>
                         <xpath expr="//sheet" position="inside">
                             <field name="color"/>
@@ -391,17 +391,26 @@ class TestAiAssistantModeTour(ModeTourCase):
             self._start_tour("ai_assistant_mode_onchange_fails_tour")
 
     def test_a_date_typed_in_the_draft_not_yet_applied_keeps_a_draft_set_meanwhile_waiting_and_show_saves_one(self):
+        # Odoo 18's contact has no date to type: the test gives it one
+        self.env["ir.model.fields"].create(
+            {
+                "name": "x_ai_tour_date",
+                "field_description": "Tour Date",
+                "model_id": self.env["ir.model"]._get_id("res.partner"),
+                "ttype": "date",
+            }
+        )
         self.env["ir.ui.view"].create(
             {
                 "name": "res.partner.form.ai_assistant_tour_date",
                 "model": "res.partner",
                 "inherit_id": self.env.ref("base.view_partner_form").id,
-                "arch": """<xpath expr="//field[@name='email']" position="after"><field name="date"/></xpath>""",
+                "arch": """<xpath expr="//field[@name='email']" position="after"><field name="x_ai_tour_date"/></xpath>""",
             }
         )
         self._start_tour("ai_assistant_mode_typed_date_tour")
-        self.assertFalse(self.draft.date, "discarded")
-        self.assertEqual(self.other_draft.date, SAVED_DATE, "saved by Show")
+        self.assertFalse(self.draft.x_ai_tour_date, "discarded")
+        self.assertEqual(self.other_draft.x_ai_tour_date, SAVED_DATE, "saved by Show")
 
     def test_a_field_failing_as_the_pane_applies_the_input_is_shown_by_odoo_and_the_clean_draft_loads(self):
         self._start_tour("ai_assistant_mode_input_error_tour")

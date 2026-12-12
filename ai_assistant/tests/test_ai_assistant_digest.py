@@ -2,6 +2,7 @@ import logging
 from unittest.mock import patch
 
 from odoo import fields
+from odoo.exceptions import AccessError
 from odoo.tests import tagged
 
 from odoo.addons.ai_assistant.models.ai_assistant_exchange import DIGEST_MAX_ROWS
@@ -14,9 +15,12 @@ from .test_ask_ai import QUESTION, THUMBS_DOWN
 
 
 def react(message, content, action):
-    """React as Odoo 17's reaction route does: the access check as the user, then the reaction in sudo."""
-    message._validate_access_for_current_persona("write")
-    message.sudo()._message_reaction(content, action)
+    """React as the reaction route does: on the message `_get_reactable` finds as the user, then in sudo; Not Found
+    there, refused here."""
+    reactable = message.env["mail.message"]._get_reactable(message.id)
+    if not reactable:
+        raise AccessError("The reaction route answers Not Found.")
+    reactable.sudo()._message_reaction(content, action, message.env.user.partner_id, message.env["mail.guest"])
 
 
 MAIL_LOGGER = "odoo.addons.ai_claude.models.ai_exchange_mixin"
@@ -236,5 +240,5 @@ class TestAiAssistantDigest(AppCase):
 
     def test_the_weekly_digest_cron_keeps_running(self):
         cron = self.env.ref("ai_assistant.cron_weekly_digest").with_context(active_test=False)
-        self.assertEqual((cron.numbercall, cron.interval_type, cron.code), (-1, "weeks", "model._cron_weekly_digest()"))
+        self.assertEqual((cron.interval_type, cron.code), ("weeks", "model._cron_weekly_digest()"))
         self.assertEqual((cron.model_id.model, cron.interval_number), ("ai.assistant.exchange", 1))

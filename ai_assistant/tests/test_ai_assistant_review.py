@@ -22,9 +22,12 @@ from .test_ask_ai import QUESTION, THUMBS_DOWN
 
 
 def react(message, content, action):
-    """React as Odoo 17's reaction route does: the access check as the user, then the reaction in sudo."""
-    message._validate_access_for_current_persona("write")
-    message.sudo()._message_reaction(content, action)
+    """React as the reaction route does: on the message `_get_reactable` finds as the user, then in sudo; Not Found
+    there, refused here."""
+    reactable = message.env["mail.message"]._get_reactable(message.id)
+    if not reactable:
+        raise AccessError("The reaction route answers Not Found.")
+    reactable.sudo()._message_reaction(content, action, message.env.user.partner_id, message.env["mail.guest"])
 
 
 APP = "ai_assistant"
@@ -42,7 +45,7 @@ class ReviewCase(AppCase):
     def setUpClass(cls):
         super().setUpClass()
         # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
-        # which Odoo 17 keeps on the company's alias domain.
+        # which Odoo 18 keeps on the company's alias domain.
         alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
         cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 
@@ -169,7 +172,7 @@ class TestAiAssistantReviewQueue(ReviewCase):
         action = self.env.ref(f"{APP}.ai_assistant_exchange_action_to_review")
         self.assertEqual(
             (action.name, action.res_model, action.view_mode, safe_eval(action.context)),
-            ("To Review", "ai.assistant.exchange", "tree,kanban,form", {"search_default_to_review": 1}),
+            ("To Review", "ai.assistant.exchange", "list,kanban,form", {"search_default_to_review": 1}),
         )
         self.assertIn("marked Fixed or Dismissed", action.help)
         search = self.env["ai.assistant.exchange"].get_views([(False, "search")])["views"]["search"]["arch"]

@@ -61,8 +61,10 @@ class AssistantCase(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        # A key in the developer's environment must never reach Anthropic from a test.
-        cls.startClassPatcher(patch.dict(os.environ))
+        # A key in the developer's environment must never reach Anthropic from a test. Saved and restored by
+        # hand: Odoo 18's check of a test's class patchers reads a target, which patch.dict has not.
+        environ = dict(os.environ)
+        cls.addClassCleanup(lambda: (os.environ.clear(), os.environ.update(environ)))
         os.environ.pop(ASSISTANT_KEY_ENV, None)
         icp = cls.env["ir.config_parameter"].sudo()
         for key, value in {
@@ -128,7 +130,7 @@ class AssistantCase(TransactionCase):
     def _grant_read(self, user, *model_names):
         """Add to `user` a group that may read each of `model_names`: the tools deny access before any refusal."""
         for model_name in model_names:
-            if not self.env[model_name].with_user(user).check_access_rights("read", raise_exception=False):
+            if not self.env[model_name].with_user(user).browse().has_access("read"):
                 access = self.env["ir.model.access"].search(
                     [("model_id.model", "=", model_name), ("perm_read", "=", True), ("group_id.share", "=", False)],
                     limit=1,
@@ -237,9 +239,9 @@ class TestAiAssistantTools(AssistantCase):
         restricted = self.env["res.partner"]._fields["signup_type"]
         self.assertTrue(
             restricted.groups
-            and not self.env["res.partner"].with_user(self.employee).user_has_groups(restricted.groups)
+            and not self.env["res.partner"].with_user(self.employee).env.user.has_groups(restricted.groups)
         )
-        # Odoo 17 checks them in its own read_group too, where Odoo 16 did not.
+        # Odoo 18 checks them in its own read_group too, where Odoo 16 did not.
         with self.assertRaises(AccessError):
             self.env["res.partner"].with_user(self.employee).read_group([], ["__count"], ["signup_type"], lazy=False)
 
@@ -773,7 +775,7 @@ class FindModelsCase(AssistantCase):
         for entry in payload["models"]:
             Model = tools.env[entry["model"]]
             self.assertFalse(Model._abstract or Model._transient or tools._denied_model(Model._name), entry["model"])
-            self.assertTrue(Model.check_access_rights("read", raise_exception=False), entry["model"])
+            self.assertTrue(Model.browse().has_access("read"), entry["model"])
             self.assertLessEqual(set(entry["fields"]), set(tools._visible_fields(entry["model"])), entry["model"])
         return {entry["model"]: entry for entry in payload["models"]}
 
@@ -799,7 +801,7 @@ class TestAiAssistantFindModels(FindModelsCase):
         if "board.board" not in self.env:
             self.skipTest("board is not installed")
         board = self.env["board.board"].with_user(self.employee)
-        self.assertTrue(board._abstract and board.check_access_rights("read", raise_exception=False))
+        self.assertTrue(board._abstract and board.browse().has_access("read"))
         self.assertFalse(self._tools(self.employee)._denied_model("board.board"))
         self.assertNotIn("board.board", self._found(self.employee, "board"))
 
@@ -815,7 +817,7 @@ class TestAiAssistantFindModels(FindModelsCase):
         self.assertNotIn("author_guest_id", found["mail.message"]["fields"], "a link into a denied model")
 
         compose = self.env["mail.compose.message"].with_user(self.employee)
-        self.assertTrue(compose._transient and compose.check_access_rights("read", raise_exception=False))
+        self.assertTrue(compose._transient and compose.browse().has_access("read"))
         self.assertNotIn("mail.compose.message", self._found(self.employee, "mail.compose"), "a wizard")
 
         self.assertNotIn("ir.cron", self._found(self.employee, "cron"), "the employee may not read it")
@@ -1002,7 +1004,7 @@ class TestAiAssistantFindModels(FindModelsCase):
 
     def test_a_name_holding_a_plural_as_its_singular_ranks_above_labels_alone(self):
         self.assertEqual(self._ranked(self.hr_officer, "employees")[0], "hr.employee")
-        # Odoo 17 labels more fields of an employee category Employees, which lift it beside the public employee.
+        # Odoo 18 labels more fields of an employee category Employees, which lift it beside the public employee.
         self.assertIn("hr.employee.public", self._ranked(self.employee, "employees")[:2])
         self.assertEqual(self._ranked(self.employee, "partners")[0], "res.partner")
 
@@ -1833,7 +1835,7 @@ class TestAiDenyList(AssistantCase):
         self.assertNotIn("BE71096123456769", content)
         self.assertIn("AI note on the holder", content)
         payload, is_error = self._search_read(
-            self.employee, "mail.message", [["id", "in", (deletion | note).ids]], ["body", "preview", "description"]
+            self.employee, "mail.message", [["id", "in", (deletion | note).ids]], ["body", "preview"]
         )
         self.assertFalse(is_error, payload)
         self.assertEqual(
@@ -1935,6 +1937,37 @@ class TestAiDenyList(AssistantCase):
                 self.assertFalse(is_error, payload)
                 self.assertEqual([row["id"] for row in payload["records"]], shown.ids)
 
+    def test_scheduled_messages_of_a_denied_record_stay_hidden_with_their_files(self):
+        """Odoo 18 schedules a message on a record, with its text and files, for later; on a record with a chatter,
+        which a department has: denied by deny_models_extra here."""
+        self._set_param("deny_models_extra", "hr.department")
+        department = self.env["hr.department"].create({"name": "AI Denied Department"})
+        # Odoo 18 searches the messages scheduled on records the user may post on: a contact and a department here
+        self.administrator.groups_id |= self.env.ref("base.group_partner_manager") | self.env.ref("hr.group_hr_manager")
+        Scheduled = self.env["mail.scheduled.message"]
+        values = {"scheduled_date": "2099-01-01 00:00:00", "author_id": self.administrator.partner_id.id}
+        hidden, shown = Scheduled.create(
+            [
+                {**values, "model": "hr.department", "res_id": department.id, "body": "<p>AI denied note</p>"},
+                {**values, "model": "res.partner", "res_id": self.partner.id, "body": "<p>AI visible note</p>"},
+            ]
+        )
+        Attachment = self.env["ir.attachment"]
+        hidden_file, shown_file = Attachment.create(
+            [
+                {"name": "AI iban.txt", "raw": b"BE71", "res_model": Scheduled._name, "res_id": hidden.id},
+                {"name": "AI note.txt", "raw": b"note", "res_model": Scheduled._name, "res_id": shown.id},
+            ]
+        )
+        for model, records, kept in (
+            (Scheduled._name, hidden | shown, shown),
+            (Attachment._name, hidden_file | shown_file, shown_file),
+        ):
+            with self.subTest(model):
+                payload, is_error = self._search_read(self.administrator, model, [["id", "in", records.ids]], ["id"])
+                self.assertFalse(is_error, payload)
+                self.assertEqual([row["id"] for row in payload["records"]], kept.ids)
+
 
 @tagged("post_install", "-at_install")
 class TestAiDenyListPrivateAddresses(AssistantCase):
@@ -2000,7 +2033,7 @@ class TestAiAssistantLinkPaths(AssistantCase):
         self.assertTrue(self.env["res.users"]._fields["partner_id"].auto_join)
         self.assertTrue(self.env["res.users"]._fields["user_ids"].inherited)
         Access = self.env["ir.model.access"].with_user(self.employee)
-        self.assertFalse(Access.check_access_rights("read", raise_exception=False))
+        self.assertFalse(Access.browse().has_access("read"))
         domain = [["user_ids.groups_id.model_access.name", "ilike", "AI access"]]
         with self.assertRaises(AccessError):
             self.env["res.users"].with_user(self.employee).search([tuple(term) for term in domain])
@@ -2098,9 +2131,9 @@ class TestAiAssistantLinkPaths(AssistantCase):
         Message = type(self.env["mail.message"])
         original = Message._search
 
-        def spy(model, args, offset=0, limit=None, order=None, access_rights_uid=None):
+        def spy(model, args, offset=0, limit=None, order=None):
             searches.append((model.env.su, limit, args))
-            return original(model, args, offset, limit, order, access_rights_uid)
+            return original(model, args, offset, limit, order)
 
         cases = (
             (self.employee, "mail.message", [["parent_id", ">", 0]]),
@@ -2165,9 +2198,12 @@ class TestAiAssistantLinkPaths(AssistantCase):
             ]
         )
         domain = [("id", "in", (to_hidden | to_shown).ids), ("partner_ids", "child_of", company.id)]
-        expected = Message.with_user(self.employee).search(domain).ids
-        self.assertEqual(expected, to_shown.ids, "the employee's own search leaves the hidden contact out")
-        self.assertEqual(self._ids(self.employee, "mail.message", [list(term) for term in domain]), expected)
+        # Odoo 18 takes the children a child_of reads past the rules into a many2many as they are, where Odoo 17
+        # read them again as the employee: its own search matches the message to the hidden contact too.
+        own_search = Message.with_user(self.employee).search(domain)
+        self.assertEqual(own_search, to_hidden | to_shown)
+        # The tools read the hidden contact as the employee's rules do: it matches nothing, as a missing one.
+        self.assertEqual(self._ids(self.employee, "mail.message", [list(term) for term in domain]), to_shown.ids)
 
     def test_ids_and_empty_links_are_compared_as_odoo_compares_them(self):
         archived = self.env["res.partner"].create({"name": "AI Archived Contact", "active": False})
@@ -2460,19 +2496,25 @@ class TestAiAssistantLinkPaths(AssistantCase):
         self.assertEqual(self._ids(self.hr_officer, "hr.employee", [list(term) for term in domain]), current.ids)
 
     def test_a_computed_field_without_a_search_is_refused(self):
-        content, is_error = self._search_read(self.employee, "hr.employee.public", [["subordinate_ids", "!=", False]])
+        content, is_error = self._search_read(self.employee, "res.partner", [["contact_address", "!=", False]])
         self.assertTrue(is_error)
-        self.assertIn("hr.employee.public.subordinate_ids is computed and cannot be searched", content)
+        self.assertIn("res.partner.contact_address is computed and cannot be searched", content)
+
+    def test_a_display_name_is_not_filtered_on_and_its_name_fields_are(self):
+        """Odoo 18 searches a display name by the model's name search, which matches its texts as stored."""
         content, is_error = self._search_read(self.employee, "res.country", [["display_name", "ilike", "Belg"]])
         self.assertTrue(is_error)
-        self.assertIn("res.country.display_name is computed and cannot be searched: filter on name.", content)
+        self.assertIn("res.country.display_name is not filtered on: filter on name.", content)
+        content, is_error = self._search_read(self.employee, "res.partner", [["parent_id.display_name", "=", "AI"]])
+        self.assertTrue(is_error)
+        self.assertIn("res.partner.display_name is not filtered on: filter on complete_name.", content)
+        payload, is_error = self._call(self.employee, "fields", model="res.partner")
+        self.assertFalse(payload["fields"]["display_name"]["searchable"], "the fields tool says so")
         content, is_error = self._search_read(
             self.administrator, "discuss.channel.member", [["display_name", "ilike", "x"]]
         )
         self.assertTrue(is_error)
-        self.assertIn(
-            "discuss.channel.member.display_name is computed and cannot be searched: filter on channel_id.", content
-        )
+        self.assertIn("discuss.channel.member.display_name is not filtered on: filter on channel_id.", content)
         payload, is_error = self._search_read(
             self.employee, "res.partner", [["message_partner_ids", "in", [self.employee.partner_id.id]]]
         )
@@ -2593,7 +2635,7 @@ class TestAiAssistantToolCall(AssistantCase):
 
     def test_the_log_opens_as_cards_on_a_phone_and_a_list_on_a_desktop(self):
         action = self.env.ref("ai_assistant.ai_assistant_tool_call_action")
-        self.assertEqual(action.view_mode, "tree,kanban,form", "the web client opens the first kanban on a phone")
+        self.assertEqual(action.view_mode, "list,kanban,form", "the web client opens the first kanban on a phone")
         views = self.env["ai.assistant.tool.call"].get_views([(False, "kanban"), (False, "list"), (False, "form")])
         self.assertIn('name="outcome"', views["views"]["kanban"]["arch"])
         log = self.env["ai.assistant.tool.call"].create({"tool": "fields", "outcome": "ok"})
@@ -2718,9 +2760,10 @@ class TestAiDenyListSecretsAndReviews(AssistantCase):
                 self.assertIn("on the AI deny list", content)
 
     def test_tracked_changes_of_a_deny_listed_field_stay_out_of_the_history(self):
-        self._skip_without("res.partner", "signup_token")
+        # Odoo 18 keeps no signup token on a contact: a field the settings deny stands in for one
+        self._set_param("deny_fields_extra", "res.partner.ref")
         tools = self._tools(self.administrator)
-        self.assertIn(("res.partner", "signup_token"), tools._denied_fields())
+        self.assertIn(("res.partner", "ref"), tools._denied_fields())
         message = self.env["mail.message"].create(
             {"model": "res.partner", "res_id": self.partner.id, "body": "", "message_type": "notification"}
         )
@@ -2733,19 +2776,21 @@ class TestAiDenyListSecretsAndReviews(AssistantCase):
                     "new_value_char": value,
                 }
                 for name, label, value in (
-                    ("signup_token", "Signup Token", "AI secret signup token"),
+                    ("ref", "Reference", "AI secret reference"),
                     ("name", "Name", "AI Assistant Acme"),
                 )
             ]
         )
         content, is_error = tools._execute("record_history", {"model": "res.partner", "res_id": self.partner.id})
         self.assertFalse(is_error, content)
-        self.assertNotIn("AI secret signup token", content)
+        self.assertNotIn("AI secret reference", content)
         self.assertIn('"field": "Name"', content)
 
     def test_tracked_changes_of_a_field_the_employee_may_not_read_stay_out(self):
         employees_count = self.env["res.partner"]._fields["employees_count"]
-        self.assertFalse(self.env["res.partner"].with_user(self.administrator).user_has_groups(employees_count.groups))
+        self.assertFalse(
+            self.env["res.partner"].with_user(self.administrator).env.user.has_groups(employees_count.groups)
+        )
         message = self.env["mail.message"].create(
             {"model": "res.partner", "res_id": self.partner.id, "body": "", "message_type": "notification"}
         )
@@ -2763,7 +2808,9 @@ class TestAiDenyListSecretsAndReviews(AssistantCase):
                 )
             ]
         )
-        self.assertEqual(trackings[0].field_groups, employees_count.groups)
+        self.assertFalse(
+            trackings[0]._filter_has_field_access(self.env(user=self.administrator)), "the chatter hides it"
+        )
         payload, is_error = self._search_read(
             self.administrator, "mail.tracking.value", [["mail_message_id", "=", message.id]], ["field_id"]
         )
@@ -3095,14 +3142,6 @@ class TestAiDenyListSecretsAndReviews(AssistantCase):
                 self.assertTrue(is_error, (model_name, domain, fields))
                 self.assertIn("%s.%s is on the AI deny list" % (model_name, field_name), content)
 
-    def test_a_contact_s_signup_url_is_refused(self):
-        self._skip_without("res.partner", "signup_url")
-        payload, is_error = self._search_read(
-            self.administrator, "res.partner", [["id", "=", self.partner.id]], ["signup_url"]
-        )
-        self.assertTrue(is_error)
-        self.assertIn("res.partner.signup_url is on the AI deny list", payload)
-
     def test_attachments_of_a_denied_binary_field_stay_out(self):
         employee = self.env["hr.employee"].create({"name": "AI Card Holder", "company_id": self.company.id})
         employee.id_card = b"QUkgaWQgY2FyZA=="
@@ -3237,7 +3276,7 @@ class TestAiDenyListPartnerCopies(AssistantCase):
             ["author_id:min,date:month", "author_id:min", False],
             "groups by a contact are sorted by its id, never by its name",
         )
-        # Odoo 17 sorts groups by a link's own order (a contact's name) and takes the smallest id of a group, its
+        # Odoo 18 sorts groups by a link's own order (a contact's name) and takes the smallest id of a group, its
         # own, as a sort key: the contacts in the order of their ids, whatever their names.
         zulu, alpha = self.env["res.partner"].create([{"name": "AI Zulu Author"}, {"name": "AI Alpha Author"}])
         messages = self.env["mail.message"].create(
@@ -3289,7 +3328,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         )
         employee = cls.env["hr.employee"].create({"name": "AI Costed Employee", "hourly_cost": 40})
         cls.project = cls.env["project.project"].create({"name": "AI Costs Project", "allow_timesheets": True})
-        cls.account = cls.project.analytic_account_id
+        cls.account = cls.project.account_id
         cls.timesheet = Line.create(
             {"name": "AI timesheet", "project_id": cls.project.id, "employee_id": employee.id, "unit_amount": 2}
         )
@@ -3300,7 +3339,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         )
         Line.create({"name": "AI plain line", "account_id": cls.plain_account.id, "amount": 150})
         cls.plain_project = cls.env["project.project"].create(
-            {"name": "AI Accounting Project", "analytic_account_id": cls.plain_account.id}
+            {"name": "AI Accounting Project", "account_id": cls.plain_account.id}
         )
 
     def setUp(self):
@@ -3375,7 +3414,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
                 own_domain = [tuple(term) if isinstance(term, list) else term for term in domain]
                 self.assertEqual(Line.search(own_domain), own_search, "Odoo's own reads the cost")
                 self.assertEqual(self._found_ids("account.analytic.line", domain), expected)
-        # Odoo 17 finds no account through its lines, linked by auto_account_id: a project's timesheets link them.
+        # Odoo 18 finds no account through its lines, linked by auto_account_id: a project's timesheets link them.
         domain = [["id", "=", self.project.id], ["timesheet_ids.amount", "<", 0]]
         Project = self.env["project.project"].with_user(self.accountant)
         self.assertEqual(Project.search([tuple(term) for term in domain]), self.project, "Odoo's own")
@@ -3456,13 +3495,13 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         service = Product.create(
             {
                 "name": "AI Timesheet Service",
-                "detailed_type": "service",
+                "type": "service",
                 "service_type": "timesheet",
                 "invoice_policy": "delivery",
                 "list_price": 100,
             }
         )
-        goods = Product.create({"name": "AI Goods", "detailed_type": "consu", "list_price": 100, "standard_price": 30})
+        goods = Product.create({"name": "AI Goods", "type": "consu", "list_price": 100, "standard_price": 30})
         Order = self.env["sale.order"]
         costed_order = Order.create(
             {
@@ -3509,11 +3548,13 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
             {row["id"]: row["margin"] for row in payload["records"]},
             {costed_order.id: EMPLOYEE_COST_LABEL, plain_order.id: plain_order.margin},
         )
+        # Odoo 18's report names its order by a reference
+        order_references = ["sale.order,%s" % order.id for order in orders]
         payload, is_error = self._search_read(
-            salesman, "sale.report", [["order_id", "in", orders.ids]], ["order_id", "margin"]
+            salesman, "sale.report", [["order_reference", "in", order_references]], ["order_reference", "margin"]
         )
         self.assertFalse(is_error, payload)
-        report_margins = {(row["order_id"][0], row["margin"]) for row in payload["records"]}
+        report_margins = {(int(row["order_reference"].split(",")[1]), row["margin"]) for row in payload["records"]}
         self.assertEqual(
             report_margins,
             {(costed_order.id, EMPLOYEE_COST_LABEL), (plain_order.id, plain_order.margin)},
@@ -3521,7 +3562,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         )
         for model, domain in (
             ("sale.order", [["id", "in", orders.ids]]),
-            ("sale.report", [["order_id", "in", orders.ids]]),
+            ("sale.report", [["order_reference", "in", order_references]]),
         ):
             with self.subTest(model=model):
                 content, is_error = self._call(
@@ -3595,7 +3636,9 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
 
     def test_an_employee_without_read_access_is_denied_access_whatever_the_terms(self):
         Report = self.env["timesheets.analysis.report"]
-        self.assertFalse(Report.with_user(self.employee).check_access_rights("read", raise_exception=False))
+        # Odoo 18 lets every employee read the report: the test takes the right away
+        self.env.ref("hr_timesheet.access_timesheets_analysis_report").perm_read = False
+        self.assertFalse(Report.with_user(self.employee).browse().has_access("read"))
         for domain in ([["id", "=", self.timesheet.id]], [["id", "=", 0]]):
             for tool, arguments in (
                 ("search_read", {"fields": ["id"], "limit": 0, "order": "amount"}),
@@ -3654,7 +3697,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         unbilled_project = self.env["project.project"].create(
             {"name": "AI Unbilled Project", "allow_timesheets": False}
         )
-        self.assertFalse(unbilled_project.analytic_account_id)
+        self.assertFalse(unbilled_project.account_id)
         costs = (
             "<p>The cost of the project is now at %s, for a revenue of none: /my/orders/7?access_token=made-up-%s</p>"
         )
@@ -3729,7 +3772,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         these = [["id", "in", updates.ids]]
         refusal = (
             "Not available: project.update.description sums employees' costs where"
-            " project_id.analytic_account_id.line_ids.employee_id names one, on the AI deny list: sort, group or"
+            " project_id.account_id.line_ids.employee_id names one, on the AI deny list: sort, group or"
             " aggregate by another field."
         )
         content, is_error = self._search_read(manager, "project.update", these, ["id"], order="description")
@@ -3791,7 +3834,7 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
             ("account.analytic.account", [["balance", "<", 100]]),
             ("account.analytic.account", ["!", ["credit", ">", 100]]),
             ("project.project", [["analytic_account_balance", "<", 100]]),
-            ("project.project", [["analytic_account_id.debit", ">", 0]]),
+            ("project.project", [["account_id.debit", ">", 0]]),
         ):
             with self.subTest(model=model, domain=domain):
                 content, is_error = self._search_read(self.accountant, model, domain, ["id"])
@@ -3804,9 +3847,12 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         content, is_error = self._search_read(self.accountant, "account.analytic.account", accounts, order="balance")
         self.assertEqual((content, is_error), (refusal, True))
         plain = [["id", "=", self.plain_account.id]]
-        with mute_logger("odoo.models"):
-            payload, is_error = self._search_read(self.accountant, "account.analytic.account", plain, order="balance")
-        self.assertFalse(is_error, "over accounts without a timesheet Odoo goes on, by its own order")
+        content, is_error = self._search_read(self.accountant, "account.analytic.account", plain, order="balance")
+        self.assertEqual(
+            (content, is_error),
+            ("The tool failed: account.analytic.account.balance cannot be sorted by: sort by a stored field.", True),
+            "over accounts without a timesheet, Odoo 18 sorts by no field it does not store",
+        )
         content, is_error = self._search_read(
             self.accountant,
             "project.project",
@@ -4306,7 +4352,7 @@ class TestAiDenyListMessageTexts(DenyListTextCase):
         execute = odoo.sql_db.Cursor.execute
 
         def logged_execute(cr, query, params=None, log_exceptions=True):
-            # Odoo 17 passes most statements as an SQL object, which holds its parameters
+            # Odoo 18 passes most statements as an SQL object, which holds its parameters
             statements.append(tuple(query.params) if isinstance(query, SQL) else params)
             return execute(cr, query, params, log_exceptions)
 
@@ -4475,7 +4521,7 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
                 )
 
     def test_a_complete_name_and_a_link_s_name_are_filtered_as_shown(self):
-        """Odoo 17 shows a contact by its complete_name, stored, where Odoo 16 stored its display_name."""
+        """Odoo 18 shows a contact by its complete_name, stored, where Odoo 16 stored its display_name."""
         token = "made-up-name-token-5e6f"
         Partner = self.env["res.partner"]
         raw_name = "AI Named /my/orders/7?access_token=%s" % token
@@ -4489,7 +4535,7 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
             self.employee,
             "res.partner",
             ["display_name", "ilike", token],
-            "res.partner.display_name is computed and cannot be searched: filter on complete_name.",
+            "res.partner.display_name is not filtered on: filter on complete_name.",
         )
         family = [["id", "in", (pasted | child).ids]]
         both = sorted((pasted | child).ids)
@@ -4512,7 +4558,7 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
         )
 
     def test_a_name_search_of_a_model_s_own_code_is_matched_as_odoo_matches_it(self):
-        # res.partner.category's name search, in its own code, matches the last part of a name as it reads.
+        # res.partner.category's name search, in its own code, matches a tag's own name and takes its child tags along.
         Category = self.env["res.partner.category"]
         parent = Category.create({"name": "AI Parent Tag"})
         child = Category.create({"name": "AI Child Tag", "parent_id": parent.id})
@@ -4521,9 +4567,10 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
         untagged = self.env["res.partner"].create({"name": "AI Untagged"})
         both = [["id", "in", (tagged_partner | untagged).ids]]
         for operator, value, expected in (
-            ("ilike", child.display_name, tagged_partner),
-            ("not ilike", child.display_name, untagged),
-            ("ilike", "AI Parent Tag", self.env["res.partner"]),
+            ("ilike", "AI Child Tag", tagged_partner),
+            ("not ilike", "AI Child Tag", untagged),
+            ("ilike", "AI Parent Tag", tagged_partner),
+            ("ilike", child.display_name, self.env["res.partner"]),
         ):
             domain = [*both, ["category_id", operator, value]]
             found = self._found(self.employee, "res.partner", domain)
@@ -4701,7 +4748,7 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
         if not self.env.registry.has_unaccent:
             self.skipTest("PostgreSQL's unaccent is not enabled")
         partner = self.env["res.partner"].create({"name": "AI Cafe Probe"})
-        # Odoo 17 unaccents the ilike operators only.
+        # Odoo 18 unaccents the ilike operators only.
         for operator, value, expected in (
             ("ilike", "ai café probe", partner.ids),
             ("=ilike", "AI Café%", partner.ids),
@@ -4864,19 +4911,21 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
             self.assertEqual(found, expected, (operator, value))
 
     def test_an_equals_entity_counts_as_equals_in_an_html_text_only(self):
-        self._skip_without("mail.template", "body_html")
+        # Odoo 18 sanitizes a mail template's body: a tip's description is an HTML text it keeps as written.
+        self._skip_without("digest.tip", "tip_description")
         token = "made-up-entity-token-8e9f"
-        template = self.env["mail.template"].create(
+        template = self.env["digest.tip"].create(
             {
-                "name": "AI Entity Template",
-                "model_id": self.env["ir.model"]._get_id("res.partner"),
-                "body_html": "<p>AI see /my/orders/7?access_token&#61;%s&amp;kept=1 and"
+                "name": "AI Entity Tip",
+                "tip_description": "<p>AI see /my/orders/7?access_token&#61;%s&amp;kept=1 and"
                 " /my/orders/8?access_token&#X3D;%s and /my/orders/9?access_token&Equals;%s</p>" % ((token,) * 3),
             }
         )
-        self.assertIn("access_token&#61;", template.body_html, "body_html is not sanitized: the entity stays")
+        self.assertIn(
+            "access_token&#61;", template.tip_description, "tip_description is not sanitized: the entity stays"
+        )
         shown = self._assert_filtered_as_shown(
-            self.administrator, "mail.template", template, "body_html", (token, token[:12], "kept=1", "AI see")
+            self.administrator, "digest.tip", template, "tip_description", (token, token[:12], "kept=1", "AI see")
         )
         self.assertNotIn(token, shown)
         self.assertIn("kept=1", shown, "&amp; still ends a token's value")
@@ -4886,7 +4935,8 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
         self.assertEqual(found, partner.ids)
 
     def test_a_character_reference_in_a_marker_counts_as_its_character_in_an_html_text_only(self):
-        self._skip_without("mail.template", "body_html")
+        # Odoo 18 sanitizes a mail template's body: a tip's description is an HTML text it keeps as written.
+        self._skip_without("digest.tip", "tip_description")
         forms = {
             "made-up-name-ref-1a2b": "/my/orders/7?access_tok&#101;n=%s",
             "made-up-path-ref-3c4d": "/survey&#47;%s/start",
@@ -4897,25 +4947,26 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
             "-tail-ref-1f2a": "/my/orders/5?access_token=made-up-val&#117;%s",
         }
         guarded = "made-up-guarded-kept"
-        template = self.env["mail.template"].create(
+        template = self.env["digest.tip"].create(
             {
-                "name": "AI Reference Template",
-                "model_id": self.env["ir.model"]._get_id("res.partner"),
-                "body_html": "".join("<p>AI ref %s</p>" % (url % value) for value, url in forms.items())
+                "name": "AI Reference Tip",
+                "tip_description": "".join("<p>AI ref %s</p>" % (url % value) for value, url in forms.items())
                 + "<p>AI ref /my/orders/6?access_token&#610;%s</p>" % guarded,
             }
         )
-        self.assertIn("access_tok&#101;n=", template.body_html, "body_html is not sanitized: the reference stays")
+        self.assertIn(
+            "access_tok&#101;n=", template.tip_description, "tip_description is not sanitized: the reference stays"
+        )
         shown = self._assert_filtered_as_shown(
-            self.administrator, "mail.template", template, "body_html", (*forms, guarded, "AI ref")
+            self.administrator, "digest.tip", template, "tip_description", (*forms, guarded, "AI ref")
         )
         for value in forms:
             self.assertNotIn(value, shown)
         self.assertIn(guarded, shown, "&#610; is no =")
         # A text whose only marker is written with a reference.
-        lone = template.copy({"body_html": "<p>AI lone /my/orders/7?access_tok&#101;n=made-up-lone-ref-2b3c</p>"})
+        lone = template.copy({"tip_description": "<p>AI lone /my/orders/7?access_tok&#101;n=made-up-lone-ref-2b3c</p>"})
         shown = self._assert_filtered_as_shown(
-            self.administrator, "mail.template", lone, "body_html", ("made-up-lone-ref-2b3c", "AI lone")
+            self.administrator, "digest.tip", lone, "tip_description", ("made-up-lone-ref-2b3c", "AI lone")
         )
         self.assertNotIn("made-up-lone-ref-2b3c", shown)
         partner = self.env["res.partner"].create({"name": "AI /my/orders/7?access_tok&#101;n=made-up-char-kept"})
@@ -5019,7 +5070,7 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
         self.assertNotIn(token, json.dumps(row))
 
     def test_an_analytic_distribution_is_filtered_by_its_accounts_and_never_grouped(self):
-        self._skip_without("account.analytic.distribution.model", "analytic_distribution_search")
+        self._skip_without("account.analytic.distribution.model", "distribution_analytic_account_ids")
         plan = self.env["account.analytic.plan"].create({"name": "AI Plan"})
         accountant = new_test_user(
             self.env, login="test_assistant_distribution", groups="base.group_user,analytic.group_analytic_accounting"
@@ -5093,7 +5144,7 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
             self.assertIn("is structured data (JSON)", content)
 
     def test_an_analytic_distribution_filtered_by_a_name_is_refused_where_the_accounts_name_search_reads_hidden(self):
-        self._skip_without("account.analytic.distribution.model", "analytic_distribution_search")
+        self._skip_without("account.analytic.distribution.model", "distribution_analytic_account_ids")
         plan = self.env["account.analytic.plan"].create({"name": "AI Plan"})
         accountant = new_test_user(
             self.env, login="test_assistant_distribution", groups="base.group_user,analytic.group_analytic_accounting"
@@ -5595,7 +5646,7 @@ class TestAiDenyListNames(DenyListTextCase):
             Model = self.env[model_name]
             if Model._abstract or Model._transient or tools._is_base_name_search(model_name):
                 continue
-            method = type(Model)._name_search
+            method = type(Model)._search_display_name
             source = os.path.realpath(inspect.getsourcefile(method))
             if model_name not in NAME_SEARCH_FIELDS and source.startswith(roots):
                 undeclared[model_name] = "%s:%s" % (source, inspect.getsourcelines(method)[1])
@@ -5703,7 +5754,7 @@ class TestAiDenyListNameCopies(DenyListTextCase):
 
     def _read_group(self, user, model_name, domain, groupby, measures, orderby, is_refused):
         """The payload or text of read_group, refused or not as `is_refused` says. An order by a field it does not
-        group by is checked first, then left out, as Odoo 16 ignored it and Odoo 17 refuses it."""
+        group by is checked first, then left out, as Odoo 16 ignored it and Odoo 18 refuses it."""
         content, is_error = self._call(
             user,
             "read_group",
@@ -5722,7 +5773,7 @@ class TestAiDenyListNameCopies(DenyListTextCase):
         with a subject of its own, one Odoo mailed without one, the notice of the activity assigned to the reader
         (setUp); and the partner's with a subject of its own. With a catchall, each one's reply_to quotes its record's
         name beside the company's (_notify_get_reply_to)."""
-        # Odoo 17 reads the catchall from the company's alias domain
+        # Odoo 18 reads the catchall from the company's alias domain
         alias_domain = self.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
         alias_domain = alias_domain or self.env["mail.alias.domain"].create({"name": "example.com"})
         alias_domain.catchall_alias = "ai-catchall"
@@ -6002,20 +6053,15 @@ class TestAiDenyListNameCopies(DenyListTextCase):
         )
         self.assertIn("@example.com", rows[composed.id]["reply_to"])
         self.assertIn("AI Assistant Acme", plain.reply_to)
-        text_names = ["subject", "description", "body", "preview"]
+        text_names = ["subject", "body", "preview"]
         payload, is_error = self._search_read(self.reader, "mail.message", [["id", "in", all_messages.ids]], text_names)
         self.assertFalse(is_error, payload)
         rows = {row["id"]: row for row in payload["records"]}
         self.assertIn('Document: "%s"' % DENIED_NAME_LABEL, rows[notice.id]["body"])
         self.assertEqual(
-            (rows[titled.id]["description"], rows[self.message.id]["description"]),
-            ("%s kickoff" % DENIED_NAME_LABEL, "AI note on the job"),
-        )
-        self.assertEqual(
             {name: rows[plain.id][name] for name in text_names},
             {
                 "subject": "AI partner subject",
-                "description": "AI partner subject",
                 "body": "AI partner note",
                 "preview": "AI partner note",
             },
@@ -6034,11 +6080,10 @@ class TestAiDenyListNameCopies(DenyListTextCase):
             (
                 "mail.mail",
                 mail,
-                ["subject", "description", "record_name", "reply_to"],
+                ["subject", "record_name", "reply_to"],
                 {
                     "display_name": mail_subject,
                     "subject": mail_subject,
-                    "description": mail_subject,
                     "record_name": DENIED_NAME_LABEL,
                     "reply_to": ", ".join(email_split(mailed.reply_to)),
                 },
@@ -6190,7 +6235,7 @@ class TestAiDenyListNameCopies(DenyListTextCase):
                 self.assertEqual(self._found(self.reader, model_name, [["id", "in", records.ids], term]), [])
 
     def test_a_copy_is_no_group_key_where_a_newer_row_the_reader_may_not_read_holds_one(self):
-        # mail.message checks access after its LIMIT, so a count of one sees only the newest row; Odoo 17 groups
+        # mail.message checks access after its LIMIT, so a count of one sees only the newest row; Odoo 18 groups
         # through the same check.
         hidden_job = self.env["hr.job"].create({"name": "AI Wombat Hidden Desk", "company_id": self.other_company.id})
         hidden_message = hidden_job.message_post(
@@ -6201,7 +6246,7 @@ class TestAiDenyListNameCopies(DenyListTextCase):
         self.assertEqual(self._found(self.reader, "mail.message", domain), self.plain_message.ids)
         for name in ("record_name", "subject"):
             with self.subTest(name):
-                # Odoo 17 groups mail.message through its search, which leaves the hidden row out: no group shows it.
+                # Odoo 18 groups mail.message through its search, which leaves the hidden row out: no group shows it.
                 content = self._read_group(self.reader, "mail.message", domain, [name], [], "", is_refused=False)
                 self.assertEqual([group["__count"] for group in content["groups"]], [1])
                 self._assert_no_job_name(content)

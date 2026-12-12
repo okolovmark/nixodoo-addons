@@ -30,25 +30,23 @@
                     <notebook>
                         <page string="Share log" name="share_log">
                             <field name="share_log_ids">
-                                <tree>
+                                <list>
                                     <field name="create_date" string="When"/>
                                     <field name="user_id"/>
                                     <field name="action" widget="badge" decoration-success="action == 'share'" decoration-muted="action == 'unshare'"/>
                                     <field name="target_user_id"/>
-                                </tree>
+                                </list>
                                 <kanban>
                                     <templates>
-                                        <t t-name="kanban-box">
-                                            <div class="oe_kanban_global_click">
-                                                <div class="o_kanban_record_top">
-                                                    <strong class="o_kanban_record_title"><field name="target_user_id"/></strong>
-                                                    <field name="action" widget="badge" decoration-success="action == 'share'" decoration-muted="action == 'unshare'"/>
-                                                </div>
-                                                <div class="o_kanban_record_bottom">
-                                                    <div class="oe_kanban_bottom_left"><field name="user_id"/></div>
-                                                    <div class="oe_kanban_bottom_right"><field name="create_date"/></div>
-                                                </div>
+                                        <t t-name="card">
+                                            <div class="d-flex justify-content-between gap-2">
+                                                <field name="target_user_id" class="fw-bold"/>
+                                                <field name="action" widget="badge" decoration-success="action == 'share'" decoration-muted="action == 'unshare'"/>
                                             </div>
+                                            <footer>
+                                                <field name="user_id"/>
+                                                <field name="create_date" class="ms-auto"/>
+                                            </footer>
                                         </t>
                                     </templates>
                                 </kanban>
@@ -67,14 +65,14 @@
         <field name="name">ai.report.view.tree</field>
         <field name="model">ai.report</field>
         <field name="arch" type="xml">
-            <tree create="false" edit="false">
+            <list create="false" edit="false">
                 <field name="name"/>
                 <field name="user_id"/>
                 <field name="data_date"/>
                 <field name="conclusions_date" optional="hide"/>
                 <field name="shared_user_ids" widget="many2many_tags" optional="show"/>
                 <field name="create_date" optional="hide"/>
-            </tree>
+            </list>
         </field>
     </record>
 
@@ -85,18 +83,12 @@
         <field name="arch" type="xml">
             <kanban create="false" class="o_kanban_mobile">
                 <templates>
-                    <t t-name="kanban-box">
-                        <div class="oe_kanban_global_click">
-                            <div class="o_kanban_record_top">
-                                <div class="o_kanban_record_headings">
-                                    <strong class="o_kanban_record_title"><field name="name"/></strong>
-                                </div>
-                            </div>
-                            <div class="o_kanban_record_bottom">
-                                <div class="oe_kanban_bottom_left"><field name="user_id"/></div>
-                                <div class="oe_kanban_bottom_right"><field name="data_date"/></div>
-                            </div>
-                        </div>
+                    <t t-name="card">
+                        <field name="name" class="fw-bold"/>
+                        <footer>
+                            <field name="user_id"/>
+                            <field name="data_date" class="ms-auto"/>
+                        </footer>
                     </t>
                 </templates>
             </kanban>
@@ -124,20 +116,20 @@
         <field name="name">ai.report.share.log.view.tree</field>
         <field name="model">ai.report.share.log</field>
         <field name="arch" type="xml">
-            <tree create="false" edit="false" delete="false">
+            <list create="false" edit="false" delete="false">
                 <field name="create_date" string="When"/>
                 <field name="report_name"/>
                 <field name="report_id" optional="hide"/>
                 <field name="user_id"/>
                 <field name="action" widget="badge" decoration-success="action == 'share'" decoration-muted="action == 'unshare'"/>
                 <field name="target_user_id"/>
-            </tree>
+            </list>
         </field>
     </record>
 
     <record id="ai_report_action" model="ir.actions.act_window">
         <field name="name">Reports</field>
         <field name="res_model">ai.report</field>
-        <field name="view_mode">tree,kanban,form</field>
+        <field name="view_mode">list,kanban,form</field>
     </record>
 </odoo>

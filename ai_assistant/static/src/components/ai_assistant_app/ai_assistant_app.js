@@ -1,15 +1,13 @@
-/** @odoo-module **/
-
 import { _t } from "@web/core/l10n/translation";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates";
 import { registry } from "@web/core/registry";
-import { useBus, useService } from "@web/core/utils/hooks";
+import { useService } from "@web/core/utils/hooks";
 import { Layout } from "@web/search/layout";
 import { getDefaultConfig } from "@web/views/view";
-import { CallbackRecorder, useSetupAction } from "@web/webclient/actions/action_hook";
+import { CallbackRecorder, useSetupAction } from "@web/search/action_hook";
 
 import { AiAssistantDraft } from "@ai_assistant/components/ai_assistant_draft/ai_assistant_draft";
 import {
@@ -20,7 +18,7 @@ import {
 import { useAiReportActions } from "@ai_assistant/components/ai_report_view/ai_report_actions";
 import { AiReportView } from "@ai_assistant/components/ai_report_view/ai_report_view";
 
-import { Component, onWillStart, useState, useSubEnv } from "@odoo/owl";
+import { Component, onWillDestroy, onWillStart, useState, useSubEnv } from "@odoo/owl";
 
 /**
  * The AI Assistant app: the employee's conversations, newest first, a
@@ -86,25 +84,26 @@ export class AiAssistantApp extends Component {
                 Object.assign(this.state, { conversationId: false, isListShown: true });
             }
         });
-        useBus(this.env.services.bus_service, "notification", ({ detail: notifications }) => {
+        const busService = this.env.services.bus_service;
+        const onDraft = ({ conversation_id, draft }) => this.showDraft(conversation_id, draft);
+        const onAnswer = ({ conversation_id, message }) => {
             // A refused asker may no longer read their conversations and reports: no reload to fail.
-            const isAnswered = ({ type, payload }) =>
-                type === APP_ANSWER_NOTIFICATION && !payload.message.is_refused;
-            for (const { type, payload } of notifications) {
-                if (type === APP_DRAFT_NOTIFICATION) {
-                    this.showDraft(payload.conversation_id, payload.draft);
-                }
+            if (message.is_refused) {
+                return;
             }
-            const answered = notifications.filter(isAnswered);
-            if (answered.length) {
-                this.loadConversations();
-                if (this.hasReports) {
-                    this.loadReports();
-                }
+            this.loadConversations();
+            if (this.hasReports) {
+                this.loadReports();
             }
-            if (answered.some(({ payload }) => payload.conversation_id === this.state.conversationId)) {
+            if (conversation_id === this.state.conversationId) {
                 this.state.draftVersion++;
             }
+        };
+        busService.subscribe(APP_DRAFT_NOTIFICATION, onDraft);
+        busService.subscribe(APP_ANSWER_NOTIFICATION, onAnswer);
+        onWillDestroy(() => {
+            busService.unsubscribe(APP_DRAFT_NOTIFICATION, onDraft);
+            busService.unsubscribe(APP_ANSWER_NOTIFICATION, onAnswer);
         });
     }
 

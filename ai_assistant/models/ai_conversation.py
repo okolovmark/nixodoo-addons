@@ -149,8 +149,8 @@ class AiConversation(models.Model):
     def unlink(self):
         """An AI Assistant conversation goes with its questions and answers: its owner deletes it to forget them.
         Ask AI exchanges stay, as their notes stay on the record."""
-        self.check_access_rights("unlink")
-        self.check_access_rule("unlink")
+        self.browse().check_access("unlink")
+        self.check_access("unlink")
         self.sudo().filtered(lambda conversation: conversation.assistant == "app").assistant_exchange_ids.unlink()
         return super().unlink()
 
@@ -302,8 +302,8 @@ class AiConversation(models.Model):
         with `owner` one of their own, and with `mode` one in that mode, False for the app itself. One in a mode
         also takes the mode's group."""
         self.ensure_one()
-        self.check_access_rights("read")
-        self.check_access_rule("read")
+        self.browse().check_access("read")
+        self.check_access("read")
         if self.assistant != "app" or (owner and self.user_id != self.env.user):
             raise AccessError(_("This is not one of your AI Assistant conversations."))
         if mode is not None and (self.assistant_mode or False) != mode:

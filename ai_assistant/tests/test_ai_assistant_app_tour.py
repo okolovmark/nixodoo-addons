@@ -46,7 +46,7 @@ class TestAiAssistantAppHttp(HttpCase):
         }.items():
             icp.set_param(f"ai_assistant.{key}", value)
         # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
-        # which Odoo 17 keeps on the company's alias domain.
+        # which Odoo 18 keeps on the company's alias domain.
         alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
         cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 
@@ -216,9 +216,7 @@ class TestAiAssistantAppHttp(HttpCase):
 
         self.authenticate(self.administrator.login, self.administrator.login)
         location = urlsplit(self.url_open(view_url, allow_redirects=False).headers["Location"])
-        self.assertEqual(location.path, "/web")
-        self.assertIn("model=ai.conversation", location.fragment.split("&"))
-        self.assertIn(f"id={conversation.id}", location.fragment.split("&"))
+        self.assertEqual(location.path, f"/odoo/ai.conversation/{conversation.id}", "Odoo 18's link of a record")
 
     def test_a_link_to_a_deleted_conversation_opens_the_app_on_its_list(self):
         conversation = self.env["ai.conversation"].sudo().create({"assistant": "app", "user_id": self.owner.id})

@@ -34,7 +34,7 @@
         <field name="name">ai.assistant.tool.call.view.tree</field>
         <field name="model">ai.assistant.tool.call</field>
         <field name="arch" type="xml">
-            <tree create="false" edit="false" decoration-warning="outcome == 'denied'" decoration-danger="outcome == 'error'">
+            <list create="false" edit="false" decoration-warning="outcome == 'denied'" decoration-danger="outcome == 'error'">
                 <field name="create_date"/>
                 <field name="user_id"/>
                 <field name="tool"/>
@@ -44,7 +44,7 @@
                 <field name="latency_ms" optional="show"/>
                 <field name="conversation_id" optional="hide"/>
                 <field name="arguments" optional="hide"/>
-            </tree>
+            </list>
         </field>
     </record>
 
@@ -55,26 +55,16 @@
         <field name="arch" type="xml">
             <kanban create="false" class="o_kanban_mobile">
                 <templates>
-                    <t t-name="kanban-box">
-                        <div class="oe_kanban_global_click">
-                            <div class="o_kanban_record_top">
-                                <div class="o_kanban_record_headings">
-                                    <strong class="o_kanban_record_title">
-                                        <field name="tool"/>
-                                    </strong>
-                                    <div><field name="model_name"/></div>
-                                </div>
-                                <field name="outcome" widget="badge" decoration-success="outcome == 'ok'" decoration-warning="outcome == 'denied'" decoration-danger="outcome == 'error'"/>
-                            </div>
-                            <div class="o_kanban_record_bottom">
-                                <div class="oe_kanban_bottom_left">
-                                    <field name="user_id"/>
-                                </div>
-                                <div class="oe_kanban_bottom_right">
-                                    <field name="create_date"/>
-                                </div>
-                            </div>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between gap-2">
+                            <field name="tool" class="fw-bold"/>
+                            <field name="outcome" widget="badge" decoration-success="outcome == 'ok'" decoration-warning="outcome == 'denied'" decoration-danger="outcome == 'error'"/>
                         </div>
+                        <field name="model_name"/>
+                        <footer>
+                            <field name="user_id"/>
+                            <field name="create_date" class="ms-auto"/>
+                        </footer>
                     </t>
                 </templates>
             </kanban>
@@ -104,6 +94,6 @@
     <record id="ai_assistant_tool_call_action" model="ir.actions.act_window">
         <field name="name">Tool Calls</field>
         <field name="res_model">ai.assistant.tool.call</field>
-        <field name="view_mode">tree,kanban,form</field>
+        <field name="view_mode">list,kanban,form</field>
     </record>
 </odoo>

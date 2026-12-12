@@ -1,13 +1,11 @@
-/** @odoo-module **/
-
 import { _t } from "@web/core/l10n/translation";
-import { RPCError } from "@web/core/network/rpc_service";
+import { RPCError } from "@web/core/network/rpc";
 import { patch } from "@web/core/utils/patch";
 import { Record } from "@web/model/relational_model/record";
-import { FetchRecordError } from "@web/model/relational_model/utils";
+import { FetchRecordError } from "@web/model/relational_model/errors";
 import { FormController } from "@web/views/form/form_controller";
 import { getDefaultConfig, View } from "@web/views/view";
-import { CallbackRecorder, useCallbackRecorder } from "@web/webclient/actions/action_hook";
+import { CallbackRecorder, useCallbackRecorder } from "@web/search/action_hook";
 
 import {
     Component,
@@ -34,7 +32,7 @@ function draftReadRefusal(error) {
         return null;
     }
     const { cause } = error;
-    // Odoo 17's model raises this on a record it reads no more.
+    // Odoo 18's model raises this on a record it reads no more.
     if (cause instanceof FetchRecordError) {
         return "";
     }
@@ -178,7 +176,7 @@ export class AiAssistantDraft extends Component {
                     Promise.reject(error);
                 }
             });
-            // Odoo 17's _askChanges applies a typed date too, which then marks the record dirty.
+            // Odoo 18's _askChanges applies a typed date too, which then marks the record dirty.
             if (this.isIdle && this.isClean) {
                 this.showForm(props);
             }
@@ -286,10 +284,12 @@ export class AiAssistantDraft extends Component {
                 resId: props.draft.id,
                 preventCreate: true,
                 display: { controlPanel: { "top-right": false, "bottom-right": false } },
-                saveRecord: (record, params) => this.runSave(() => record.save(params)),
+                // Odoo 18's beforeLeave saves through the form's save, which calls this: inside the pane's save that
+                // runs, the write runs in it.
+                saveRecord: (record, params) => this.saveRecord(() => record.save(params)),
                 onSave: () => this.onFormSettled(),
                 onDiscard: () => this.onFormSettled(),
-                // Odoo 17's View takes the callback recorders from its props, not from the env
+                // Odoo 18's View takes the callback recorders from its props, not from the env
                 __beforeLeave__: this.formCallbacks,
             },
             onLoaded: () => this.onFormLoaded(form),
@@ -301,7 +301,7 @@ export class AiAssistantDraft extends Component {
     /** Apply the text typed in the form that its record does not hold yet, as Odoo's own pager does before it
      * saves: the form's beforeLeave reads the record's changes without asking the fields for theirs. */
     applyInput() {
-        // Odoo 17 asks the fields of each form's model on that model's own bus
+        // Odoo 18 asks the fields of each form's model on that model's own bus
         return Promise.all([...this.controllers].map(({ model }) => model._askChanges()));
     }
 

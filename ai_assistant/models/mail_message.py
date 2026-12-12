@@ -1,21 +1,21 @@
-from odoo import models
+from odoo import api, models
 
 
 class MailMessage(models.Model):
     _inherit = "mail.message"
 
-    def _validate_access_for_current_persona(self, operation):
-        """A reaction on the AI Assistant's answer to the reacting employee's own question is its feedback: it
-        needs a read of the message alone, also on a record they may only read. Odoo 17 calls this for reactions
-        only, before it writes the reaction in sudo."""
-        if operation == "write" and len(self) == 1 and not self.env.su and self._is_own_ai_answer():
-            self.check_access_rights("read")
-            self.check_access_rule("read")
-            return True
-        return super()._validate_access_for_current_persona(operation)
+    @api.model
+    def _get_reactable(self, message_id, **kwargs):
+        """The message the current user reacts on: as Odoo 18's reaction route finds it, with the create access to it,
+        or the AI Assistant's answer to the user's own question, whose reaction is their feedback and needs a read of
+        the message alone, also on a record they may only read."""
+        message = self.browse(message_id).exists()
+        if message and not self.env.su and message._is_own_ai_answer() and message.has_access("read"):
+            return message
+        return self._get_with_access(message_id, "create", **kwargs)
 
-    def _message_reaction(self, content, action):
-        result = super()._message_reaction(content, action)
+    def _message_reaction(self, content, action, partner, guest, store=None):
+        result = super()._message_reaction(content, action, partner, guest, store)
         self.env["ai.assistant.exchange"]._ask_ai_feedback_changed(self)
         return result
 

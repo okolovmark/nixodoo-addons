@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <t t-name="ai_assistant.AiAssistantPanel" owl="1">
+    <t t-name="ai_assistant.AiAssistantPanel">
         <div class="offcanvas-backdrop fade show" t-on-click="props.close"/>
         <!-- One panel at most is open (a single main component), so its title's id is unique. It keeps the focus
              and has a backdrop: modal to a screen reader too. -->
@@ -36,7 +36,7 @@
         </div>
     </t>
 
-    <t t-name="ai_assistant.AiAssistantPanelContainer" owl="1">
+    <t t-name="ai_assistant.AiAssistantPanelContainer">
         <AiAssistantPanel t-if="state.isOpen" screen="state.screen" close="() => panel.close()"/>
     </t>
 

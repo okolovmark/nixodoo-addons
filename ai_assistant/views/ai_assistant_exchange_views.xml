@@ -47,11 +47,11 @@
                     </group>
                     <group string="New answers" name="new_answers" invisible="reply_ids == []">
                         <field name="reply_ids" nolabel="1" colspan="2">
-                            <tree>
+                            <list>
                                 <field name="create_date"/>
                                 <field name="state" widget="badge" decoration-success="state == 'answered'" decoration-warning="state == 'pending'" decoration-danger="state == 'unavailable'"/>
                                 <field name="review_state" widget="badge" decoration-success="review_state == 'fixed'" decoration-muted="review_state == 'dismissed'"/>
-                            </tree>
+                            </list>
                         </field>
                     </group>
                     <group string="Answered by" name="answered_by">
@@ -84,7 +84,7 @@
         <field name="name">ai.assistant.exchange.view.tree</field>
         <field name="model">ai.assistant.exchange</field>
         <field name="arch" type="xml">
-            <tree create="false" edit="false" decoration-danger="feedback == 'down'" decoration-muted="state == 'unavailable'">
+            <list create="false" edit="false" decoration-danger="feedback == 'down'" decoration-muted="state == 'unavailable'">
                 <header>
                     <button name="action_mark_fixed" string="Fixed" type="object" groups="base.group_system"/>
                     <button name="action_dismiss" string="Dismiss" type="object" groups="base.group_system"/>
@@ -105,7 +105,7 @@
                 <field name="output_tokens" optional="hide"/>
                 <field name="latency_ms" optional="hide"/>
                 <field name="conversation_id" optional="hide"/>
-            </tree>
+            </list>
         </field>
     </record>
 
@@ -116,27 +116,19 @@
         <field name="arch" type="xml">
             <kanban create="false" class="o_kanban_mobile">
                 <templates>
-                    <t t-name="kanban-box">
-                        <div class="oe_kanban_global_click">
-                            <div class="o_kanban_record_top">
-                                <div class="o_kanban_record_headings">
-                                    <strong class="o_kanban_record_title">
-                                        <field name="question"/>
-                                    </strong>
-                                    <div><field name="res_model"/></div>
-                                </div>
-                                <field name="state" widget="badge" decoration-success="state == 'answered'" decoration-warning="state == 'pending'" decoration-danger="state == 'unavailable'"/>
-                            </div>
-                            <div class="o_kanban_record_bottom">
-                                <div class="oe_kanban_bottom_left">
-                                    <field name="user_id"/>
-                                </div>
-                                <div class="oe_kanban_bottom_right">
-                                    <field name="feedback"/>
-                                    <field name="review_state" widget="badge" decoration-success="review_state == 'fixed'" decoration-muted="review_state == 'dismissed'"/>
-                                </div>
-                            </div>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between gap-2">
+                            <field name="question" class="fw-bold"/>
+                            <field name="state" widget="badge" decoration-success="state == 'answered'" decoration-warning="state == 'pending'" decoration-danger="state == 'unavailable'"/>
                         </div>
+                        <field name="res_model"/>
+                        <footer>
+                            <field name="user_id"/>
+                            <div class="d-flex gap-2 ms-auto">
+                                <field name="feedback"/>
+                                <field name="review_state" widget="badge" decoration-success="review_state == 'fixed'" decoration-muted="review_state == 'dismissed'"/>
+                            </div>
+                        </footer>
                     </t>
                 </templates>
             </kanban>
@@ -172,13 +164,13 @@
     <record id="ai_assistant_exchange_action" model="ir.actions.act_window">
         <field name="name">Assistant Answers</field>
         <field name="res_model">ai.assistant.exchange</field>
-        <field name="view_mode">tree,kanban,form</field>
+        <field name="view_mode">list,kanban,form</field>
     </record>
 
     <record id="ai_assistant_exchange_action_to_review" model="ir.actions.act_window">
         <field name="name">To Review</field>
         <field name="res_model">ai.assistant.exchange</field>
-        <field name="view_mode">tree,kanban,form</field>
+        <field name="view_mode">list,kanban,form</field>
         <field name="context">{'search_default_to_review': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No answer to review</p>
