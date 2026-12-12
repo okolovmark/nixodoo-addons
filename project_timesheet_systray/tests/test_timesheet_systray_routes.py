@@ -72,7 +72,7 @@ class TestTimesheetSystrayRoutesOverHttp(HttpCase, TimesheetSystrayCase):
     def _turn_timesheets_off(self, project):
         """Off after the project got its analytic account: the start route can still log time on it."""
         project.allow_timesheets = False
-        self.assertTrue(project.analytic_account_id)
+        self.assertTrue(project.account_id)
         self.env.flush_all()
 
     def test_the_routes_answer_a_signed_in_user_only(self):
@@ -284,7 +284,7 @@ class TestTimesheetSystrayRoutesOverHttp(HttpCase, TimesheetSystrayCase):
 
         def follow_then_archive_the_analytic_account(task_to_follow, *args, **kwargs):
             follow(task_to_follow, *args, **kwargs)
-            task.project_id.analytic_account_id.active = False
+            task.project_id.account_id.active = False
 
         with patch.object(
             TaskModel, "message_subscribe", autospec=True, side_effect=follow_then_archive_the_analytic_account
@@ -654,9 +654,11 @@ class TestTimesheetSystrayRoutesOverHttp(HttpCase, TimesheetSystrayCase):
         for cids, is_task_readable in (
             (None, False),
             (str(company.id), False),
-            ("%s,%s" % (company.id, other_company.id), True),
+            # Odoo 18's company service joins them by "-"
+            ("%s-%s" % (company.id, other_company.id), True),
             (str(other_company.id), True),
-            ("%s,0" % other_company.id, False),
+            ("%s-0" % other_company.id, False),
+            ("%s,%s" % (company.id, other_company.id), False),
         ):
             with self.subTest(cids=cids):
                 if cids:
