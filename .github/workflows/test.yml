@@ -30,7 +30,7 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     container:
-      image: ghcr.io/oca/oca-ci/py3.12-odoo18.0:latest
+      image: ghcr.io/oca/oca-ci/py3.10-odoo18.0:latest
       # an init as PID 1 reaps the processes a closed browser leaves behind: without one
       # they stay zombies, and Odoo logs a WARNING after every browser test
       options: --init
@@ -67,7 +67,7 @@ jobs:
   test-deny-list-extras:
     runs-on: ubuntu-22.04
     container:
-      image: ghcr.io/oca/oca-ci/py3.12-odoo18.0:latest
+      image: ghcr.io/oca/oca-ci/py3.10-odoo18.0:latest
       # an init as PID 1 reaps the processes a closed browser leaves behind: without one
       # they stay zombies, and Odoo logs a WARNING after every browser test
       options: --init
