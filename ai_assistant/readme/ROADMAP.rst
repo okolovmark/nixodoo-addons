@@ -35,7 +35,7 @@
   closed as *Unavailable* without a note on the record: only the asker learns
   of it, from a notification shown while they have Odoo open.
 * An AI report page holds no images, SVG, links or fonts of its own, and
-  its charts are those of Chart.js 4.4.1.
+  its charts are those of Chart.js 4.4.5.
 * A URL token is recognised as a parameter whose name ends in ``token``,
   a portal link's ``hash`` beside its ``pid``, or the rest of a URL past a
   path of ``_url_token_paths``: a token under another parameter name or
@@ -82,10 +82,12 @@
   Odoo's copies of such a name, and its occurrences in a message's texts,
   are masked by the current name of the record a row names and of the
   records it links directly: see *Known limits of masked names* below.
-* Not in this version, as Odoo 18 has no such data: product feeds and a
-  live chat's member history. Odoo 18 keeps one link preview per message
-  and URL, so no preview is left out past a number of messages.
-* Odoo 18 data the deny list does not cover: the names a scheduled
+* No entry of the deny list names Odoo 19's product feeds
+  (``product.feed``) or a live chat's member history
+  (``im_livechat.channel.member.history``): they go by its general rules.
+  No link preview of a message shown is left out past a number of
+  messages.
+* Odoo 19 data the deny list does not cover: the names a scheduled
   message's subject and body hold (``mail.scheduled.message``, left out
   with its record) are not masked as a posted message's are. A message's
   translation (``mail.message.translation``,
@@ -113,11 +115,13 @@
 
 **Known limits of masked names**
 
-* A former name of a record, after a rename, is matched only where it is
-  the message's own ``record_name``; a text that holds it otherwise keeps
-  it. An activity's notice keeps no ``record_name`` and takes its subject
-  from the activity's copy of the name, so it keeps a denied code the record
-  has since lost.
+* A former name of a record, after a rename, is not matched: Odoo 19
+  stores no ``record_name`` to find it by. A message's subject and body,
+  written while the record's name showed a denied value, as a code the
+  record has since lost, keep that value once the name changes.
+* A text Odoo computes from a masked name shows that name: an employee's
+  ``job_title``, computed from the job's name, which Odoo 19 also tracks in
+  the employee's chatter.
 * The name of a record the message's record linked when the message was
   written, and links no longer, stays.
 * A name reached through lines stays, as an order line's product in the
