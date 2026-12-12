@@ -19,7 +19,7 @@ from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.osv import expression
 from odoo.tests import TransactionCase, new_test_user, tagged
-from odoo.tools import SQL, email_split, html2plaintext, mute_logger, remove_accents
+from odoo.tools import SQL, email_split, html2plaintext, html_sanitize, mute_logger, remove_accents
 
 from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     ACCESS_DENIED_TEXT,
@@ -33,6 +33,7 @@ from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     FIND_MODELS_MAX_FIELDS,
     FIND_MODELS_MAX_MODELS,
     FIND_MODELS_MAX_WORDS,
+    HTML5_REFERENCES,
     MASKED_HTML_TEXT,
     MESSAGE_MAX_CHARS,
     MESSAGE_RECORD_LINK_PATTERN,
@@ -4457,22 +4458,29 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
 
     def test_html2plaintext_decodes_character_references_as_the_html_token_patterns_read_them(self):
         """The decodings of the installed lxml that the HTML token patterns (html_reference_pattern,
-        HTML_VALUE_REFERENCE, HTML_RUN_REFERENCE) mirror in SQL. An upgrade that decodes one otherwise must update the
-        patterns with it, or a filter would read a text otherwise than the tools show it."""
-        for reference, shown in (
-            ("&eacute", "a&eacuteb"),
-            ("&eacute;", "aéb"),
-            ("&#0;", "ab"),
-            ("&#128;", "a\x80b"),
-            ("&#130;", "a\x82b"),
-            ("&#150;", "a\x96b"),
-            ("&#159;", "a\x9fb"),
-            ("&#x80;", "a\x80b"),
-            ("&#x9f;", "a\x9fb"),
-            ("&#61", "a=b"),
+        HTML_VALUE_REFERENCE, HTML_RUN_REFERENCE) mirror in SQL: up to lxml 5, or as HTML5 does from lxml 6
+        (HTML5_REFERENCES), a legacy named reference without its ";" then decoded too. A numeric reference to no
+        character, or to one HTML5 maps to another, runs on in a value either way. An upgrade that decodes one
+        otherwise must update the patterns with it, or a filter would read a text otherwise than the tools show it."""
+        for reference, shown, html5_shown in (
+            ("&eacute", "a&eacuteb", "a\N{LATIN SMALL LETTER E WITH ACUTE}b"),
+            ("&eacute;", "a\N{LATIN SMALL LETTER E WITH ACUTE}b", None),
+            ("&amp", "a&ampb", "a&b"),
+            ("&lt", "a&ltb", "a<b"),
+            ("&ltimes;", "a&ltimes;b", "a\N{LEFT NORMAL FACTOR SEMIDIRECT PRODUCT}b"),
+            ("&Amp", "a&Ampb", None),
+            ("&#0;", "ab", "a\ufffdb"),
+            ("&#128;", "a\x80b", "a\N{EURO SIGN}b"),
+            ("&#130;", "a\x82b", "a\N{SINGLE LOW-9 QUOTATION MARK}b"),
+            ("&#150;", "a\x96b", "a\N{EN DASH}b"),
+            ("&#159;", "a\x9fb", "a\N{LATIN CAPITAL LETTER Y WITH DIAERESIS}b"),
+            ("&#x80;", "a\x80b", "a\N{EURO SIGN}b"),
+            ("&#x9f;", "a\x9fb", "a\N{LATIN CAPITAL LETTER Y WITH DIAERESIS}b"),
+            ("&#61", "a=b", None),
         ):
             with self.subTest(reference=reference):
-                self.assertEqual(html2plaintext("<p>a%sb</p>" % reference), shown)
+                expected = html5_shown if HTML5_REFERENCES and html5_shown is not None else shown
+                self.assertEqual(html2plaintext("<p>a%sb</p>" % reference), expected)
 
     def test_url_tokens_in_a_record_s_own_text_are_redacted_wherever_the_tools_show_it(self):
         token = "made-up-name-token-1a2b"
@@ -4868,6 +4876,7 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
             *("tok&#101;n", "/surv&#101;y/", "p&#105;d", "h&#x61;sh", "&#37;3D", "%&#51;D", "&NonBreakingSpace;"),
             *("&#38", "&#x26", "&#038", "&#63", "&#63;", "&#37;26", "%26", "&#35", "&num;", "&quest;", "1", ";hash="),
             *("&#49;", "&#123", "&#32;", "&#9;", "&#10;", "&#13;", "&#x20;", "&ensp;", "&#12288;", FILTER_TOKEN),
+            *("&amp", "&AMP", "&lt", "&ltimes;", "&nbsp", "&quot", "&eacute", "&not", "&ampx;", "&Amp"),
         )
         rng = random.Random(11)
         texts = [*cases, *("".join(rng.choice(units) for _ in range(rng.randint(2, 14))) for _ in range(6000))]
@@ -4890,6 +4899,33 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
                 [tools._without_url_tokens(text, is_html=True, replacement=replacement) for text in texts],
                 repr(replacement),
             )
+
+    def test_a_legacy_reference_without_its_semicolon_ends_a_token_s_value_where_the_text_shown_does(self):
+        # Decoded where lxml decodes as HTML5 does (HTML5_REFERENCES): to a character that ends a value or not. Else
+        # shown as written, its "&" ending the value. "&ltimes;" is a reference of its own, not "&lt" then "imes;".
+        ends = ("&amp", "&ampx", "&AMP", "&lt", "&gtx", "&quot", "&nbsp")
+        decoded = ("&eacute", "&eacutex", "&copy9", "&notit")
+        runs_on = ("&ltimes;", "&eacute;")
+        references = (*ends, *decoded, *runs_on)
+        partners = self.env["res.partner"].create(
+            [{"name": "AI Legacy %s" % index} for index in range(len(references))]
+        )
+        for index, (reference, partner) in enumerate(zip(references, partners)):
+            # Written past the sanitizer, which decodes references.
+            self.env.cr.execute(
+                "UPDATE res_partner SET comment = %s WHERE id = %s",
+                [
+                    "<p>AI legacy /my/7?access_token=made-up-legacy-%s%sai-tail-%s</p>" % (index, reference, index),
+                    partner.id,
+                ],
+            )
+        partners.invalidate_recordset(["comment"])
+        for index, (reference, partner) in enumerate(zip(references, partners)):
+            self.assertIn(reference, partner.comment)
+            secret, tail = "made-up-legacy-%s" % index, "ai-tail-%s" % index
+            shown = self._assert_filtered_as_shown(self.employee, "res.partner", partner, "comment", (secret, tail))
+            ending = reference in ends or (reference in decoded and not HTML5_REFERENCES)
+            self.assertEqual((secret in shown, tail in shown), (False, ending), (reference, shown))
 
     def test_a_reference_to_a_space_or_a_hash_ends_a_token_s_value_in_an_html_text(self):
         ends = ("&#32;", "&#x20;", "&#9;", "&#10;", "&#35;", "&num;", "&ensp;", "&NonBreakingSpace;", "&#12288;")
@@ -5343,10 +5379,16 @@ class TestAiDenyListRecordTexts(DenyListTextCase):
             self._assert_refused(
                 self.employee, "res.partner", [name, operator, value], "holds the control character U+0001"
             )
-        # Odoo's sanitizer drops it from an HTML value it compares otherwise than given.
-        self.assertEqual(
-            self._found(self.employee, "res.partner", [["id", "=", partner.id], ["comment", "=", "AI\x01"]]), []
-        )
+        # Odoo's sanitizer drops it from an HTML value it compares otherwise than given, but from lxml 6 on, which
+        # keeps it: the value is refused then.
+        if "\x01" in html_sanitize("AI\x01"):
+            self._assert_refused(
+                self.employee, "res.partner", ["comment", "=", "AI\x01"], "holds the control character U+0001"
+            )
+        else:
+            self.assertEqual(
+                self._found(self.employee, "res.partner", [["id", "=", partner.id], ["comment", "=", "AI\x01"]]), []
+            )
 
     def test_a_like_value_s_runs_are_read_as_unaccent_reads_them(self):
         if not self.env.registry.has_unaccent:
