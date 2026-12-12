@@ -58,9 +58,6 @@ tasks get keys, such as ``PROJ-12``, that name them and open them by link.
 * A **Technical Solution** tab with the Questions list and the Solution,
   shown to project users on the tasks of a project flagged **AI-driven
   Project**.
-* Assignment notifications honour the ``mail_auto_subscribe_no_notify``
-  context, so an account without an email address (an RPC service account)
-  can assign tasks without failing.
 
 **Checklist** (``project.task.checklist.item``)
 

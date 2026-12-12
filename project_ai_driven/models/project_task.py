@@ -803,17 +803,3 @@ class ProjectTask(models.Model):
         user_done_task_ids = user_task_ids.filtered(lambda x: x.state == "done")
         return (len(user_done_task_ids) / len(user_task_ids)) * 100
 
-    @api.model
-    def _task_message_auto_subscribe_notify(self, users_per_task):
-        """Honour mail_auto_subscribe_no_notify for assignment notifications.
-
-        Core project calls this directly from create()/write() on assignment,
-        bypassing the mail_auto_subscribe_no_notify guard that mail.thread
-        applies to its generic path. Without the guard, an email-less user
-        (e.g. an RPC service account) can never assign tasks: message_notify
-        raises "Unable to send message, please configure the sender's email
-        address" before any context flag is consulted.
-        """
-        if self.env.context.get("mail_auto_subscribe_no_notify"):
-            return None
-        return super()._task_message_auto_subscribe_notify(users_per_task)
