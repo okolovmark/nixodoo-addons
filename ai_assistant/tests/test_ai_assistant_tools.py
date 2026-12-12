@@ -3283,12 +3283,12 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         reader_group = (
             "account.group_account_readonly" if "account.move" in cls.env else "analytic.group_analytic_accounting"
         )
-        # Odoo 17 shows an accountant the lines of no project alone: the timesheets take a timesheet group
+        # Odoo 17's account shows an accountant the lines of no project alone: the timesheets take a
+        # timesheet group there (without account, no rule of a group of theirs restricts the lines)
+        if "account.move" in cls.env:
+            reader_group += ",hr_timesheet.group_hr_timesheet_approver"
         cls.accountant = new_test_user(
-            cls.env,
-            login="test_assistant_costs",
-            groups="base.group_user,hr_timesheet.group_hr_timesheet_approver,%s" % reader_group,
-            company_id=cls.company.id,
+            cls.env, login="test_assistant_costs", groups="base.group_user,%s" % reader_group, company_id=cls.company.id
         )
         employee = cls.env["hr.employee"].create({"name": "AI Costed Employee", "hourly_cost": 40})
         cls.project = cls.env["project.project"].create({"name": "AI Costs Project", "allow_timesheets": True})
@@ -3432,13 +3432,18 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
     def test_the_timesheet_attendance_report_s_costs_are_denied_and_its_hours_kept(self):
         if "hr.timesheet.attendance.report" not in self.env:
             self.skipTest("hr_timesheet_attendance is not installed")
-        # the report is read by timesheet users, as the accountant here
-        tools = self._tools(self.accountant)
+        # the report is read by timesheet users
+        reader = new_test_user(
+            self.env,
+            login="test_assistant_attendance",
+            groups="base.group_user,hr_timesheet.group_hr_timesheet_approver",
+        )
+        tools = self._tools(reader)
         Report = self.env["hr.timesheet.attendance.report"]
         costs = ("timesheets_cost", "attendance_cost", "cost_difference")
         for name in costs:
             self.assertTrue(tools._denied_field(Report._fields[name]), name)
-            content, is_error = self._search_read(self.accountant, Report._name, [[name, "!=", 0]], ["date"])
+            content, is_error = self._search_read(reader, Report._name, [[name, "!=", 0]], ["date"])
             self.assertTrue(is_error, name)
             self.assertIn("%s.%s is on the AI deny list" % (Report._name, name), content)
         hours = ["total_timesheet", "total_attendance", "total_difference"]
