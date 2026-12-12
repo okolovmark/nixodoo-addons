@@ -10,7 +10,6 @@ PLANNED_DATE_FIELDS = ("planned_date_start", "planned_date_end")
 # The fields of the plan the Deadline follows, and the field each records.
 DEADLINE_PLAN_SOURCES = {"date_deadline_planned_end": "planned_date_end", "date_deadline_project_id": "project_id"}
 DEADLINE_PLAN_FIELDS = tuple(DEADLINE_PLAN_SOURCES)
-# The fields whose write this module acts on, on each task of the recurrence the write reaches too.
 
 
 def local_datetime(utc_datetime, tz_name):
@@ -246,8 +245,8 @@ class Task(models.Model):
     def _init_deadline_plan_columns(self):
         """Create a missing column of the plan the Deadline follows in SQL, filled with the current
         plan of every task: added by the ORM, it would be computed on every task and align the
-        Deadlines of closed ones. The install hook and the update migration record the plan again
-        after the roll-up, then align the open tasks."""
+        Deadlines of closed ones. The install hook records the plan again after the roll-up, then
+        aligns the open tasks."""
         for field_name, source_name in DEADLINE_PLAN_SOURCES.items():
             if not column_exists(self.env.cr, self._table, field_name):
                 create_column(self.env.cr, self._table, field_name, self._fields[field_name].column_type[1])
