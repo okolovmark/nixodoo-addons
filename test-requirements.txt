@@ -5,3 +5,6 @@ odoo-addon-queue_job>=19.0dev,<19.1dev
 odoo-addon-report_xlsx>=19.0dev,<19.1dev
 anthropic==1.11.0
 httpx2==2.3.0
+# Odoo 19's own pin for Python 3.10, which the OCA image ships as 6.x: libxml2 2.14 decodes character
+# references and control characters otherwise than the ai_assistant deny list and report page expect
+lxml==4.8.0 ; python_version <= '3.10'
