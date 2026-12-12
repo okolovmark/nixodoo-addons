@@ -10,11 +10,11 @@ Projects
 * Tick **AI-driven Project** on a project for the Deadline of its tasks to
   follow their planned end (see Usage). Ticking it changes no Deadline:
   each task follows from the next change of its planned end. Installing
-  the module, or updating it to 16.0.1.1.0, sets the Deadline of the open
-  tasks (stage not folded, not archived) of AI-driven projects that have a
-  planned end to the day of that end, without changing their last-updated
-  date, in the time zone of the first active assignee who has a valid one,
-  else of the user who last changed the task if still active, else UTC.
+  the module sets the Deadline of the open tasks (stage not folded, not
+  archived) of AI-driven projects that have a planned end to the day of
+  that end, without changing their last-updated date, in the time zone of
+  the first active assignee who has a valid one, else of the user who last
+  changed the task if still active, else UTC.
   Closed and archived tasks keep their Deadline until their planned end
   changes.
 
@@ -51,7 +51,8 @@ Who opens which team in those two modes follows the user's employee:
 * **View by Department**: a department the user's employee belongs to, or
   one it is the *Manager* of.
 * A user with **Timesheets: User: all timesheets** (Administrator includes
-  it) or **Employees: Officer** opens every manager and every department.
+  it) or **Employees: Officer: Manage all employees** opens every manager
+  and every department.
   So does every **Project / Administrator**: Odoo gives project
   administrators the first of these rights.
 * In every case, whatever the company rules of employees and departments,
@@ -100,6 +101,6 @@ for them to see their team.
 
 Gantt chart: dependencies can be linked and lags edited by users with write
 access to the dependent task. Only **Project / Administrator** can save a
-baseline, and needs write access to the project. Project managers can read
-dependency lags and manage baselines directly; project users reach them only
-through the Gantt chart.
+baseline, and needs write access to the project. Project administrators can
+read dependency lags and manage baselines directly; project users reach
+them only through the Gantt chart.
