@@ -457,7 +457,7 @@ class ImageMover:
             return None
 
     def _check_image_decodes(self, attachments, values):
-        """Raise where core cannot decode an image of a type it resizes: Odoo 17
+        """Raise where core cannot decode an image of a type it resizes: Odoo 18
         logs the failure and stores the data as it came, where Odoo 16 refused
         the attachment.
         """

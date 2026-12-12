@@ -6,8 +6,8 @@ from odoo.tools.template_inheritance import apply_inheritance_specs
 from ..hooks import MODULE
 from .common import ProjectAiDrivenCommon
 
-VIEW_TAGS = ("form", "tree", "kanban", "calendar")
-# the title's star is a priority_switch in Odoo 17
+VIEW_TAGS = ("form", "list", "kanban", "calendar")
+# the title's star is a priority_switch in Odoo 18
 STARS = "//field[@name='priority'][@widget='priority' or @widget='priority_switch']"
 TITLE_STAR = "//div[hasclass('oe_title')]//field[@name='priority']"
 FORM_STAR_ANCHOR = "//sheet//field[@name='priority'][not(ancestor::field)]"
@@ -91,6 +91,22 @@ class TestTaskViews(TransactionCase):
         )
         size_field = self.env["project.task"].fields_get(["tshirt_estimate"])["tshirt_estimate"]
         self.assertEqual((size.get("string"), size_field["string"], size_field["readonly"]), (None, "Size", True))
+
+    def test_the_form_applies_after_a_view_of_default_priority_installed_later(self):
+        """hr_timesheet replaces the form's first allocated_hours in a group, which the Estimate would be were
+        the form applied before hr_timesheet's: it is applied after it, whichever module is installed first."""
+        core_form = self.env.ref("project.view_task_form2")
+        installed_later = self.env["ir.ui.view"].create(
+            {
+                "name": "project.task.form.installed_later",
+                "model": "project.task",
+                "inherit_id": core_form.id,
+                "arch": "<xpath expr='//sheet' position='inside'><div class='o_installed_later'/></xpath>",
+            }
+        )
+        applied = list(core_form._get_inheriting_views())
+        own_form = self.env.ref("project_ai_driven.view_task_form2_common")
+        self.assertGreater(applied.index(own_form), applied.index(installed_later))
 
     def test_estimate_is_editable_wherever_the_form_shows_it(self):
         """The web client saves a field by the modifiers of its last node on the

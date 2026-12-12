@@ -1,7 +1,7 @@
 from lxml import etree
 
 from odoo import Command
-from odoo.tests.common import Form, TransactionCase, tagged
+from odoo.tests import Form, TransactionCase, tagged
 
 from ..hooks import MODULE
 
@@ -46,7 +46,14 @@ class TestUatUsers(TransactionCase):
         project = self.env["project.project"].create({"name": "With sub-tasks"})
         Task = self.env["project.task"]
         parent = Task.create({"name": "Parent", "project_id": project.id, "uat_user_ids": [Command.set(tester.ids)]})
-        sub_task = Task.create({"name": "Sub-task", "parent_id": parent.id, "uat_user_ids": [Command.set(tester.ids)]})
+        sub_task = Task.create(
+            {
+                "name": "Sub-task",
+                "parent_id": parent.id,
+                "project_id": parent.project_id.id,
+                "uat_user_ids": [Command.set(tester.ids)],
+            }
+        )
 
         parent_copy = parent.copy()
 

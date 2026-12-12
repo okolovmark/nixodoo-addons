@@ -8,7 +8,7 @@
             <xpath expr="//page[1]" position="before">
                 <page string="Checklist" groups="project.group_project_user">
                     <field name="checklist_item_ids">
-                        <tree
+                        <list
                             editable="bottom"
                             decoration-danger="recolor == True"
                             decoration-muted="state == 'cancelled'"
@@ -54,7 +54,7 @@
                             />
                             <field name="reviewer_id" />
                             <field name="deadline" />
-                        </tree>
+                        </list>
                     </field>
                 </page>
             </xpath>
@@ -72,7 +72,7 @@
                 <field name="kanban_checklist" invisible="1" />
                 <field name="completion_xml" invisible="1" />
             </xpath>
-            <xpath expr="//div[hasclass('o_kanban_record_bottom')]" position="before">
+            <xpath expr="//footer" position="before">
                 <!-- the group of the fields: an arch without them cannot render this -->
                 <div groups="project.group_project_user">
                     <t t-out="record.completion_xml.raw_value" />
@@ -131,21 +131,21 @@
         <field name="name">project.task.checklist.item.view.tree</field>
         <field name="model">project.task.checklist.item</field>
         <field name="arch" type="xml">
-            <tree>
+            <list>
                 <field name="name" />
                 <field name="user_id" />
                 <field name="state" />
                 <field name="reviewer_id" />
                 <field name="task_id" />
                 <field name="task_state" />
-            </tree>
+            </list>
         </field>
     </record>
 
     <record id="action_view_checklist_item" model="ir.actions.act_window">
         <field name="name">Checklist</field>
         <field name="res_model">project.task.checklist.item</field>
-        <field name="view_mode">tree,form</field>
+        <field name="view_mode">list,form</field>
         <field name="context">
             {
                 'search_default_my': 1,

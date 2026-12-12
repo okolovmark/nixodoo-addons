@@ -4,6 +4,9 @@
         <field name="name">project.task.form</field>
         <field name="model">project.task</field>
         <field name="inherit_id" ref="project.view_task_form2" />
+        <!-- After hr_timesheet's, whatever the order the modules are installed in: it replaces the form's first
+             allocated_hours in a group, which the Estimate below would be if applied first. -->
+        <field name="priority">20</field>
         <field name="arch" type="xml">
             <xpath expr="//div[hasclass('oe_title')]//field[@name='name']" position="before">
                 <field name="key" readonly="1" nolabel="1" class="oe_read_only" />
@@ -28,8 +31,8 @@
                     groups="project.group_project_user" invisible="not is_ai_driven"
                 >
                     <separator string="Questions" />
-                    <field name="question_ids" mode="tree,kanban">
-                        <tree decoration-muted="state == 'dropped'">
+                    <field name="question_ids" mode="list,kanban">
+                        <list decoration-muted="state == 'dropped'">
                             <field name="sequence" widget="handle" />
                             <field name="round" optional="show" />
                             <field name="question" />
@@ -45,7 +48,7 @@
                             />
                             <field name="answered_by_id" widget="many2one_avatar_user" optional="show" />
                             <field name="answered_on" optional="show" />
-                        </tree>
+                        </list>
                         <!-- the phone gets cards: the list does not fit its width -->
                         <kanban>
                             <field name="state" />
@@ -53,30 +56,27 @@
                             <field name="answered_by_id" />
                             <field name="answered_on" />
                             <templates>
-                                <t t-name="kanban-box">
-                                    <div class="oe_kanban_global_click">
-                                        <div class="o_kanban_record_top mb-1">
-                                            <div class="o_kanban_record_headings text-muted small">
-                                                <field name="round" />
-                                            </div>
-                                            <field
-                                                name="state"
-                                                widget="badge"
-                                                decoration-info="state == 'open'"
-                                                decoration-success="state == 'answered'"
-                                                decoration-muted="state == 'dropped'"
-                                            />
-                                        </div>
-                                        <field name="question" />
-                                        <div t-if="record.addressed_to_id.raw_value" class="text-muted small">
-                                            Addressed to <field name="addressed_to_id" />
-                                        </div>
-                                        <div
-                                            t-if="record.answered_by_id.raw_value and record.answered_on.raw_value"
-                                            class="text-muted small"
-                                        >
-                                            <field name="answered_by_id" /> - <field name="answered_on" />
-                                        </div>
+                                <t t-name="card">
+                                    <div class="d-flex align-items-baseline gap-2">
+                                        <field name="round" class="text-muted small text-break" />
+                                        <field
+                                            name="state"
+                                            widget="badge"
+                                            class="ms-auto flex-shrink-0"
+                                            decoration-info="state == 'open'"
+                                            decoration-success="state == 'answered'"
+                                            decoration-muted="state == 'dropped'"
+                                        />
+                                    </div>
+                                    <field name="question" />
+                                    <div t-if="record.addressed_to_id.raw_value" class="text-muted small">
+                                        Addressed to <field name="addressed_to_id" />
+                                    </div>
+                                    <div
+                                        t-if="record.answered_by_id.raw_value and record.answered_on.raw_value"
+                                        class="text-muted small"
+                                    >
+                                        <field name="answered_by_id" /> - <field name="answered_on" />
                                     </div>
                                 </t>
                             </templates>
@@ -121,8 +121,8 @@
                     <group invisible="not pr_legacy">
                         <field name="pr_legacy" class="text-break" />
                     </group>
-                    <field name="pull_request_ids" mode="tree,kanban">
-                        <tree>
+                    <field name="pull_request_ids" mode="list,kanban">
+                        <list>
                             <field name="url" widget="url" />
                             <field
                                 name="state"
@@ -132,7 +132,7 @@
                             />
                             <field name="merge_date" />
                             <field name="deploy_date" />
-                        </tree>
+                        </list>
                     </field>
                 </page>
                 <page
@@ -140,30 +140,24 @@
                     name="sessions"
                     groups="project.group_project_user" invisible="not is_ai_driven"
                 >
-                    <field name="session_ids" mode="tree,kanban">
-                        <tree>
+                    <field name="session_ids" mode="list,kanban">
+                        <list>
                             <field name="date" />
                             <field name="user_id" widget="many2one_avatar_user" />
                             <field name="session_id" />
                             <field name="outcome" />
-                        </tree>
+                        </list>
                         <kanban>
                             <field name="user_id" />
                             <templates>
-                                <t t-name="kanban-box">
-                                    <div class="oe_kanban_global_click">
-                                        <div t-if="record.outcome.raw_value" class="fw-bold text-break">
-                                            <field name="outcome" />
-                                        </div>
-                                        <div class="text-muted small text-break">
-                                            <field name="session_id" />
-                                        </div>
-                                        <div class="text-muted small">
-                                            <t t-if="record.user_id.raw_value">
-                                                <field name="user_id" /> -
-                                            </t>
-                                            <field name="date" />
-                                        </div>
+                                <t t-name="card">
+                                    <field name="outcome" class="fw-bold text-break" t-if="record.outcome.raw_value" />
+                                    <field name="session_id" class="text-muted small text-break" />
+                                    <div class="text-muted small">
+                                        <t t-if="record.user_id.raw_value">
+                                            <field name="user_id" /> -
+                                        </t>
+                                        <field name="date" />
                                     </div>
                                 </t>
                             </templates>
@@ -199,7 +193,7 @@
                     options="{'no_create': True}"
                     context="{
                         'module_technical_name': True,
-                        'tree_view_ref': 'project_ai_driven.ir_module_module_view_tree_task_picker',
+                        'list_view_ref': 'project_ai_driven.ir_module_module_view_tree_task_picker',
                         'kanban_view_ref': 'project_ai_driven.ir_module_module_view_kanban_task_picker'
                     }"
                     domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]" invisible="not is_ai_driven or not develops_this_odoo"
@@ -209,16 +203,16 @@
             <xpath expr="//sheet//field[@name='priority'][not(ancestor::field)]" position="attributes">
                 <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
-            <xpath expr="//field[@name='child_ids']/tree/field[@name='priority']" position="attributes">
+            <xpath expr="//field[@name='child_ids']/list/field[@name='priority']" position="attributes">
                 <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
-            <xpath expr="//field[@name='child_ids']/tree/field[@name='priority']" position="after">
+            <xpath expr="//field[@name='child_ids']/list/field[@name='priority']" position="after">
                 <field name="is_ai_driven" invisible="1" />
             </xpath>
-            <xpath expr="//field[@name='depend_on_ids']/tree/field[@name='priority']" position="attributes">
+            <xpath expr="//field[@name='depend_on_ids']/list/field[@name='priority']" position="attributes">
                 <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
-            <xpath expr="//field[@name='depend_on_ids']/tree/field[@name='priority']" position="after">
+            <xpath expr="//field[@name='depend_on_ids']/list/field[@name='priority']" position="after">
                 <field name="is_ai_driven" invisible="1" />
             </xpath>
         </field>
@@ -252,16 +246,16 @@
         <field name="model">project.task</field>
         <field name="inherit_id" ref="project.view_task_tree2" />
         <field name="arch" type="xml">
-            <xpath expr="//tree/field[@name='name']" position="before">
+            <xpath expr="//list/field[@name='name']" position="before">
                 <field name="key" />
             </xpath>
             <xpath expr="//field[@name='tag_ids']" position="before">
                 <field name="task_type" string="Task Type" optional="show" />
             </xpath>
-            <xpath expr="//tree/field[@name='priority']" position="attributes">
+            <xpath expr="//list/field[@name='priority']" position="attributes">
                 <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
-            <xpath expr="//tree/field[@name='priority']" position="after">
+            <xpath expr="//list/field[@name='priority']" position="after">
                 <field name="is_ai_driven" invisible="1" />
             </xpath>
         </field>
@@ -286,17 +280,15 @@
         <field name="model">project.task</field>
         <field name="inherit_id" ref="project.view_task_kanban" />
         <field name="arch" type="xml">
-            <xpath expr="//kanban/field[@name='priority']" position="after">
+            <xpath expr="//kanban/field[@name='stage_id']" position="after">
                 <field name="is_ai_driven" />
-            </xpath>
-            <xpath expr="//kanban/field[@name='color']" position="after">
                 <field name="url" />
                 <field name="key" />
             </xpath>
-            <xpath expr="//strong[hasclass('o_kanban_record_title')]" position="before">
+            <xpath expr="//t[@t-name='card']//field[@name='name']" position="before">
                 <a t-att-href="record.url.raw_value" class="me-1"><field name="key" /></a>
             </xpath>
-            <xpath expr="//div[hasclass('oe_kanban_bottom_left')]/field[@name='priority']" position="attributes">
+            <xpath expr="//footer//field[@name='priority']" position="attributes">
                 <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
         </field>

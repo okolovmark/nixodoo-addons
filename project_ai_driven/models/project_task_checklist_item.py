@@ -46,7 +46,9 @@ class ProjectTaskChecklistItem(models.Model):
     @api.depends_context("uid", "allowed_company_ids")
     def _compute_can_convert(self):
         refused_items = (
-            self._filter_items_of_others()
+            # a line of an onchange, which Odoo 18 checks against no rule: only a saved item converts
+            self.filtered(lambda record: not record.id)
+            | self._filter_items_of_others()
             | self._filter_items_not_deletable()
             | self._filter_items_without_task_creation()
         )
@@ -128,8 +130,8 @@ class ProjectTaskChecklistItem(models.Model):
         """Refuse what can_convert hides, before anything is created."""
         if self._filter_items_of_others():
             raise UserError(_("Only the assignee or the reviewer of a checklist item can convert it into a sub-task."))
-        self.check_access_rights("unlink")
-        self.check_access_rule("unlink")
+        self.browse().check_access("unlink")
+        self.check_access("unlink")
         projects = self._filter_items_without_task_creation().task_id.project_id.sudo()
         if len(projects) == 1:
             raise UserError(
@@ -153,21 +155,20 @@ class ProjectTaskChecklistItem(models.Model):
         return self.filtered(lambda record: self.env.user not in record.user_id | record.reviewer_id)
 
     def _filter_items_not_deletable(self):
-        if not self.check_access_rights("unlink", raise_exception=False):
+        if not self.browse().has_access("unlink"):
             return self
-        return self - self._filter_access_rules_python("unlink")
+        return self - self._filtered_access("unlink")
 
     def _filter_items_without_task_creation(self):
-        """The items whose sub-task the user may not create: the user's read
-        and create rules of project.task, any module's included, are evaluated
-        on the sub-task as core holds it when it reads the new row. Fields
-        core computes only after that read are computed here: a rule on one of
-        them can still refuse the conversion after the click. The create rules
-        see no assignee either, which core writes before it checks them: a
-        create rule on the assignees refuses here what core allows.
+        """The items whose sub-task the user may not create or then read: the
+        user's read and create rules of project.task, any module's included,
+        are evaluated on the sub-task as Odoo 18's core holds it when it checks
+        the create rules, its assignees written. Fields core computes only
+        after that check are computed here: a rule on one of them can still
+        refuse the conversion after the click.
         """
         task_model = self.env["project.task"]
-        if not task_model.check_access_rights("create", raise_exception=False):
+        if not task_model.browse().has_access("create"):
             return self
         rule_domains = [
             self._resolve_hierarchy_leaves(self.env["ir.rule"]._compute_domain(task_model._name, mode) or [])
@@ -175,7 +176,7 @@ class ProjectTaskChecklistItem(models.Model):
         ]
         refused_tasks = task_model.browse()
         for task, record in {record.task_id: record for record in self}.items():
-            subtask = record._new_subtask_as_read_on_creation()
+            subtask = record._new_subtask_as_checked_on_creation()
             if not all(subtask.filtered_domain(domain) for domain in rule_domains):
                 refused_tasks |= task
         return self.filtered(lambda record: record.task_id in refused_tasks)
@@ -233,14 +234,14 @@ class ProjectTaskChecklistItem(models.Model):
             "parent_id": self.task_id.id,
             "project_id": self.task_id.project_id.id,
             "user_ids": [Command.set(self.user_id.ids)],
-            # a datetime in Odoo 17, as the deadline of the item
+            # a datetime in Odoo 18, as the deadline of the item
             "date_deadline": self.deadline,
         }
 
-    def _new_subtask_as_read_on_creation(self):
-        """The sub-task of the item, not saved, as core holds it when it reads
-        the new row: its parent, project, company and creator written, its
-        assignees and followers not yet,
+    def _new_subtask_as_checked_on_creation(self):
+        """The sub-task of the item, not saved, as Odoo 18's core holds it when
+        it checks the create rules, once _create wrote every field: its parent,
+        project, company, creator and assignees written, its followers not yet,
         the company set as project.task's create sets it, no default of the
         calling view, as _convert_to_subtasks. As superuser, so that only the
         rule domains evaluated on it judge the user.
@@ -260,8 +261,8 @@ class ProjectTaskChecklistItem(models.Model):
                     "project_id": project.id,
                     "company_id": project.company_id.id or self.env.company.id,
                     "create_uid": self.env.uid,
-                    # left out, a new record would take default_get's assignee, the current user
-                    "user_ids": [],
+                    # given, even empty: left out, a new record would take default_get's assignee, the current user
+                    "user_ids": subtask_values["user_ids"],
                 }
             )
         )

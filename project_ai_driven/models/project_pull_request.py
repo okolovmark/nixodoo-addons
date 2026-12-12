@@ -113,14 +113,14 @@ class ProjectPullRequest(models.Model):
             record.display_name = "%s#%s" % (record.repository, record.number) if record.number else record.url or ""
 
     @api.model
-    def _name_search(self, name, domain=None, operator="ilike", limit=None, order=None):
+    def _search_display_name(self, operator, value):
         # a domain on a many2many passes one name with in as written, and core's in takes only a list
-        if operator in ("in", "not in") and isinstance(name, str):
-            name = [name]
-        shown_name_domain = self._get_shown_name_domain(name, operator)
+        if operator in ("in", "not in") and isinstance(value, str):
+            value = [value]
+        shown_name_domain = self._get_shown_name_domain(value, operator)
         if not shown_name_domain:
-            return super()._name_search(name, domain, operator, limit, order)
-        return self._search(expression.AND([domain or [], shown_name_domain]), limit=limit, order=order)
+            return super()._search_display_name(operator, value)
+        return shown_name_domain
 
     @api.model
     def _get_shown_name_domain(self, name, operator):

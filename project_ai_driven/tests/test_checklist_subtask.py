@@ -289,7 +289,7 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
 
     def test_each_item_row_of_the_task_form_converts_it_for_a_user_who_may_convert(self):
         form_arch = self.env.ref("project.view_task_form2")._get_combined_arch()
-        (item_list,) = form_arch.xpath("//field[@name='checklist_item_ids']/tree")
+        (item_list,) = form_arch.xpath("//field[@name='checklist_item_ids']/list")
         (button,) = item_list.xpath("button[@name='action_convert_to_subtask']")
         self.assertEqual(
             {name: button.get(name) for name in ("type", "icon", "title")},
@@ -329,16 +329,17 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
             as_reviewer.action_convert_to_subtask()
         self.assertLeftInPlace(item, task)
 
-    def test_the_assignee_outside_an_invited_users_project_is_refused_as_well(self):
-        # core reads the new sub-task before writing its assignees, and refuses them that read
+    def test_the_assignee_outside_an_invited_users_project_converts_the_item(self):
+        # Odoo 18's core writes the assignees before it checks the create rules, which open a task to its assignee
         item = self._new_item_of_invited_users_project()
         task = item.task_id
         as_assignee = self._in_a_new_request(item, self.user_dev)
-        self.assertFalse(as_assignee.can_convert, "no button")
-        refusal = NO_TASK_CREATION % "Invited Users Project"
-        with unittest.TestCase.assertRaisesRegex(self, UserError, "^%s$" % re.escape(refusal)):
-            as_assignee.action_convert_to_subtask()
-        self.assertLeftInPlace(item, task)
+        self.assertTrue(as_assignee.can_convert, "the button")
+        as_assignee.action_convert_to_subtask()
+        self.assertFalse(item.exists())
+        subtask = self._subtasks(task)
+        self.assertEqual(subtask.user_ids, self.user_dev)
+        self.assertNoteLinks(task, "Write the migration", subtask, self.user_dev)
 
     def test_items_of_several_refused_projects_are_refused_naming_each_project(self):
         first_item = self._new_item_of_invited_users_project()
@@ -362,7 +363,8 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
         self.assertLeftInPlace(item, task)
 
     def test_a_task_rule_opening_task_creation_only_leaves_the_reviewer_refused(self):
-        # core reads the new row before it checks the create rule
+        # the read rules refuse the sub-task, and so does core: it subscribes the parent task's followers as the user,
+        # which needs the write rules
         item = self._new_item_of_invited_users_project()
         task = item.task_id
         self._create_task_rule("[('project_id', '=', %d)]" % task.project_id.id, perm_read=False)
@@ -386,9 +388,10 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
     def test_a_reviewer_who_follows_an_invited_users_project_converts_its_items(self):
         item = self._new_item_of_invited_users_project()
         task = item.task_id
+        self.assertFalse(self._in_a_new_request(item, self.reviewer).can_convert)
+        self.assertTrue(item.with_user(self.user_dev).can_convert, "computed for each user: the assignee")
         task.project_id.message_subscribe(partner_ids=self.reviewer.partner_id.ids)
         self.assertTrue(self._in_a_new_request(item, self.reviewer).can_convert)
-        self.assertFalse(item.with_user(self.user_dev).can_convert, "computed for each user")
         self._in_a_new_request(item, self.reviewer).action_convert_to_subtask()
         self.assertFalse(item.exists())
         self.assertRecordValues(
