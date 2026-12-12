@@ -117,7 +117,7 @@ class AskAiCase(AssistantCase):
 
     def _bus_payloads(self, partner, notification_type):
         payloads = []
-        # Odoo 18 writes the notifications of a transaction as it commits: written here as it would
+        # Odoo 19 writes the notifications of a transaction as it commits: written here as it would
         self.env.cr.precommit.run()
         for row in self.env["bus.bus"].sudo().search([("create_date", ">=", self.env.cr.now())], order="id"):
             message = json.loads(row.message)
@@ -763,7 +763,7 @@ class TestAskAi(AskAiCase):
             self.assertEqual(mail.subject, "AI Assistant: Claude is not answering")
             self.assertEqual(mail.email_to, "ai-admin@example.com")
             self.assertIn("the API key or its configuration", mail.body_html)
-            self.assertIn(f"/web#id={conversation.id}&amp;model=ai.conversation", mail.body_html)
+            self.assertIn(f"/odoo/ai.conversation/{conversation.id}", mail.body_html)
 
             Exchange.create(
                 {**common, "state": "answered", "provider": "claude", "attempts": "claude-sonnet-5-5: answered"}
