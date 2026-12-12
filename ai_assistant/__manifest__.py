@@ -83,5 +83,5 @@ it may export its data to xlsx.
             "ai_assistant/static/tests/tours/**/*",
         ],
     },
-    "installable": True,
+    "installable": False,
 }

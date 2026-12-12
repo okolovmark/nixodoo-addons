@@ -3,10 +3,10 @@ name: tests
 on:
   pull_request:
     branches:
-      - "18.0*"
+      - "19.0*"
   push:
     branches:
-      - "18.0"
+      - "19.0"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -30,11 +30,11 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     container:
-      image: ghcr.io/oca/oca-ci/py3.12-odoo18.0:latest
+      image: ghcr.io/oca/oca-ci/py3.10-odoo19.0:latest
       # an init as PID 1 reaps the processes a closed browser leaves behind: without one
       # they stay zombies, and Odoo logs a WARNING after every browser test
       options: --init
-    name: test with Odoo 18.0
+    name: test with Odoo 19.0
     services:
       postgres:
         image: postgres:16
@@ -67,11 +67,11 @@ jobs:
   test-deny-list-extras:
     runs-on: ubuntu-22.04
     container:
-      image: ghcr.io/oca/oca-ci/py3.12-odoo18.0:latest
+      image: ghcr.io/oca/oca-ci/py3.10-odoo19.0:latest
       # an init as PID 1 reaps the processes a closed browser leaves behind: without one
       # they stay zombies, and Odoo logs a WARNING after every browser test
       options: --init
-    name: test the AI deny list with Odoo 18.0's Philippine localization, live chat, mailing lists, surveys and tier validation
+    name: test the AI deny list with Odoo 19.0's Philippine localization, live chat, mailing lists and surveys
     services:
       postgres:
         image: postgres:16
@@ -106,13 +106,13 @@ jobs:
         run: psql -c "CREATE EXTENSION IF NOT EXISTS unaccent"
       # ai_assistant's deny list reads l10n_ph's branch code, a copy of the VAT number, the texts im_livechat and
       # mail_group copy from a message, im_livechat's report of the channels, a survey's background URL, and through
-      # l10n_ph's account the products' codes and the analytic distributions, and base_tier_validation's tier reviews;
-      # its tests of them skip without them.
-      - name: Install the Philippine localization, live chat, mailing lists, surveys and tier validation
+      # l10n_ph's account the products' codes and the analytic distributions; its tests of them skip without them.
+      # OCA has no base_tier_validation for 19.0 yet: its tier reviews' tests skip.
+      - name: Install the Philippine localization, live chat, mailing lists and surveys
         if: steps.addons.outputs.found == 'true'
         shell: bash
         run: |
-          unbuffer "$(which odoo)" -d "$PGDATABASE" -i l10n_ph,im_livechat,mail_group,survey,base_tier_validation \
+          unbuffer "$(which odoo)" -d "$PGDATABASE" -i l10n_ph,im_livechat,mail_group,survey \
             --http-interface=127.0.0.1 --stop-after-init | oca_checklog_odoo
       - name: Run the AI deny list tests
         if: steps.addons.outputs.found == 'true'
@@ -133,10 +133,7 @@ jobs:
             test_a_name_built_from_a_denied_internal_reference_shows_the_record_s_own_name \
             test_a_name_built_from_a_denied_code_is_masked_whole_where_its_own_name_shows_the_code \
             test_a_name_built_from_a_denied_code_shows_the_own_name_with_its_url_tokens_redacted \
-            test_a_link_to_a_template_compared_with_a_name_is_refused_where_its_variants_code_is_denied \
-            test_the_reviews_of_a_denied_record_or_a_request_stay_out \
-            test_a_filter_through_the_reviews_matches_no_hidden_review \
-            test_without_request_models_only_the_denied_record_s_reviews_stay_out; do
+            test_a_link_to_a_template_compared_with_a_name_is_refused_where_its_variants_code_is_denied; do
             grep -q "Starting .*\.$test " deny-list-tests.log || { echo "::error::$test did not run"; exit 1; }
             if grep -q "skipped .*\.$test " deny-list-tests.log; then echo "::error::$test was skipped"; exit 1; fi
           done

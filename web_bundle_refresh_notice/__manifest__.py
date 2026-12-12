@@ -15,5 +15,5 @@
             "web_bundle_refresh_notice/static/tests/**/*.test.js",
         ],
     },
-    "installable": True,
+    "installable": False,
 }
