@@ -4,7 +4,7 @@ from unittest.mock import patch
 from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests.common import TransactionCase, tagged
-from odoo.tools.translate import PYTHON_TRANSLATION_COMMENT, TranslationModuleReader
+from odoo.tools.translate import PYTHON_TRANSLATION_COMMENT, TranslationModuleReader, code_translations
 
 from odoo.addons.project_support_request.controllers import project_support_request as controller
 
@@ -297,6 +297,25 @@ class TestSupportRequest(TransactionCase):
         self.project.active = False
 
         self._assert_not_configured()
+
+    def test_the_route_answers_in_the_language_of_the_user(self):
+        """Odoo 18's _() finds no language in a route: the route translates through its env."""
+        self.env["res.lang"]._activate_lang("fr_FR")
+        portal_user = self._portal_user()
+        french_terms = {"Only internal users file support requests.": "Seuls les internes demandent."}
+        user_request = SimpleNamespace(env=self.env(user=portal_user, context={"lang": "fr_FR"}))
+        with (
+            patch.object(controller, "request", user_request),
+            patch.object(
+                type(code_translations),
+                "get_python_translations",
+                lambda _self, module, lang: french_terms
+                if (module, lang) == ("project_support_request", "fr_FR")
+                else {},
+            ),
+        ):
+            answer = controller.SupportRequestController().create_request(name="A request")
+        self.assertEqual(answer, {"error": "Seuls les internes demandent."})
 
     def test_the_texts_of_the_support_item_are_exported_for_translation(self):
         exported_terms = {
