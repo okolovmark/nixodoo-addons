@@ -21,7 +21,7 @@ class TestDecisionRecordAccess(DecisionRecordCommon):
                     "name": "Decision Portal",
                     "login": "project_decision_record_portal",
                     "email": "decision.portal@example.com",
-                    "groups_id": [Command.set(cls.env.ref("base.group_portal").ids)],
+                    "group_ids": [Command.set(cls.env.ref("base.group_portal").ids)],
                 }
             )
         )
@@ -210,7 +210,7 @@ class TestDecisionRecordAccess(DecisionRecordCommon):
         settings_admin = self._create_project_user(
             "Decision Settings Admin", "project_decision_record_settings_admin", "decision.settings@example.com"
         )
-        settings_admin.groups_id = [Command.link(self.env.ref("base.group_system").id)]
+        settings_admin.group_ids = [Command.link(self.env.ref("base.group_system").id)]
         self.assertFalse(settings_admin.has_group("project.group_project_manager"))
         record = self._create_record(user=self.user_dev)
         self.assertTrue(self.project.with_user(settings_admin)._may_manage_decision_records())
