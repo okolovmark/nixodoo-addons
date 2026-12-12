@@ -45,7 +45,7 @@ class ProjectTask(models.Model):
     key = fields.Char(size=20, index=True, copy=False)
     url = fields.Char(string="URL", compute="_compute_url")
 
-    _sql_constraints = [("task_key_unique", "UNIQUE(key)", "Task key must be unique!")]
+    _task_key_unique = models.Constraint("UNIQUE(key)", "Task key must be unique!")
 
     # Made of the id alone, which no write changes.
     @api.depends()
@@ -60,12 +60,13 @@ class ProjectTask(models.Model):
             return super().create(vals_list)
         self._add_next_keys(vals_list)
         tasks = super().create(vals_list)
-        tasks.filtered(lambda record: record.project_id and not record.key)._set_next_key()
+        # Sudo: Odoo 19 hands a portal user their tasks as theirs, and they may not read the key.
+        tasks.sudo().filtered(lambda record: record.project_id and not record.key)._set_next_key()
         return tasks
 
     def write(self, vals):
         """A task that changes project gets the next key of its new project, or loses its key
-        outside a project, and so does each sub-task that moves with it, as Odoo 18 moves the
+        outside a project, and so does each sub-task that moves with it, as Odoo 19 moves the
         sub-tasks that follow their parent, archived ones too; a task written with its own project keeps its
         key, or gets one if it has none. Core moves those sub-tasks in a write of its own, nested
         in this one: their keys are left to this write, which numbers every moved task in id order.

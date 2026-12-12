@@ -54,7 +54,7 @@ class ProjectAiDrivenCommon(TransactionCase):
         return (
             cls.env["res.users"]
             .with_context(no_reset_password=True)
-            .create({"name": name, "login": login, "email": email, "groups_id": [Command.set(groups.ids)]})
+            .create({"name": name, "login": login, "email": email, "group_ids": [Command.set(groups.ids)]})
         )
 
     @classmethod

@@ -116,7 +116,7 @@
                 <filter string="Progress" name="progress" domain="[('note_category', '=', 'progress')]" />
                 <filter string="Revised" name="revised" domain="[('note_category', '=', 'revised')]" />
                 <filter string="Deploy" name="deploy" domain="[('note_category', '=', 'deploy')]" />
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Category" name="group_by_note_category" context="{'group_by': 'note_category'}" />
                     <filter string="Task" name="group_by_task" context="{'group_by': 'task_id'}" />
                 </group>

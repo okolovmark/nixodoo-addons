@@ -39,7 +39,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         self.key_project = self.Project.create({"name": "Zulu Quebec Xray"})
         self.other_project = self.Project.create({"name": "Zulu Quebec Oscar", "key": "ZQOTHER"})
         self.parent_task = self.Task.create({"name": "Parent", "project_id": self.key_project.id})
-        # in its parent's project, as Odoo 18's list of sub-tasks creates it: it then follows its parent (display_in_project)
+        # in its parent's project, as Odoo 19's list of sub-tasks creates it: it then follows its parent (display_in_project)
         self.sub_task = self.Task.create(
             {"name": "Sub-task", "parent_id": self.parent_task.id, "project_id": self.parent_task.project_id.id}
         )
@@ -53,7 +53,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
                     "name": "Portal Collaborator",
                     "login": "project_ai_driven_key_portal",
                     "email": "portal-key@example.com",
-                    "groups_id": [Command.set(self.env.ref("base.group_portal").ids)],
+                    "group_ids": [Command.set(self.env.ref("base.group_portal").ids)],
                 },
             )
         )
@@ -126,7 +126,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         )
         self.assertEqual(
             [project.task_key_sequence_id.company_id for project in projects],
-            # Odoo 18 leaves a project created without a company without one, and its sequence too
+            # Odoo 19 leaves a project created without a company without one, and its sequence too
             [company, self.env["res.company"], self.env["res.company"]],
         )
 
@@ -304,7 +304,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         self.assertEqual((self.parent_task | self.sub_task).mapped("key"), ["ZQOTHER-2", "ZQOTHER-3"])
 
     def test_an_archived_sub_task_moves_with_its_parent_and_gets_a_key_of_the_new_project(self):
-        """Odoo 18 moves the sub-tasks that follow their parent, archived ones too."""
+        """Odoo 19 moves the sub-tasks that follow their parent, archived ones too."""
         archived_sub_task = self.Task.create(
             {
                 "name": "Archived sub-task",
@@ -346,13 +346,13 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         lone_task.project_id = False
 
         self.assertFalse(lone_task.key)
-        # Odoo 18 keeps a task with sub-tasks in a project
+        # Odoo 19 keeps a task with sub-tasks in a project
         with self.assertRaises(ValidationError), self.cr.savepoint():
             self.parent_task.project_id = False
         self.assertEqual((self.parent_task | self.sub_task).mapped("key"), ["ZQX-1", "ZQX-2"])
 
     def test_a_sub_task_follows_a_new_parent_and_one_moved_by_a_project_of_its_own_gets_a_key_of_it(self):
-        """Odoo 18 moves a sub-task that follows its parent into the project of a new parent, with the
+        """Odoo 19 moves a sub-task that follows its parent into the project of a new parent, with the
         sub-tasks that follow it."""
         other_parent = self.Task.create({"name": "Other parent", "project_id": self.other_project.id})
         grandchild = self.Task.create(
@@ -405,7 +405,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
             shown_sub_task | hidden_sub_task,
             [
                 {"project_id": followers_project.id, "key": "ZQF-1"},
-                # Odoo 18 moves the sub-tasks that follow their parent, whoever reads them
+                # Odoo 19 moves the sub-tasks that follow their parent, whoever reads them
                 {"project_id": self.other_project.id, "key": "ZQOTHER-4"},
             ],
         )
@@ -437,12 +437,12 @@ class TestTaskKeys(ProjectAiDrivenCommon):
                 "repeat_type": "forever",
             }
         )
-        first_task.recurrence_id._create_next_occurrence(
+        first_task.recurrence_id._create_next_occurrences(
             first_task.recurrence_id.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted(
                 "id"
             )[-1]
         )
-        first_task.recurrence_id._create_next_occurrence(
+        first_task.recurrence_id._create_next_occurrences(
             first_task.recurrence_id.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted(
                 "id"
             )[-1]
@@ -455,7 +455,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         last_task = self._create_recurrence_of_three()[2]
 
         last_task.project_id = False
-        last_task.recurrence_id._create_next_occurrence(
+        last_task.recurrence_id._create_next_occurrences(
             last_task.recurrence_id.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted(
                 "id"
             )[-1]
@@ -503,8 +503,9 @@ class TestTaskKeys(ProjectAiDrivenCommon):
             .create({"name": "Report the leak"})
         )
 
-        self.assertEqual(task.project_id, shared_project)
-        self.assertEqual(task.key, "ZQP-1")
+        # Sudo: Odoo 19 hands the collaborator their task as theirs, and the key is not among its portal fields
+        self.assertEqual(task.sudo().project_id, shared_project)
+        self.assertEqual(task.sudo().key, "ZQP-1")
 
     def test_keys_are_left_to_oca_project_key_while_it_is_loaded(self):
         loaded_modules = self.env.registry._init_modules | {"project_key"}

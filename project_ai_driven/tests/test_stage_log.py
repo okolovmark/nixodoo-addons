@@ -262,7 +262,7 @@ class TestStageLog(ProjectAiDrivenCommon):
 
     def test_subtask_moved_with_its_parent(self):
         parent = self._create_task(name="Parent")
-        # in its parent's project, as Odoo 18's list of sub-tasks creates it: it then follows its parent (display_in_project)
+        # in its parent's project, as Odoo 19's list of sub-tasks creates it: it then follows its parent (display_in_project)
         subtask = self.Task.create({"name": "Subtask", "parent_id": parent.id, "project_id": parent.project_id.id})
         self.env.flush_all()
 
@@ -305,7 +305,7 @@ class TestStageLog(ProjectAiDrivenCommon):
         task = self._create_task(stage_id=self.stage_done.id)
         plain_copy = task.copy()
         kept_stage_copy = task.copy({"stage_id": self.stage_done.id})
-        # Odoo 18 copies a task with its stage
+        # Odoo 19 copies a task with its stage
         self.assertMoves(plain_copy, (self.no_stage, self.stage_done))
         self.assertMoves(kept_stage_copy, (self.no_stage, self.stage_done))
         self.assertMoves(task, (self.no_stage, self.stage_done))
@@ -321,13 +321,14 @@ class TestStageLog(ProjectAiDrivenCommon):
         duplicated_tasks = self.Task.with_context(active_test=False).search(
             [("project_id", "=", duplicated_project.id)]
         )
-        # the copy of a task without a stage gets one when it is moved to the new project
+        # Odoo 19 copies a task without a stage into the new project without one
         self.assertEqual(
-            sorted(duplicated_tasks.mapped(lambda task: (task.name, task.stage_id.name))),
-            [("AI-driven Task", "New"), ("Archived", "New"), ("Parent", "In Progress"), ("Subtask", "Done")],
+            sorted(duplicated_tasks.mapped(lambda task: (task.name, task.stage_id.name or ""))),
+            [("AI-driven Task", ""), ("Archived", "New"), ("Parent", "In Progress"), ("Subtask", "Done")],
         )
         for task in duplicated_tasks:
-            self.assertMoves(task, (self.no_stage, task.stage_id))
+            # a copy without a stage enters none: no row
+            self.assertMoves(task, *([(self.no_stage, task.stage_id)] if task.stage_id else []))
 
     def test_batch_create(self):
         tasks = self.Task.create(

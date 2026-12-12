@@ -8,7 +8,7 @@
              allocated_hours in a group, which the Estimate below would be if applied first. -->
         <field name="priority">20</field>
         <field name="arch" type="xml">
-            <xpath expr="//div[hasclass('oe_title')]//field[@name='name']" position="before">
+            <xpath expr="//h1/field[@name='name']" position="before">
                 <field name="key" readonly="1" nolabel="1" class="oe_read_only" />
             </xpath>
             <xpath expr="//field[@name='project_id']" position="after">
@@ -199,8 +199,12 @@
                     domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]" invisible="not is_ai_driven or not develops_this_odoo"
                 />
             </xpath>
-            <!-- the star of the form itself, wherever in the sheet another module puts it -->
+            <!-- the stars of the form itself, wherever in the sheet another module puts them: Odoo 19 shows one for
+                 an active task, another for a template or an archived task -->
             <xpath expr="//sheet//field[@name='priority'][not(ancestor::field)]" position="attributes">
+                <attribute name="invisible">is_ai_driven</attribute>
+            </xpath>
+            <xpath expr="(//sheet//field[@name='priority'][not(ancestor::field)])[2]" position="attributes">
                 <attribute name="invisible">is_ai_driven</attribute>
             </xpath>
             <xpath expr="//field[@name='child_ids']/list/field[@name='priority']" position="attributes">

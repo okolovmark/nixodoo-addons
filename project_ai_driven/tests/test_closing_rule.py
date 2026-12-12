@@ -28,7 +28,7 @@ class TestClosingRule(ProjectAiDrivenCommon):
         )
 
     def _create_next_occurrence(self, recurring_task):
-        recurring_task.recurrence_id._create_next_occurrence(
+        recurring_task.recurrence_id._create_next_occurrences(
             recurring_task.recurrence_id.task_ids.filtered(
                 lambda t: t.parent_id.recurrence_id != t.recurrence_id
             ).sorted("id")[-1]

@@ -766,7 +766,9 @@ class TestRenameChecklist(PreMigrationCase):
             ),
             activity,
             self.env["ir.attachment"].create({"name": "item.txt", "res_model": CHECKLIST_MODEL, "res_id": item.id}),
-            self.env["ir.filters"].create({"name": "My items", "model_id": CHECKLIST_MODEL, "user_id": self.env.uid}),
+            self.env["ir.filters"].create(
+                {"name": "My items", "model_id": CHECKLIST_MODEL, "user_ids": [self.env.uid]}
+            ),
             self.env["ir.actions.act_window"].create({"name": "Items", "res_model": CHECKLIST_MODEL}),
         ]
         self.assertEqual({record._name for record in records}, set(MODEL_NAME_RECORDS))
@@ -796,7 +798,7 @@ class TestRenameChecklist(PreMigrationCase):
 
     def test_a_pending_write_naming_the_former_names_is_renamed_too(self):
         favorite = self.env["ir.filters"].create(
-            {"name": "Checked tasks", "model_id": "project.task", "user_id": self.env.uid},
+            {"name": "Checked tasks", "model_id": "project.task", "user_ids": [self.env.uid]},
         )
         self._put_back_former_checklist_names()
         favorite.domain = "[('subtask_ids.state', '=', 'todo')]"
@@ -921,7 +923,7 @@ class TestRenameChecklist(PreMigrationCase):
             },
         )
         favorite = self.env["ir.filters"].create(
-            {"name": "Checked tasks", "model_id": "project.task", "user_id": self.env.uid},
+            {"name": "Checked tasks", "model_id": "project.task", "user_ids": [self.env.uid]},
         )
         action = self.env["ir.actions.act_window"].create({"name": "Checked tasks", "res_model": "project.task"})
         self._put_back_former_checklist_names()

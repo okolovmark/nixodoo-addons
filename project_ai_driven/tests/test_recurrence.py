@@ -68,7 +68,7 @@ class TestNextOccurrenceLines(ProjectAiDrivenCommon):
 
     def _create_next_occurrences(self):
         """Return the next task of the recurrence and its sub-task."""
-        self.recurring_task.recurrence_id._create_next_occurrence(
+        self.recurring_task.recurrence_id._create_next_occurrences(
             self.recurring_task.recurrence_id.task_ids.filtered(
                 lambda t: t.parent_id.recurrence_id != t.recurrence_id
             ).sorted("id")[-1]
@@ -156,10 +156,10 @@ class TestRecurrenceWrite(ProjectAiDrivenCommon):
             }
         )
         cls.recurrence = first_task.recurrence_id
-        cls.recurrence._create_next_occurrence(
+        cls.recurrence._create_next_occurrences(
             cls.recurrence.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted("id")[-1]
         )
-        cls.recurrence._create_next_occurrence(
+        cls.recurrence._create_next_occurrences(
             cls.recurrence.task_ids.filtered(lambda t: t.parent_id.recurrence_id != t.recurrence_id).sorted("id")[-1]
         )
         cls.recurring_tasks = cls.recurrence.task_ids.sorted("id")

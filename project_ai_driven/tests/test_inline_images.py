@@ -175,7 +175,7 @@ class TestInlineImages(InlineImagesCase):
             method = getattr(model_cls, method_name)
 
             def call(records, *args, **kwargs):
-                # a search of others' attachments, as Odoo 18's read of a language flag, is not this module's
+                # a search of others' attachments, as Odoo 19's read of a language flag, is not this module's
                 domain = args[0] if args else kwargs.get("domain", [])
                 if method_name != "_search" or not any(
                     isinstance(term, (list, tuple)) and term[0] == "res_model" and term[2] == "res.lang"
@@ -312,7 +312,7 @@ class TestInlineImages(InlineImagesCase):
         self.assertStaysInline(data_uri(tiff_data(3000, 3000, strip), "image/tiff"))
 
     def test_an_escaped_scheme_is_moved(self):
-        # Odoo 18's sanitizer empties the source of an upper-case scheme before the move reads it
+        # Odoo 19's sanitizer empties the source of an upper-case scheme before the move reads it
         self.task.description = image_html(image_tag("data&#58;image/png;base64,%s" % BLUE))
         sources = self._get_sources(self.task.description)
         self.assertEqual(self.task.description, image_html(*(image_tag(source) for source, _attachment in sources)))
@@ -752,7 +752,7 @@ class TestImageReuse(InlineImagesCase):
 
         [(_source, image)] = self._get_sources(self.task.description)
         self.assertNotEqual(image, upload, "the image of a note goes with the note")
-        self.task._message_update_content(note, "", attachment_ids=[])
+        self.task._message_update_content(note, body="", attachment_ids=[])
         self.assertFalse(upload.exists())
         self.assertEqual(image.exists().datas, RED.encode(), "the description keeps its image")
 
@@ -776,7 +776,7 @@ class TestImageReuse(InlineImagesCase):
                 {
                     "name": "Portal",
                     "login": "project_ai_driven_portal",
-                    "groups_id": [Command.set(self.env.ref("base.group_portal").ids)],
+                    "group_ids": [Command.set(self.env.ref("base.group_portal").ids)],
                 }
             )
         )

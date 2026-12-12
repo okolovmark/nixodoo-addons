@@ -87,7 +87,8 @@ class TestTestCases(ProjectAiDrivenCommon):
         self.assertFalse(self.env["ir.model.fields"]._get("project.task.testcase", "passed"))
         self.assertFalse(column_exists(self.env.cr, "project_task_testcase", "passed"))
         case = self._new_case()
-        refusal = r"^Invalid field 'passed' on model 'project\.task\.testcase'$"
+        # Odoo 19's message
+        refusal = r"^Invalid field 'passed' in 'project\.task\.testcase'$"
         with self.assertRaisesRegex(ValueError, refusal):
             self._new_case(passed=True)
         with self.assertRaisesRegex(ValueError, refusal):
@@ -513,8 +514,8 @@ class TestTestCaseAccess(ProjectAiDrivenCommon):
         domain = [("task_id", "in", self.both_tasks.ids)]
         self.assertEqual(self.as_developer.search(domain), self.visible_case)
         self.assertEqual(self.as_developer.search_count(domain), 1)
-        groups = self.as_developer.read_group(domain, ["task_id"], ["task_id"])
-        self.assertEqual([(group["task_id"][0], group["task_id_count"]) for group in groups], [(self.task.id, 1)])
+        groups = self.as_developer.formatted_read_group(domain, ["task_id"], ["__count"])
+        self.assertEqual([(group["task_id"][0], group["__count"]) for group in groups], [(self.task.id, 1)])
         self.assertEqual([name for _case_id, name in self.as_developer.name_search("case", domain)], ["Visible case"])
         with self.assertRaises(AccessError):
             self.hidden_case.with_user(self.user_dev).read(["name"])

@@ -1,7 +1,7 @@
 from functools import partial
 
 from odoo import api, fields, models
-from odoo.osv import expression
+from odoo.fields import Domain
 
 from .html_markdown import get_linked_attachment_ids, html_to_markdown
 
@@ -153,13 +153,19 @@ class ProjectTask(models.Model):
         for record in self:
             record.brief = record._get_brief(readable_fnames) if record.id else False
 
-    def check_field_access_rights(self, operation, field_names):
-        readable_fnames = super().check_field_access_rights(operation, field_names)
-        # a read naming no fields would compute every task's brief; read() cannot drop it itself:
-        # project's read() refuses a portal user an explicit field list it lets through as None
-        if not field_names:
-            return [fname for fname in readable_fnames if fname != "brief"]
-        return readable_fnames
+    def read(self, fields=None, load="_classic_read"):
+        return super().read(fields or self._get_fnames_of_a_read_naming_none(), load=load)
+
+    @api.model
+    def search_read(self, domain=None, fields=None, offset=0, limit=None, order=None, **read_kwargs):
+        fnames = fields or self._get_fnames_of_a_read_naming_none()
+        return super().search_read(domain, fnames, offset=offset, limit=limit, order=order, **read_kwargs)
+
+    @api.model
+    def _get_fnames_of_a_read_naming_none(self):
+        """The fields Odoo 19 reads when a read names none, those of fields_get, but the brief: it would be
+        computed for every task read."""
+        return [fname for fname in self.fields_get(attributes=()) if fname != "brief"]
 
     @api.model
     def _get_brief_depends(self):
@@ -228,11 +234,8 @@ class ProjectTask(models.Model):
 
     def _get_brief_notes(self):
         """The last internal notes with a body the reader may read, oldest first."""
-        domain = expression.AND(
-            [
-                self.env["mail.message"]._get_task_note_domain(),
-                [("task_id", "=", self.id), ("body", "not in", ["", False])],
-            ]
+        domain = Domain(self.env["mail.message"]._get_task_note_domain()) & Domain(
+            [("task_id", "=", self.id), ("body", "not in", ["", False])]
         )
         notes = self.env["mail.message"].search(domain, order="date desc, id desc", limit=BRIEF_NOTE_LIMIT)
         return notes[::-1]
