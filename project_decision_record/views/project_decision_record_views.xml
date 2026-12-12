@@ -90,7 +90,7 @@
                                 options="{'no_create': True}"
                                 context="{
                                     'module_technical_name': True,
-                                    'tree_view_ref': 'project_ai_driven.ir_module_module_view_tree_task_picker',
+                                    'list_view_ref': 'project_ai_driven.ir_module_module_view_tree_task_picker',
                                     'kanban_view_ref': 'project_ai_driven.ir_module_module_view_kanban_task_picker'
                                 }"
                                 domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]" readonly="not is_editable"
@@ -106,10 +106,7 @@
                         </page>
                     </notebook>
                 </sheet>
-                <div class="oe_chatter">
-                    <field name="message_follower_ids" />
-                    <field name="message_ids" />
-                </div>
+                <chatter />
             </form>
         </field>
     </record>
@@ -118,7 +115,7 @@
         <field name="name">project.decision.record.view.tree</field>
         <field name="model">project.decision.record</field>
         <field name="arch" type="xml">
-            <tree>
+            <list>
                 <field name="key" />
                 <field name="name" />
                 <field name="project_id" optional="show" />
@@ -136,7 +133,7 @@
                     context="{'module_technical_name': True}"
                     optional="show"
                 />
-            </tree>
+            </list>
         </field>
     </record>
 
@@ -147,36 +144,21 @@
         <field name="arch" type="xml">
             <kanban class="o_kanban_mobile">
                 <templates>
-                    <t t-name="kanban-box">
-                        <div class="oe_kanban_global_click">
-                            <div class="o_kanban_record_top">
-                                <div class="o_kanban_record_headings">
-                                    <div class="text-muted small">
-                                        <field name="key" />
-                                    </div>
-                                    <strong class="o_kanban_record_title">
-                                        <field name="name" />
-                                    </strong>
-                                </div>
-                            </div>
-                            <div class="o_kanban_record_body">
-                                <field name="project_id" />
-                            </div>
-                            <div class="o_kanban_record_bottom">
-                                <div class="oe_kanban_bottom_left">
-                                    <field name="date_accepted" />
-                                </div>
-                                <div class="oe_kanban_bottom_right">
-                                    <field
-                                        name="state"
-                                        widget="badge"
-                                        decoration-info="state == 'draft'"
-                                        decoration-success="state == 'accepted'"
-                                        decoration-muted="state in ('superseded', 'retired')"
-                                    />
-                                </div>
-                            </div>
-                        </div>
+                    <t t-name="card">
+                        <field name="key" class="text-muted small" />
+                        <field name="name" class="fw-bolder text-break" />
+                        <field name="project_id" />
+                        <footer>
+                            <field name="date_accepted" />
+                            <field
+                                name="state"
+                                widget="badge"
+                                class="ms-auto"
+                                decoration-info="state == 'draft'"
+                                decoration-success="state == 'accepted'"
+                                decoration-muted="state in ('superseded', 'retired')"
+                            />
+                        </footer>
                     </t>
                 </templates>
             </kanban>
@@ -210,7 +192,7 @@
     <record id="project_decision_record_action" model="ir.actions.act_window">
         <field name="name">Decision Records</field>
         <field name="res_model">project.decision.record</field>
-        <field name="view_mode">tree,kanban,form</field>
+        <field name="view_mode">list,kanban,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Record a decision of a project</p>
             <p>A decision record states what was decided, why, and what follows from it.</p>
