@@ -110,7 +110,7 @@ class ModeTourCase(HttpCase):
 
     def _start_tour(self, tour):
         url = urlsplit(self.conversation._app_url())
-        self.start_tour(f"{url.path}#{url.fragment}", tour, login=self.owner.login)
+        self.start_tour(f"{url.path}?{url.query}", tour, login=self.owner.login)
 
     @contextmanager
     def _refusing_taken_name(self):

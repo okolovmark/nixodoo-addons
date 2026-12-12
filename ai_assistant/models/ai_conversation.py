@@ -390,15 +390,12 @@ class AiConversation(models.Model):
         return conversation.assistant == "app" and conversation.user_id.id == uid
 
     def _app_url(self):
-        """The link that opens the AI Assistant app on this conversation."""
+        """The link that opens the AI Assistant app on this conversation, as Odoo 18's web client reads one:
+        the client action by its tag, its params and the app's menu in the query."""
         self.ensure_one()
-        params = "".join("&%s=%s" % (key, urls.url_quote(str(value))) for key, value in self._app_params().items())
-        return "%s/web#action=%s%s&menu_id=%s" % (
-            self.get_base_url(),
-            APP_ACTION_TAG,
-            params,
-            self.env.ref(APP_MENU).id,
-        )
+        params = {**self._app_params(), "menu_id": self.env.ref(APP_MENU).id}
+        query = "&".join("%s=%s" % (key, urls.url_quote(str(value))) for key, value in params.items())
+        return "%s/odoo/action-%s?%s" % (self.get_base_url(), APP_ACTION_TAG, query)
 
     @api.model
     def _app_screen(self, screen):

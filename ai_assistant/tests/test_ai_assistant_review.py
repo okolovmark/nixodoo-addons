@@ -261,7 +261,7 @@ class TestAiAssistantNewAnswer(ReviewCase):
         menu = self.env.ref(f"{APP}.ai_assistant_app_menu")
         self.assertEqual(
             link,
-            f"{original.get_base_url()}/web#action=ai_assistant.app&conversation_id={conversation.id}"
+            f"{original.get_base_url()}/odoo/action-ai_assistant.app?conversation_id={conversation.id}"
             f"&menu_id={menu.id}",
             "the app opened on the conversation",
         )
@@ -627,7 +627,7 @@ class TestAiAssistantConversationAccess(ReviewCase):
         conversation, _exchange = self._app_answered()
         menu = self.env.ref(f"{APP}.ai_assistant_app_menu")
         app_url = (
-            f"{conversation.get_base_url()}/web#action=ai_assistant.app&conversation_id={conversation.id}"
+            f"{conversation.get_base_url()}/odoo/action-ai_assistant.app?conversation_id={conversation.id}"
             f"&menu_id={menu.id}"
         )
         self.assertEqual(

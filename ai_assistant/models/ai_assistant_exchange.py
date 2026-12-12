@@ -1213,8 +1213,8 @@ class AiAssistantExchange(models.Model):
         """The exchange as one item of the digest, marked new when `is_new`."""
         self.ensure_one()
         base_url = self.env["ir.config_parameter"].sudo().get_param("web.base.url")
-        answer_url = f"{base_url}/web#id={self.id}&model=ai.assistant.exchange&view_type=form"
-        conversation_url = f"{base_url}/web#id={self.conversation_id.id}&model=ai.conversation&view_type=form"
+        answer_url = f"{base_url}/odoo/ai.assistant.exchange/{self.id}"
+        conversation_url = f"{base_url}/odoo/ai.conversation/{self.conversation_id.id}"
         kind = dict(self._fields["kind"]._description_selection(self.env))[self.kind]
         if self.reply_to_id:
             kind = _("%(kind)s, new answer to the question of %(date)s") % {
