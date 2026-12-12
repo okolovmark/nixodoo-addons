@@ -26,6 +26,15 @@ def local_date(utc_datetime, tz_name):
     return local_datetime(utc_datetime, tz_name).date()
 
 
+def _depth(task):
+    """The number of parents above task."""
+    depth = 0
+    while task.parent_id:
+        task = task.parent_id
+        depth += 1
+    return depth
+
+
 class Task(models.Model):
     _inherit = "project.task"
 
@@ -134,7 +143,7 @@ class Task(models.Model):
 
     def copy(self, default=None):
         copies = super().copy(default)
-        # Odoo 18 copies a project's tasks in one batch, their sub-tasks with them, and maps each to its copy itself
+        # Odoo 19 copies a project's tasks in one batch, their sub-tasks with them, and maps each to its copy itself
         task_mapping, _dependencies = self._create_task_mapping(copies)
         id_mapping = {task_id: task_copy.id for task_id, task_copy in task_mapping.items()}
         sources = self.browse(list(task_mapping)).with_context(active_test=False)
@@ -217,15 +226,28 @@ class Task(models.Model):
         constraint is checked after each compute, and one rolled-up side against the other side's
         stale value could invert the window.
         """
-        spans = self._subtask_date_spans()
-        parents = self.filtered(lambda task: task in spans)
         date_fields = [self._fields[field_name] for field_name in PLANNED_DATE_FIELDS]
-        with self.env.protecting(date_fields, parents):
-            for task, (date_start, date_end) in spans.items():
+        # Odoo 19 may compute a task before a sub-task between it and the sub-tasks below, and in one
+        # batch with it: the deepest first, those sub-tasks still to roll up before their parent reads them
+        for task in sorted(self, key=_depth, reverse=True):
+            # the check of what is to compute first: reading the sub-tasks of a sub-task searches, and a
+            # search flushes what a write has not written yet
+            pending_subtasks = task.child_ids.filtered(
+                lambda subtask: any(self.env.is_to_compute(date_field, subtask) for date_field in date_fields)
+                and subtask.active
+                and subtask.child_ids
+            )
+            if pending_subtasks:
+                pending_subtasks._roll_up_planned_dates()
+            spans = task._subtask_date_spans()
+            if task not in spans:
+                continue
+            date_start, date_end = spans[task]
+            with self.env.protecting(date_fields, task):
                 task.planned_date_start = date_start
                 task.planned_date_end = date_end
-        for date_field in date_fields:
-            self.env.remove_to_compute(date_field, parents)
+            for date_field in date_fields:
+                self.env.remove_to_compute(date_field, task)
 
     def _recompute_planned_dates_from_subtasks(self):
         """Re-queue the roll-up that a create/write writing planned dates and sub-tasks together

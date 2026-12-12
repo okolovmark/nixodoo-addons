@@ -922,14 +922,18 @@ class ProjectProject(models.Model):
         Each employee is visited once, and the managers stay out of their own team, where the
         hierarchy loops back to them too.
         """
-        subordinates = self.env["hr.employee"].sudo()
-        level = manager_employees.child_ids - manager_employees
+        # a search, not child_ids, which Odoo 19 keeps to active employees: archived ones too where the
+        # caller reads them (_get_users_below), as the managers below an archived one still report
+        active_test = manager_employees.env.context.get("active_test", True)
+        employees = self.env["hr.employee"].sudo().with_context(active_test=active_test)
+        subordinates = employees.browse()
+        level = employees.search([("parent_id", "in", manager_employees.ids)]) - manager_employees
         depth = 1
         while level:
             subordinates |= level
             if max_depth and depth >= max_depth:
                 break
-            level = level.child_ids - subordinates - manager_employees
+            level = employees.search([("parent_id", "in", level.ids)]) - subordinates - manager_employees
             depth += 1
         return subordinates
 
@@ -998,8 +1002,8 @@ class ProjectProject(models.Model):
 
     @api.model
     def _get_logged_hours_by_user(self, timesheets, domain):
-        groups = timesheets.read_group(domain, ["unit_amount"], ["user_id"])
-        return {group["user_id"][0]: group["unit_amount"] for group in groups if group["user_id"]}
+        groups = timesheets._read_group(domain, ["user_id"], ["unit_amount:sum"])
+        return {user.id: unit_amount for user, unit_amount in groups if user}
 
     @api.model
     def _get_member_today_by_user(self, users):

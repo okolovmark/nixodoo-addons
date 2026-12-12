@@ -67,7 +67,7 @@ const { DateTime } = luxon;
 
 describe("project_team_dashboard: gantt model", () => {
     beforeEach(() => {
-        // translations loaded, as in the web client: _t of Odoo 18 otherwise answers a lazy string
+        // translations loaded, as in the web client: _t of Odoo 19 otherwise answers a lazy string
         patchTranslations();
         mockDate("2026-11-18 10:00:00", 1);
     });
@@ -433,13 +433,13 @@ describe("project_team_dashboard: gantt model", () => {
     }
 
     test("a sub-task outside its parent's group names it in one translated sentence", () => {
-        patchTranslations({ "sub-task of %(parent)s": "%(parent)s の子タスク" });
+        patchTranslations({ project_team_dashboard: { "sub-task of %(parent)s": "%(parent)s の子タスク" } });
         const model = buildGanttModel(makePayload({ unscheduled: [] }), { groupBy: "stage", facets: [], columns: [] });
         expect(model.groups.find((group) => group.id === "t_3").label.outsideParentText).toBe("PROJ-2 の子タスク");
     });
 
     test("an overlapping bar's tooltip ends with the tasks it overlaps, in one translated sentence", () => {
-        patchTranslations({ "Overlaps: %(tasks)s": "Chevauche : %(tasks)s" });
+        patchTranslations({ project_team_dashboard: { "Overlaps: %(tasks)s": "Chevauche : %(tasks)s" } });
         const payload = makePayload({ unscheduled: [] });
         // Alice's overdue design runs into her build; Bob's build covers its own sub-task
         payload.tasks[0].planned_date_end = "2026-11-20 17:00:00";
@@ -629,7 +629,7 @@ describe("project_team_dashboard: gantt view", () => {
     });
 
     test("every CSS variable the stylesheet names is one the web client defines", async () => {
-        // Odoo 18's Bootstrap sets --border-color, which the stylesheet reads with a fallback all the same
+        // Odoo 19's Bootstrap sets --border-color, which the stylesheet reads with a fallback all the same
         const names = new Set();
         for (const rule of await styleRulesOf([GANTT_STYLESHEET])) {
             for (const [, name] of rule.style.cssText.matchAll(/var\((--[\w-]+)\)/g)) {
@@ -1091,8 +1091,10 @@ describe("project_team_dashboard: gantt view", () => {
         lagInput.value = "-1";
         await manuallyDispatchProgrammaticEvent(lagInput, "input");
         await contains(".o_gantt_dep_save").click();
-        expect(".o_notification_title").toHaveText("Dependencies");
-        expect(".o_notification_content").toHaveText("The lag must be a whole number of days, zero or more.");
+        // Odoo 19 writes the title in the content
+        expect(".o_notification_content").toHaveText(
+            "Dependencies. The lag must be a whole number of days, zero or more."
+        );
         expect(calls).toEqual([]);
         await contains(".o_gantt_dep_lag_input").edit("2", { confirm: false });
         await contains(".o_gantt_dep_save").click();
@@ -1144,9 +1146,9 @@ describe("project_team_dashboard: gantt view", () => {
         await mountGantt();
         expect(".o_gantt_save_baseline").toHaveCount(0);
         await contains(".o_gantt_show_baseline").click();
-        expect(".o_notification_title").toHaveText("Baseline");
+        // Odoo 19 writes the title in the content
         expect(".o_notification_content").toHaveText(
-            "None of the tasks shown has a baseline yet. A project manager can press Save Baseline to store the current plan."
+            "Baseline. None of the tasks shown has a baseline yet. A project manager can press Save Baseline to store the current plan."
         );
     });
 
@@ -1175,8 +1177,10 @@ describe("project_team_dashboard: gantt view", () => {
         patchWithCleanup(downloadFile, { _download: () => downloads.push(true) });
         await mountGantt();
         await contains(".o_gantt_export_excel").click();
-        expect(".o_notification_title").toHaveText("Export");
-        expect(".o_notification_content").toHaveText("No task has planned dates.");
+        // Odoo 19 writes the title in the content
+        expect(".o_notification_content").toHaveText(
+            "Export. No task has planned dates."
+        );
         expect(downloads).toEqual([]);
     });
 

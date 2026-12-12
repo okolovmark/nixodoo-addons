@@ -199,21 +199,23 @@ describe("project_team_dashboard: team dashboard", () => {
 
     test("each sentence of the cards and the period is translated whole", async () => {
         patchTranslations({
-            "%(count)s tasks": "tâches : %(count)s",
-            "1 task": "une tâche",
-            "%(hours)sh remaining": "reste %(hours)s h",
-            "%(hours)sh over estimate": "%(hours)s h de dépassement",
-            "Today: %(hours)sh": "aujourd'hui %(hours)s h",
-            "%(remaining)sh remaining / %(planned)sh estimated": "reste %(remaining)s h sur %(planned)s h",
-            "Deadline: %(date)s (OVERDUE)": "en retard, échéance le %(date)s",
-            "Deadline: %(date)s": "échéance le %(date)s",
-            "%(hours)sh estimated": "%(hours)s h estimées",
-            "ETA: %(date)s": "fin vers le %(date)s",
-            "%(start)s to %(end)s": "du %(start)s au %(end)s",
-            "Subordinates of %(manager)s": "équipe de %(manager)s",
-            "%(count)s projects": "projets : %(count)s",
-            "sub-task of %(parent)s": "sous-tâche de %(parent)s",
-            });
+            project_team_dashboard: {
+                "%(count)s tasks": "tâches : %(count)s",
+                "1 task": "une tâche",
+                "%(hours)sh remaining": "reste %(hours)s h",
+                "%(hours)sh over estimate": "%(hours)s h de dépassement",
+                "Today: %(hours)sh": "aujourd'hui %(hours)s h",
+                "%(remaining)sh remaining / %(planned)sh estimated": "reste %(remaining)s h sur %(planned)s h",
+                "Deadline: %(date)s (OVERDUE)": "en retard, échéance le %(date)s",
+                "Deadline: %(date)s": "échéance le %(date)s",
+                "%(hours)sh estimated": "%(hours)s h estimées",
+                "ETA: %(date)s": "fin vers le %(date)s",
+                "%(start)s to %(end)s": "du %(start)s au %(end)s",
+                "Subordinates of %(manager)s": "équipe de %(manager)s",
+                "%(count)s projects": "projets : %(count)s",
+                "sub-task of %(parent)s": "sous-tâche de %(parent)s",
+            },
+        });
         serveDirectory();
         serveDashboard(({ user_id }) => {
             const payload = makePayload();
