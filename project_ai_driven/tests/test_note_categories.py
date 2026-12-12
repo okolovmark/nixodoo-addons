@@ -362,13 +362,13 @@ class TestTaskMessageFill(NoteCategoryCase):
         self.assertEqual(self._stored_values(messages), expected_values)
         self.env.cr.execute(
             "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'mail_message' AND indexname IN %s",
-            (("mail_message_task_id_index", "mail_message_note_category_index"),),
+            (("mail_message__task_id_index", "mail_message__note_category_index"),),
         )
         self.assertEqual(
             dict(self.env.cr.fetchall()),
             {
-                "mail_message_%s_index"
-                % column: "CREATE INDEX mail_message_%s_index ON public.mail_message USING btree"
+                "mail_message__%s_index"
+                % column: "CREATE INDEX mail_message__%s_index ON public.mail_message USING btree"
                 " (%s) WHERE (%s IS NOT NULL)" % (column, column, column)
                 for column in ("task_id", "note_category")
             },

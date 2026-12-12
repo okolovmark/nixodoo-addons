@@ -10,7 +10,7 @@ from psycopg2 import sql
 from psycopg2.extras import Json
 
 from odoo import SUPERUSER_ID, api
-from odoo.tools.sql import column_exists, create_column, create_index, table_exists
+from odoo.tools.sql import column_exists, create_column, create_index, make_index_name, table_exists
 
 from .models.mail_message import NOTE_CATEGORIES, NOTE_CATEGORY_PATTERNS, NOTE_MODEL, NOTE_SUBTYPE, SPAN_OPENING
 from .models.project_pull_request import parse_pull_request_links
@@ -514,10 +514,11 @@ INSERT_QUESTION_ROWS = """
 """
 
 TASK_MESSAGE_TABLE = "mail_message"
-# column: its type, its comment and the name Odoo gives the index of the field, so that it finds it made
+# column: its type and its comment; its index takes the name Odoo gives the index of the field
+# (make_index_name), so that it finds it made
 TASK_MESSAGE_COLUMNS = {
-    "task_id": ("int4", "Task", "mail_message_task_id_index"),
-    "note_category": ("varchar", "Category", "mail_message_note_category_index"),
+    "task_id": ("int4", "Task"),
+    "note_category": ("varchar", "Category"),
 }
 # The messages with a value now, by their partial index, and those that are to have one.
 FILL_TASK_IDS = """
@@ -602,7 +603,8 @@ def fill_task_messages(cr):
     of NOTE_CATEGORY_PATTERNS included; a second run changes nothing. The
     columns are analyzed last.
     """
-    for column, (column_type, comment, index_name) in TASK_MESSAGE_COLUMNS.items():
+    for column, (column_type, comment) in TASK_MESSAGE_COLUMNS.items():
+        index_name = make_index_name(TASK_MESSAGE_TABLE, column)
         if not column_exists(cr, TASK_MESSAGE_TABLE, column):
             create_column(cr, TASK_MESSAGE_TABLE, column, column_type, comment)
         column_expression = '"%s"' % column
