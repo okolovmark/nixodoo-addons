@@ -3375,10 +3375,11 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
                 own_domain = [tuple(term) if isinstance(term, list) else term for term in domain]
                 self.assertEqual(Line.search(own_domain), own_search, "Odoo's own reads the cost")
                 self.assertEqual(self._found_ids("account.analytic.line", domain), expected)
-        domain = [["id", "=", self.account.id], ["line_ids.amount", "<", 0]]
-        Account = self.env["account.analytic.account"].with_user(self.accountant)
-        self.assertEqual(Account.search([tuple(term) for term in domain]), self.account, "Odoo's own")
-        self.assertEqual(self._found_ids("account.analytic.account", domain), [], "nor through a link")
+        # Odoo 17 finds no account through its lines, linked by auto_account_id: a project's timesheets link them.
+        domain = [["id", "=", self.project.id], ["timesheet_ids.amount", "<", 0]]
+        Project = self.env["project.project"].with_user(self.accountant)
+        self.assertEqual(Project.search([tuple(term) for term in domain]), self.project, "Odoo's own")
+        self.assertEqual(self._found_ids("project.project", domain), [], "nor through a link")
         self.assertEqual(
             self._tools(self.accountant)._value_guard("account.analytic.line", "amount", []),
             [("employee_id", "=", False)],

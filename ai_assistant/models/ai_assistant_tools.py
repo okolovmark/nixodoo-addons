@@ -23,7 +23,7 @@ from psycopg2 import errors as pg_errors
 from odoo import Command, _, api, fields, models, tools
 from odoo.exceptions import AccessError, MissingError
 from odoo.osv import expression
-from odoo.tools import frozendict, html2plaintext
+from odoo.tools import SQL, frozendict, html2plaintext
 from odoo.tools.pdf import PdfFileReader
 from odoo.tools.query import Query
 from odoo.tools.sql import escape_psql
@@ -4230,7 +4230,37 @@ class AiAssistantTools(models.AbstractModel):
         a total is computed over lines they may not read too. For a report of REPORT_ROW_MODELS, the rows it sums,
         whose ids its own rows take."""
         Model = self.env[REPORT_ROW_MODELS.get(model_name, model_name)].sudo()
-        return self._rows_query(Model, [(path, "!=", False)], active_test=False)
+        return self._rows_query(Model, [self._reached_term(Model, path)], active_test=False)
+
+    @api.model
+    def _reached_term(self, Model, path):
+        """(path, "!=", False) as a term on the rows of `Model`, but for a path through an analytic account's
+        line_ids: Odoo 17 links an account's lines by auto_account_id, computed for the one plan the context names,
+        and a search through it finds no row (odoo/osv/expression.py, a one2many of an inverse not stored). The
+        term then reads the lines by the column of each plan, as auto_account_id's own search does."""
+        steps = path.split(".")
+        Current = Model
+        for index, step in enumerate(steps):
+            if Current._name == "account.analytic.account" and step == "line_ids":
+                Line = self.env["account.analytic.line"].sudo()
+                rest = ".".join(steps[index + 1 :])
+                line_query = self._rows_query(Line, [(rest, "!=", False)] if rest else [], active_test=False)
+                project_plan, other_plans = self.env["account.analytic.plan"]._get_all_plans()
+                columns = [
+                    column
+                    for column in dict.fromkeys(plan._column_name() for plan in project_plan + other_plans)
+                    if column in Line._fields
+                ]
+                if not columns:
+                    return ("id", "=", False)
+                accounts = SQL(" UNION ").join(
+                    line_query.subselect(SQL.identifier(line_query.table, column)) for column in columns
+                )
+                return (".".join(steps[:index]) or "id", "in", SQL("(%s)", accounts))
+            field = Current._fields[step]
+            if field.relational:
+                Current = self.env[field.comodel_name]
+        return (path, "!=", False)
 
     @api.model
     def _tool_rows(self, records, field_names):
