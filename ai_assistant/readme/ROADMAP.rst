@@ -35,7 +35,7 @@
   closed as *Unavailable* without a note on the record: only the asker learns
   of it, from a notification shown while they have Odoo open.
 * An AI report page holds no images, SVG, links or fonts of its own, and
-  its charts are those of Chart.js 4.3.0.
+  its charts are those of Chart.js 4.4.1.
 * A URL token is recognised as a parameter whose name ends in ``token``,
   a portal link's ``hash`` beside its ``pid``, or the rest of a URL past a
   path of ``_url_token_paths``: a token under another parameter name or
@@ -64,13 +64,6 @@
   redacted text does, is not found by it.
 * A message keeps its text where it writes a Discuss meeting's URL with
   character references: only the URL's token is redacted.
-* A company-dependent text (a field Odoo 17 keeps in ``ir.property``, per
-  company) shows its tokens redacted, but a filter on it compares the
-  stored value, token included.
-* An analytic distribution filtered by an account's name goes by Odoo's
-  name search of the accounts, which compares their stored name and code:
-  it is refused while either is denied, or holds in any account a text the
-  tools show otherwise.
 * A message keeps its text where it shows a bank account's number without
   linking to the account's record, as a mail written by hand may.
 * A model that searches names in its own code refuses a name filter while
@@ -89,17 +82,18 @@
   Odoo's copies of such a name, and its occurrences in a message's texts,
   are masked by the current name of the record a row names and of the
   records it links directly: see *Known limits of masked names* below.
-* Not in this version, as Odoo 17 has no such data: scheduled messages,
-  product feeds and a live chat's member history. Odoo 17 keeps one link
-  preview per URL, each of one message, so no preview is left out past a
-  number of messages.
-* Odoo 17 data the deny list does not cover: a message's
-  translation (``mail.message.translation``, which only Settings
-  administrators read) is neither a copy of its message's text nor a row of
-  the message's record; the attendance kiosk's URL (a company's
-  ``attendance_kiosk_url``) and a shared dashboard's URL (``full_url``, of
-  the employee's own shares) carry their key or token in a path no entry of
-  ``_url_token_paths`` names, and read as they are.
+* Not in this version, as Odoo 18 has no such data: product feeds and a
+  live chat's member history. Odoo 18 keeps one link preview per message
+  and URL, so no preview is left out past a number of messages.
+* Odoo 18 data the deny list does not cover: the names a scheduled
+  message's subject and body hold (``mail.scheduled.message``, left out
+  with its record) are not masked as a posted message's are. A message's
+  translation (``mail.message.translation``,
+  which only Settings administrators read) is neither a copy of its
+  message's text nor a row of the message's record; the attendance kiosk's
+  URL (a company's ``attendance_kiosk_url``) and a shared dashboard's URL
+  (``full_url``, of the employee's own shares) carry their key or token in a
+  path no entry of ``_url_token_paths`` names, and read as they are.
 * Two concurrent presses of *Send new answer* on one question queue one new
   answer, guarded by a row lock on the question and a check read past the
   transaction's snapshot. The tests run in one transaction and do not

@@ -251,8 +251,8 @@ timeout of ``tool_seconds`` (15).
   match.
 * ``read``: records by id, archived ones too, at most ``max_rows``; it lists
   the ids that do not exist or that the employee may not see.
-* ``read_group``: totals by group. Group keys are fields of the model itself,
-  a date by day, week, month, quarter or year; measures are
+* ``read_group``: totals by group. Group keys are stored fields of the
+  model itself, a date by day, week, month, quarter or year; measures are
   ``field:function`` or ``name:function(field)`` with sum, avg, min, max,
   count or count_distinct of a stored field; every group has ``__count``; at
   most ``max_rows`` groups.
@@ -275,8 +275,8 @@ timeout of ``tool_seconds`` (15).
   letters on, *-sses*, *-xes*, *-ches* and *-shes* lose *es*, any other *-s*
   but *-ss* loses its *s*. ``_`` and ``%`` are plain characters. The fields
   every model has (``id``, ``create_uid``, ``create_date``, ``write_uid``,
-  ``write_date``, ``display_name``, ``__last_update``) are never matched by
-  label, and a model that only ``no`` matches is left out.
+  ``write_date``, ``display_name``) are never matched by label, and a model
+  that only ``no`` matches is left out.
 
   It returns at most 15 models: those matching more of the words other than
   ``no`` first, then those whose name or description holds more of them as
@@ -379,6 +379,10 @@ can act on:
 * ``=?``, and ``in`` or ``not in`` without a list (one id on a link is taken
   as a list of it);
 * a computed field Odoo cannot search;
+* a filter on ``display_name``, which Odoo 18 searches by the model's name
+  search on the texts as stored: the refusal names the first field of the
+  model's ``_rec_names_search``, or its ``_rec_name``, to filter on instead,
+  or the fields it is computed from when there is none;
 * ``child_of`` and ``parent_of`` on anything but ids, or on a link Odoo
   cannot walk. They take ``id`` or a stored, non-related link of the model's
   own, or one inherited from a parent that stores it, to its own model or to
@@ -399,18 +403,14 @@ can act on:
   structured data: a JSON, properties or properties definition field
   (``task_properties``), which Odoo would compare as stored while the tools
   show its URL tokens redacted (see AI deny list). A JSON or properties
-  definition value may be tested set or not (``=`` or ``!=`` false), and an
-  ``analytic_distribution`` is filtered by its analytic accounts as Odoo 17
-  does: by an account's name with ``=``, ``!=``, ``ilike`` or ``not
-  ilike``, by account ids with ``in``; to count by analytic account, the
-  refusal points to the analytic lines' ``account_id``;
+  definition value may be tested set or not (``=`` or ``!=`` false);
 * comparing a stored text (a char, text or HTML field) or a message's text
   with ``<``, ``>``, ``<=`` or ``>=``, any filter on a mail's own copy of
   its text, and a name filter on a model whose name search reaches a hidden
   field, or searches in its own code a text the tools show otherwise than
   stored, or in code the deny list does not know (see AI deny list);
 * a link compared with a list that holds a name beside ids, or with a list
-  of names on a one2many or many2many, on which PostgreSQL fails in Odoo 17:
+  of names on a one2many or many2many, on which PostgreSQL fails in Odoo 18:
   one name per term, joined with ``|``;
 * reading a field by a dotted name, and reading a binary field.
 
@@ -456,9 +456,9 @@ is seen by everyone who can see the record, not only by the asker.
   outside its text; the costs of the *Timesheet Attendance* report
   (``hr.timesheet.attendance.report``: ``timesheets_cost``,
   ``attendance_cost``, ``cost_difference``), hours times an employee's
-  hourly cost on every row, which names a user at most; and on every
-  model, the fields named like a token, secret, password, API key or
-  credential (``access_token``, ``signup_token``, ``signup_url``,
+  hourly cost on every row; and on every model, the fields named like a
+  token, secret, password, API key or credential (``access_token``,
+  ``signup_token``, ``signup_url``,
   ``invite_token``, ``*_token``, ``*secret*``, ``*password*``, ``*passwd*``,
   ``*api_key*``, ``credential*``, ``callback_hash``, ``visibility_password*``).
 * **Employees**: every field of ``hr.employee`` that ``hr.employee.public``
@@ -472,7 +472,7 @@ is seen by everyone who can see the record, not only by the asker.
   employee may read and whose comments often give the reason. Notes,
   tracked changes and comments without a file stay readable; their reason
   fields go on the deny list with them.
-* **Private addresses**: Odoo 17 has no contact of type *Private*: an
+* **Private addresses**: Odoo 18 has no contact of type *Private*: an
   employee's private address is kept in the employee's own fields
   (``private_street``, ``private_email`` and the like), which the
   *Employees* rule above leaves out. A module that keeps private addresses
@@ -539,7 +539,7 @@ is seen by everyone who can see the record, not only by the asker.
   or a contact whose name shows its VAT number only under a context key. A
   properties field's link to any of these reads the same. The fields a
   display name is built from are ``_rec_name`` and those its
-  ``display_name`` depends on, which Odoo 17 computes in
+  ``display_name`` depends on, which Odoo 18 computes in
   ``_compute_display_name``, but a link whose record's own display name it
   never holds (a product variant's template: the variant shows its own name
   and code).
@@ -553,9 +553,10 @@ is seen by everyone who can see the record, not only by the asker.
   matches a contact's name with its reference, or with ``default_code`` on
   the list, one on a link to a product. The fields a name search reads are
   ``_rec_names_search`` or ``_rec_name``, the name searches of the links
-  among them, and for a model that searches names in its own code, those
-  ``NAME_SEARCH_FIELDS`` declares for it: a user's login, a product's code
-  and barcode (a product template's, its variants'), an account's code.
+  among them, and for a model that searches names in its own code (its own
+  ``_search_display_name``), those ``NAME_SEARCH_FIELDS`` declares for it:
+  a user's login, a product's code and barcode (a product template's, its
+  variants'), an account's code.
   Such a model also refuses a name filter while one of these texts, in any
   of its rows, is shown otherwise than stored (a URL token, a masked HTML
   text), since its code matches the stored text, and a model whose own
@@ -563,9 +564,7 @@ is seen by everyone who can see the record, not only by the asker.
   names ``complete_name`` and ``name`` to filter on instead, through the
   link the filter crosses (``partner_id.name``); ids still compare, and the
   names still show. A name filter on a model that searches names as Odoo's
-  base does matches each of its fields as the tools show it. An analytic
-  distribution filtered by an account's name goes by Odoo's own name
-  search of the accounts, and is refused alike.
+  base does matches each of its fields as the tools show it.
 * **Copies of a name**: where Odoo keeps the display name of the record a
   row names as text, a copy of a name the deny list masks reads the name
   the tools show for that record now: a message's and a mail's
@@ -578,8 +577,8 @@ is seen by everyone who can see the record, not only by the asker.
   follow, and so do the links to them (a reply's parent, a notification's
   message and mail).
 
-  In the texts of a message (``subject``, ``description``, ``body``,
-  ``preview``) and of a mail (those, ``body_html`` and ``body_content``),
+  In the texts of a message (``subject``, ``body``, ``preview``) and of a
+  mail (those, ``body_html`` and ``body_content``),
   each occurrence of a hidden name reads the name shown: the current name of
   the message's record and the message's ``record_name``, and the current
   name of each record it links directly, by a stored many2one of the
@@ -587,10 +586,9 @@ is seen by everyone who can see the record, not only by the asker.
   (``data-oe-model``) in the message's body or the mail's own HTML. A name
   is matched where a word starts, in any case, its spaces as any run of
   white space: *New* is not found in *Renewal*, *Desk* is in *Desks*. A
-  preview, and a description without a subject, are cut again from the
-  masked body as Odoo cuts them. The ``reply_to`` of a message whose
-  record's name is hidden reads its addresses only, without the name Odoo
-  writes before them.
+  preview is cut again from the masked body as Odoo cuts it. The
+  ``reply_to`` of a message whose record's name is hidden reads its
+  addresses only, without the name Odoo writes before them.
 
   A filter on a copy or on such a text, ``reply_to`` included, negated or
   not, never finds a row whose copy or text the masking changes or may
@@ -604,8 +602,9 @@ is seen by everyone who can see the record, not only by the asker.
   such a text is refused while a row the call reads holds one.
 * **Rows of a denied record** or a private address: its messages, their
   SMS, its mails, tracking values, notifications, reactions, followers,
-  activities, attachments, calendar events, ratings and tier reviews, and
-  the ratings of a record under it (a task's under its project). Also left
+  activities, scheduled messages and the files kept under them,
+  attachments, calendar events, ratings and tier reviews, and the ratings
+  of a record under it (a task's under its project). Also left
   out: the tracked changes of a denied field, of any field of a denied
   model on whichever record Odoo logs them (a bank account's number on its
   holder's chatter), or of a field the employee may not read, and
@@ -690,10 +689,9 @@ is seen by everyone who can see the record, not only by the asker.
   properties or properties definition field) is read only: no filter, sort
   key, group or aggregate but a count, which Odoo would compare as stored,
   tokens included; a filter only tests a JSON or properties definition
-  value set or not, and an analytic distribution is filtered by its
-  accounts. The ``fields`` tool marks such a field neither sortable nor
-  groupable, nor searchable but an analytic distribution.
-* **Link previews**: Odoo 17 keeps a link preview (``mail.link.preview``)
+  value set or not. The ``fields`` tool marks such a field neither
+  searchable, sortable nor groupable.
+* **Link previews**: Odoo 18 keeps a link preview (``mail.link.preview``)
   per message and URL, and lets an ERP manager read them all. The tools
   return a preview only for a message the employee may read and whose text
   they show; a link to another reads *a link preview of a message the AI
@@ -729,7 +727,7 @@ model writes:
   tie page elements, by id, to the data: single figures (the first, last,
   sum, average, minimum, maximum or count of a column, optionally of the rows
   matching a value), tables (columns, a limit, a total row) and Chart.js
-  4.3.0 charts (bar, horizontal bar, line, pie, doughnut, stacked or not).
+  4.4.1 charts (bar, horizontal bar, line, pie, doughnut, stacked or not).
 
 ``report_run`` runs the specification as the employee through the same tools
 and returns all its data; past ``report_max_tokens`` (about two characters of
@@ -920,7 +918,7 @@ What an organisation changes is in methods its module overrides, calling
   (``with_patterns_after`` puts a pattern right after the shipped one it
   follows), ``_employee_work_fields``, ``_request_models``,
   ``_find_private_address_ids`` (the contacts kept as private addresses,
-  none on Odoo 17), ``_url_token_paths`` (the URL paths whose rest holds a
+  none on Odoo 18), ``_url_token_paths`` (the URL paths whose rest holds a
   token), ``_name_search_fields`` and ``_display_name_sources`` (the fields
   a model's own name search or display name reads, see AI deny list),
   ``_tool_texts`` (who keeps and documents the data, in the tools'

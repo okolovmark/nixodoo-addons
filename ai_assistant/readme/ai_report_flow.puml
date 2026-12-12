@@ -1,5 +1,5 @@
 @startuml ai_report_flow
-' Odoo 17 - the life of an AI report (ai.report):
+' Odoo 18 - the life of an AI report (ai.report):
 ' report_run / report_save / report_get are tools of the AI Assistant app
 ' (ai.assistant.tools); action_refresh, _share_with and the xlsx export
 ' (report.ai_assistant.ai_report_xlsx) run without the model.
