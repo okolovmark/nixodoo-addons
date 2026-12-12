@@ -4197,6 +4197,7 @@ class TestAiDenyListMessageTexts(DenyListTextCase):
             self.assertIn("Through mail.group.message.mail_message_id Odoo checks every matching message", content)
 
     def test_an_sms_s_text_goes_by_its_message_or_by_its_own(self):
+        self._skip_without("sms.sms")
         token, messages = self._copy_sources()
         meeting = "https://example.com/calendar/join_videocall/made-up-sms-meeting"
         smses = self.env["sms.sms"].create(
@@ -4472,7 +4473,9 @@ class TestAiDenyListMessageTexts(DenyListTextCase):
                 " every message",
             )
 
-    def test_a_negated_text_filter_finds_every_message_and_copy_whose_text_is_shown(self):
+    def _negated_messages(self):
+        """Messages shown, emptied, nulled, linking a denied record and attaching a denied file, with a
+        negated text filter none of them meets."""
         bank = self._bank()
         refused = self.env["ir.attachment"].create(
             {"name": "AI refused.txt", "raw": b"AI", "res_model": "res.partner.bank", "res_id": bank.id}
@@ -4487,14 +4490,20 @@ class TestAiDenyListMessageTexts(DenyListTextCase):
                 {**values, "body": "<p>AI attached</p>", "attachment_ids": [Command.link(refused.id)]},
             ]
         )
-        shown, emptied, nulled = messages[:3]
         # Past the ORM, so that the column holds an empty text and a NULL.
-        self.env.cr.execute("UPDATE mail_message SET body = '' WHERE id = %s", [emptied.id])
-        self.env.cr.execute("UPDATE mail_message SET body = NULL WHERE id = %s", [nulled.id])
+        self.env.cr.execute("UPDATE mail_message SET body = '' WHERE id = %s", [messages[1].id])
+        self.env.cr.execute("UPDATE mail_message SET body = NULL WHERE id = %s", [messages[2].id])
         messages.invalidate_recordset(["body"])
-        negated = ["!", ["body", "ilike", "AI none of these"]]
+        return messages, ["!", ["body", "ilike", "AI none of these"]]
+
+    def test_a_negated_text_filter_finds_every_message_whose_text_is_shown(self):
+        messages, negated = self._negated_messages()
         found = self._found(self.employee, "mail.message", [["id", "in", messages.ids], *negated])
-        self.assertEqual(found, sorted((shown | emptied | nulled).ids), "a message without attachments or body too")
+        self.assertEqual(found, sorted(messages[:3].ids), "a message without attachments or body too")
+
+    def test_a_negated_text_filter_finds_every_sms_whose_message_or_own_text_is_shown(self):
+        self._skip_without("sms.sms")
+        messages, negated = self._negated_messages()
         smses = self.env["sms.sms"].create(
             [{"number": "+3247000001%s" % index, "body": "AI sms %s" % index} for index in range(len(messages) + 1)]
         )
