@@ -257,17 +257,34 @@ URL_SEPARATOR = r"(?:[?&;#]|%3F|%26|%23)"
 URL_EQUALS = r"(?:=|%3D)"
 
 
+# lxml from 6.0 (libxml2 2.14) tokenizes HTML as HTML5 does: html2plaintext then also decodes a legacy named reference
+# without its ";", as "&amp" or "&eacute", in a text, and in an attribute where neither a letter, a digit nor "=" follows.
+HTML5_REFERENCES = html2plaintext("<p>&eacute</p>") == "\N{LATIN SMALL LETTER E WITH ACUTE}"
+HTML_LEGACY_NAMES = sorted({name.lower() for name in html5 if not name.endswith(";")}) if HTML5_REFERENCES else []
+
+
 def html_reference_pattern(chars):
     """A character reference to one of `chars`, of either case: numeric with leading zeros or none and ";" or none,
-    as lxml and a browser decode one, or named. The digit guard keeps "&#610;" from reading as "=" then "0"."""
+    as lxml and a browser decode one, or named. The digit guard keeps "&#610;" from reading as "=" then "0". With
+    HTML5_REFERENCES a legacy named one without its ";" too, but not where a longer reference starts ("&lt" in
+    "&ltimes;"): a pattern then reads a separator or an end of a value only where the text shown has one."""
     char_set = set(chars)
     codes = sorted({ord(case) for char in char_set for case in (char.lower(), char.upper())})
     names = sorted({name.lower() for name, value in html5.items() if value in char_set and name.endswith(";")})
+    legacy = sorted(
+        {name for name in HTML_LEGACY_NAMES if html5[name] in char_set or html5.get(name.upper()) in char_set}
+    )
     numeric = r"&#(?:0*(?:%s)(?![0-9])|x0*(?:%s)(?![0-9a-f]));?" % (
         "|".join("%d" % code for code in codes),
         "|".join("%x" % code for code in codes),
     )
-    return "(?:%s)" % "|".join([numeric, *("&" + re.escape(name) for name in names)])
+    return "(?:%s)" % "|".join(
+        [
+            numeric,
+            *("&" + re.escape(name) for name in names),
+            *("&%s(?![a-z0-9]*;)" % re.escape(name) for name in legacy),
+        ]
+    )
 
 
 def html_char_pattern(char):
@@ -297,9 +314,11 @@ URL_SPACES = (
 URL_VALUE_CHAR = r"""[^ \t\n\r\f\v&#"'<>%s]|%s""" % (URL_SPACES, URL_INLINE_TAG)
 URL_TOKEN_VALUE = "(?:%s)+" % URL_VALUE_CHAR
 # A value runs on across a reference but one to a character that ends it: html2plaintext drops a reference to "\r",
-# "\f" or "\v", so the value runs on there, where the literal character ends it.
-HTML_VALUE_REFERENCE = r"(?!%s)&(?:#[0-9]+;?|#x[0-9a-f]+;?|[a-z][a-z0-9]*;)" % html_reference_pattern(
-    " \t\n&#\"'<>" + URL_SPACES
+# "\f" or "\v", so the value runs on there, where the literal character ends it. With HTML5_REFERENCES across a legacy
+# one without its ";" too.
+HTML_VALUE_REFERENCE = r"(?!%s)&(?:#[0-9]+;?|#x[0-9a-f]+;?|[a-z][a-z0-9]*;%s)" % (
+    html_reference_pattern(" \t\n&#\"'<>" + URL_SPACES),
+    "".join("|" + re.escape(name) for name in sorted(HTML_LEGACY_NAMES, key=len, reverse=True)),
 )
 HTML_TOKEN_VALUE = "(?:%s|%s)+" % (URL_VALUE_CHAR, HTML_VALUE_REFERENCE)
 # A run of URL characters after a separator, "%", "/" or "=" up to an inline tag, or to a "<" a tag follows before

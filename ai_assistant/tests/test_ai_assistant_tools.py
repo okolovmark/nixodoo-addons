@@ -29,6 +29,7 @@ from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     FIND_MODELS_MAX_FIELDS,
     FIND_MODELS_MAX_MODELS,
     FIND_MODELS_MAX_WORDS,
+    HTML5_REFERENCES,
     LIKE_PATTERN_MAX_CHARS,
     MASKED_HTML_TEXT,
     MASKED_MESSAGE_TEXT,
@@ -5781,6 +5782,30 @@ class TestAiDenyListRecordTexts(AssistantCase):
         self.assertEqual((payload["records"], is_error), ([], False))
         self.assertLess(time.perf_counter() - start, 2.0, "a filter redacts the text in SQL in linear time")
 
+    def test_a_legacy_reference_without_its_semicolon_ends_a_token_s_value_where_the_text_shown_does(self):
+        self._skip_without("digest.tip", "tip_description")
+        # Decoded where lxml decodes as HTML5 does (HTML5_REFERENCES): to a character that ends a value or not. Else
+        # shown as written, its "&" ending the value. "&ltimes;" is a reference of its own, not "&lt" then "imes;".
+        ends = ("&amp", "&ampx", "&AMP", "&lt", "&gtx", "&quot", "&nbsp")
+        decoded = ("&eacute", "&eacutex", "&copy9", "&notit")
+        runs_on = ("&ltimes;", "&eacute;")
+        references = (*ends, *decoded, *runs_on)
+        tips = self.env["digest.tip"].create(
+            [
+                {
+                    "name": "AI Legacy Tip",
+                    "tip_description": f"<p>AI tip /my/7?access_token=made-up-legacy-{index}{reference}ai-tail-{index}</p>",
+                }
+                for index, reference in enumerate(references)
+            ]
+        )
+        for index, (reference, tip) in enumerate(zip(references, tips)):
+            self.assertIn(reference, tip.tip_description)
+            secret, tail = "made-up-legacy-%s" % index, "ai-tail-%s" % index
+            shown = self._assert_filtered_as_shown(self.employee, "digest.tip", tip, "tip_description", (secret, tail))
+            ending = reference in ends or (reference in decoded and not HTML5_REFERENCES)
+            self.assertEqual((secret in shown, tail in shown), (False, ending), (reference, shown))
+
     def test_a_reference_to_a_space_or_a_hash_ends_a_token_s_value_in_an_html_text(self):
         self._skip_without("digest.tip", "tip_description")
         ends = ("&#32;", "&#x20;", "&#9;", "&#10;", "&#35;", "&num;", "&ensp;", "&NonBreakingSpace;", "&#12288;")
@@ -5804,23 +5829,29 @@ class TestAiDenyListRecordTexts(AssistantCase):
 
     def test_html2plaintext_decodes_character_references_as_the_html_token_patterns_read_them(self):
         """html_reference_pattern, HTML_VALUE_REFERENCE and HTML_RUN_REFERENCE read a character reference as lxml
-        decodes it in html2plaintext: a named one only with its ";", a numeric one with or without, a code point
-        that HTML5 maps to another character as itself. An lxml that decodes these otherwise needs the patterns
-        changed with it."""
-        for reference, decoded in (
-            ("&eacute", "&eacute"),
-            ("&eacute;", "é"),
-            ("&#0;", ""),
-            ("&#128;", "\x80"),
-            ("&#130;", "\x82"),
-            ("&#150;", "\x96"),
-            ("&#159;", "\x9f"),
-            ("&#x80;", "\x80"),
-            ("&#x9f;", "\x9f"),
-            ("&#61", "="),
+        decodes it in html2plaintext: up to lxml 5 a named one only with its ";", a numeric one with or without, a
+        code point that HTML5 maps to another character as itself; from lxml 6 (HTML5_REFERENCES) as HTML5 does, a
+        legacy named one without its ";" too. A numeric reference to no character, or to one HTML5 maps to another,
+        runs on in a value either way. An lxml that decodes these otherwise needs the patterns changed with it."""
+        for reference, decoded, html5_decoded in (
+            ("&eacute", "&eacute", "\N{LATIN SMALL LETTER E WITH ACUTE}"),
+            ("&eacute;", "\N{LATIN SMALL LETTER E WITH ACUTE}", None),
+            ("&amp", "&amp", "&"),
+            ("&lt", "&lt", "<"),
+            ("&ltimes;", "&ltimes;", "\N{LEFT NORMAL FACTOR SEMIDIRECT PRODUCT}"),
+            ("&Amp", "&Amp", None),
+            ("&#0;", "", "\ufffd"),
+            ("&#128;", "\x80", "\N{EURO SIGN}"),
+            ("&#130;", "\x82", "\N{SINGLE LOW-9 QUOTATION MARK}"),
+            ("&#150;", "\x96", "\N{EN DASH}"),
+            ("&#159;", "\x9f", "\N{LATIN CAPITAL LETTER Y WITH DIAERESIS}"),
+            ("&#x80;", "\x80", "\N{EURO SIGN}"),
+            ("&#x9f;", "\x9f", "\N{LATIN CAPITAL LETTER Y WITH DIAERESIS}"),
+            ("&#61", "=", None),
         ):
             with self.subTest(reference=reference):
-                self.assertEqual(html2plaintext("<p>a%sb</p>" % reference), "a%sb" % decoded)
+                expected = html5_decoded if HTML5_REFERENCES and html5_decoded is not None else decoded
+                self.assertEqual(html2plaintext("<p>a%sb</p>" % reference), "a%sb" % expected)
 
     def test_an_entity_encoded_equals_sign_in_a_char_or_text_value_is_shown_as_it_is(self):
         # Beside a token the text redacts, which a filter reads redacted too.
@@ -5873,6 +5904,7 @@ class TestAiDenyListRecordTexts(AssistantCase):
             *("tok&#101;n", "/surv&#101;y/", "p&#105;d", "h&#x61;sh", "&#37;3D", "%&#51;D", "&NonBreakingSpace;"),
             *("&#38", "&#x26", "&#038", "&#63", "&#63;", "&#37;26", "%26", "&#35", "&num;", "&quest;", "1", ";hash="),
             *("&#49;", "&#123", "&#32;", "&#9;", "&#10;", "&#13;", "&#x20;", "&ensp;", "&#12288;", TOKEN_GAP),
+            *("&amp", "&AMP", "&lt", "&ltimes;", "&nbsp", "&quot", "&eacute", "&not", "&ampx;", "&Amp"),
         )
         rng = random.Random(11)
         texts = [*cases, *("".join(rng.choice(units) for _ in range(rng.randint(2, 14))) for _ in range(6000))]
