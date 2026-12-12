@@ -1,5 +1,5 @@
 from odoo import models
-from odoo.osv import expression
+from odoo.fields import Domain
 
 DECISION_RECORD_MODEL = "project.decision.record"
 
@@ -14,7 +14,7 @@ class ResUsers(models.Model):
         """A decision record has no assignees: it is its author's own while they are a Contributor there."""
         if model_name != DECISION_RECORD_MODEL:
             return super()._get_project_member_access_own(model_name)
-        return expression.AND(
+        return Domain.AND(
             [[("create_uid", "=", self.id)], self._get_project_member_access_held(model_name, "contributor_user_ids")]
         )
 
@@ -25,9 +25,9 @@ class ResUsers(models.Model):
         if model_name != DECISION_RECORD_MODEL or operation == "read":
             return super()._get_project_member_access_allow(model_name, operation)
         if self.has_group("project.group_project_manager"):
-            return expression.TRUE_DOMAIN
+            return Domain.TRUE
         if operation == "create":
-            return expression.AND(
+            return Domain.AND(
                 [
                     self._get_project_member_access_readable(model_name),
                     self._get_project_member_access_held(model_name, "contributor_user_ids"),
