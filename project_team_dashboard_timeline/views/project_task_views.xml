@@ -9,10 +9,10 @@
                 <field name="is_planned_from_subtasks" invisible="1" />
             </xpath>
             <xpath expr="//field[@name='planned_date_start']" position="attributes">
-                <attribute name="attrs">{'readonly': [('is_planned_from_subtasks', '=', True)]}</attribute>
+                <attribute name="readonly">is_planned_from_subtasks</attribute>
             </xpath>
             <xpath expr="//field[@name='planned_date_end']" position="attributes">
-                <attribute name="attrs">{'readonly': [('is_planned_from_subtasks', '=', True)]}</attribute>
+                <attribute name="readonly">is_planned_from_subtasks</attribute>
             </xpath>
         </field>
     </record>
@@ -23,13 +23,13 @@
         <field name="inherit_id" ref="project_timeline.view_task_tree2" />
         <field name="arch" type="xml">
             <xpath expr="//field[@name='planned_date_start']" position="before">
-                <field name="is_planned_from_subtasks" invisible="1" />
+                <field name="is_planned_from_subtasks" column_invisible="True" />
             </xpath>
             <xpath expr="//field[@name='planned_date_start']" position="attributes">
-                <attribute name="attrs">{'readonly': [('is_planned_from_subtasks', '=', True)]}</attribute>
+                <attribute name="readonly">is_planned_from_subtasks</attribute>
             </xpath>
             <xpath expr="//field[@name='planned_date_end']" position="attributes">
-                <attribute name="attrs">{'readonly': [('is_planned_from_subtasks', '=', True)]}</attribute>
+                <attribute name="readonly">is_planned_from_subtasks</attribute>
             </xpath>
         </field>
     </record>
@@ -41,8 +41,9 @@
         <field name="model">project.task</field>
         <field name="inherit_id" ref="project_team_dashboard.view_task_form2_planned_dates" />
         <field name="arch" type="xml">
-            <xpath expr="//label[@name='planned_dates']" position="replace" />
-            <xpath expr="//div[@name='planned_dates']" position="replace" />
+            <xpath expr="//label[@for='date_deadline']/preceding-sibling::field[@name='planned_date_end'][1]" position="replace" />
+            <xpath expr="//label[@for='date_deadline']/preceding-sibling::field[@name='planned_date_start'][1]" position="replace" />
+            <xpath expr="//label[@for='date_deadline']/preceding-sibling::field[@name='is_planned_from_subtasks'][1]" position="replace" />
         </field>
     </record>
 

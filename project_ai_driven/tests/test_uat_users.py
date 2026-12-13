@@ -30,7 +30,7 @@ class TestUatUsers(TransactionCase):
         uat_users = [node for node in assignees.itersiblings() if node.get("name") == "uat_user_ids"]
         self.assertTrue(uat_users)
         self.assertEqual(uat_users[0].get("widget"), "many2many_avatar_user")
-        self.assertFalse(uat_users[0].get("attrs"), "shown on the tasks of every project")
+        self.assertFalse(uat_users[0].get("invisible"), "shown on the tasks of every project")
         own_arch = etree.fromstring(self.env.ref("%s.view_task_form2_common" % MODULE).arch)
         self.assertTrue(own_arch.xpath(OWN_UAT_SPEC), "added by this module")
 
@@ -43,7 +43,7 @@ class TestUatUsers(TransactionCase):
 
     def test_a_copy_takes_no_uat_users(self):
         tester = self.env["res.users"].create({"name": "Tester", "login": "project_ai_driven_uat_copy"})
-        project = self.env["project.project"].create({"name": "With sub-tasks", "allow_subtasks": True})
+        project = self.env["project.project"].create({"name": "With sub-tasks"})
         Task = self.env["project.task"]
         parent = Task.create({"name": "Parent", "project_id": project.id, "uat_user_ids": [Command.set(tester.ids)]})
         sub_task = Task.create({"name": "Sub-task", "parent_id": parent.id, "uat_user_ids": [Command.set(tester.ids)]})

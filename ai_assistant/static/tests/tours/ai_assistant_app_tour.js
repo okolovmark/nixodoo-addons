@@ -1,6 +1,6 @@
 /** @odoo-module */
 
-import tour from "web_tour.tour";
+import { registry } from "@web/core/registry";
 
 import {
     catchConsoleError,
@@ -97,7 +97,9 @@ function askInANewChat(question, openAppsMenu = undefined) {
     ];
 }
 
-tour.register("ai_assistant_app_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_tour", {
+    test: true,
+    steps: () => [
     ...askInANewChat("How many contacts do we have in Belgium?"),
     {
         content: "The question shows, waiting for its answer",
@@ -112,9 +114,12 @@ tour.register("ai_assistant_app_tour", { test: true }, [
             '.o_ai_assistant_conversation.active:contains("How many contacts do we have in Belgium?")',
         run: () => {},
     },
-]);
+],
+});
 
-tour.register("ai_assistant_app_answer_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_answer_tour", {
+    test: true,
+    steps: () => [
     ...askInANewChat("Which country is AI Assistant Tour Acme in?"),
     {
         content: "The answer replaces the pending question, without a reload",
@@ -136,9 +141,12 @@ tour.register("ai_assistant_app_answer_tour", { test: true }, [
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("And its capital?")',
         run: () => {},
     },
-]);
+],
+});
 
-tour.register("ai_assistant_app_early_answer_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_early_answer_tour", {
+    test: true,
+    steps: () => [
     ...askInANewChat("Which country is AI Assistant Tour Acme in?", answerEachQuestionBeforeItsResponse),
     {
         content: "A new chat keeps the answer that came first, once its conversation has loaded",
@@ -167,9 +175,12 @@ tour.register("ai_assistant_app_early_answer_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
-tour.register("ai_assistant_app_refused_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_refused_tour", {
+    test: true,
+    steps: () => [
     ...askInANewChat("Which country is AI Assistant Tour Acme in?"),
     {
         content: "The refusal shows in place of the answer",
@@ -191,7 +202,8 @@ tour.register("ai_assistant_app_refused_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 function checkReplyIsAQuoteAboveItsAnswer() {
     const questions = document.querySelectorAll(".o_ai_assistant_app .o_ai_assistant_question");
@@ -206,11 +218,13 @@ function checkReplyIsAQuoteAboveItsAnswer() {
     }
 }
 
-tour.register("ai_assistant_app_reply_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_reply_tour", {
+    test: true,
+    steps: () => [
     {
         content: "The notification's link opens the app, by its name, on the conversation",
         trigger: '.o_ai_assistant_conversation.active:contains("Which country is AI Assistant Tour Acme in?")',
-        extra_trigger: '.o_control_panel .breadcrumb-item.active:contains("AI Assistant")',
+        extra_trigger: '.o_control_panel .o_last_breadcrumb_item.active:contains("AI Assistant")',
         run: () => {},
     },
     {
@@ -219,12 +233,15 @@ tour.register("ai_assistant_app_reply_tour", { test: true }, [
             '.o_ai_assistant_app .o_ai_assistant_reply_quote:contains("New answer to your question of"):contains("Which country is AI Assistant Tour Acme in?")',
         run: checkReplyIsAQuoteAboveItsAnswer,
     },
-]);
+],
+});
 
-tour.register("ai_assistant_inbox_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_inbox_tour", {
+    test: true,
+    steps: () => [
     {
         content: "Open the conversation the new answer was posted on, from the Inbox",
-        trigger: '.o_Message:contains("has a new answer to your question") .o_Message_originThreadLink',
+        trigger: '.o-mail-Message:contains("has a new answer to your question") a[href*="model=ai.conversation"]',
     },
     {
         content: "The app opens on the conversation, with the new answer, and not its form",
@@ -236,7 +253,8 @@ tour.register("ai_assistant_inbox_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 function checkTheAppsOwnEmptyChat() {
     const empty = document.querySelector(".o_ai_assistant_app .o_ai_assistant_empty");
@@ -253,7 +271,9 @@ function checkTheAppsOwnEmptyChat() {
     }
 }
 
-tour.register("ai_assistant_app_gone_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_gone_tour", {
+    test: true,
+    steps: () => [
     {
         content: "A link to a deleted conversation opens the app on its list, a new chat, and no error",
         trigger: ".o_ai_assistant_app .o_ai_assistant_empty",
@@ -265,9 +285,12 @@ tour.register("ai_assistant_app_gone_tour", { test: true }, [
             checkTheAppsOwnEmptyChat();
         },
     },
-]);
+],
+});
 
-tour.register("ai_assistant_app_older_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_older_tour", {
+    test: true,
+    steps: () => [
     {
         content: "A link to a conversation older than the list holds opens it, listed and named",
         trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("Older question?")',
@@ -279,7 +302,8 @@ tour.register("ai_assistant_app_older_tour", { test: true }, [
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("Older question?")',
         run: () => {},
     },
-]);
+],
+});
 
 /** Check that the panel is a modal dialog labelled by its title, an h2 right after the form's h1 among the shown headings. */
 function checkPanelTitle() {
@@ -305,7 +329,9 @@ function checkPanelTitle() {
     }
 }
 
-tour.register("ai_assistant_panel_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_panel_tour", {
+    test: true,
+    steps: () => [
     {
         content: "Open the quick panel from the systray",
         trigger: ".o_ai_assistant_systray a",
@@ -337,7 +363,8 @@ tour.register("ai_assistant_panel_tour", { test: true }, [
         extra_trigger: ".o_ai_assistant_panel .o_ai_assistant_pending",
         run: () => {},
     },
-]);
+],
+});
 
 let releaseRequest = null;
 
@@ -354,7 +381,9 @@ function shownQuestions(selector) {
 }
 
 // The owner's two conversations, each with one question: "First question?" and "Second question?".
-tour.register("ai_assistant_app_back_and_forth_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_back_and_forth_tour", {
+    test: true,
+    steps: () => [
     {
         content: "The app opens on the first conversation",
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("First question?")',
@@ -395,10 +424,13 @@ tour.register("ai_assistant_app_back_and_forth_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 // The owner's latest conversation was asked from the partner on screen: "Where is this company?".
-tour.register("ai_assistant_panel_new_chat_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_panel_new_chat_tour", {
+    test: true,
+    steps: () => [
     {
         content: "Open the quick panel from the systray",
         trigger: ".o_ai_assistant_systray a",
@@ -468,11 +500,14 @@ tour.register("ai_assistant_panel_new_chat_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 // The owner's conversation of the contact on screen, "Where is this company?"; every question fails with
 // "The AI Assistant is away."
-tour.register("ai_assistant_panel_failed_ask_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
+    test: true,
+    steps: () => [
     {
         content: "Open the quick panel from the systray",
         trigger: ".o_ai_assistant_systray a",
@@ -563,7 +598,7 @@ tour.register("ai_assistant_panel_failed_ask_tour", { test: true }, [
     {
         content: "Odoo shows the failure; the panel says no more, the employee still there; close it",
         trigger: ".o-default-button",
-        extra_trigger: '.o_dialog_warning:contains("The AI Assistant is away.")',
+        extra_trigger: '.o_error_dialog:contains("The AI Assistant is away.")',
         run: (actions) => {
             if (document.querySelector(".o_notification")) {
                 throw new Error("A question that failed where it was asked is said not sent.");
@@ -581,11 +616,14 @@ tour.register("ai_assistant_panel_failed_ask_tour", { test: true }, [
         hasDialog: false,
         isSticky: true,
     }),
-]);
+],
+});
 
 // The owner's two conversations, each with one question: "First question?" and "Second question?"; the app opened on
 // the first.
-tour.register("ai_assistant_app_failed_load_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_app_failed_load_tour", {
+    test: true,
+    steps: () => [
     {
         content: "The app shows the first conversation",
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("First question?")',
@@ -623,10 +661,13 @@ tour.register("ai_assistant_app_failed_load_tour", { test: true }, [
             }
         },
     },
-]);
+],
+});
 
 // The owner's conversation of the contact on screen, "Where is this company?".
-tour.register("ai_assistant_panel_failed_load_tour", { test: true }, [
+registry.category("web_tour.tours").add("ai_assistant_panel_failed_load_tour", {
+    test: true,
+    steps: () => [
     {
         content: "Open the quick panel from the systray, its messages held",
         trigger: ".o_ai_assistant_systray a",
@@ -651,4 +692,5 @@ tour.register("ai_assistant_panel_failed_load_tour", { test: true }, [
             'body.o_ai_assistant_tour_lost_logged:has(.o_notification:contains("Connection lost")) .o_ai_assistant_panel .o_ai_assistant_question_input',
         run: () => {},
     },
-]);
+],
+});

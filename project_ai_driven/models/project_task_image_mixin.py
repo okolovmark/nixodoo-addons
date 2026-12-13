@@ -14,6 +14,7 @@ import psycopg2
 from odoo import api, models
 from odoo.exceptions import AccessError
 from odoo.tools import consteq
+from odoo.tools.image import ImageProcess
 from odoo.tools.misc import clean_context
 
 _logger = logging.getLogger(__name__)
@@ -443,7 +444,9 @@ class ImageMover:
         would catch their errors.
         """
         try:
-            return attachments._check_contents(dict(values))
+            checked_values = attachments._check_contents(dict(values))
+            self._check_image_decodes(attachments, checked_values)
+            return checked_values
         except (MemoryError, psycopg2.Error):
             raise
         except Exception as error:  # noqa: BLE001
@@ -452,6 +455,23 @@ class ImageMover:
                 raise
             _logger.info("%s in a text of task %s: %r", failure, task.id, error)
             return None
+
+    def _check_image_decodes(self, attachments, values):
+        """Raise where core cannot decode an image of a type it resizes: Odoo 17
+        logs the failure and stores the data as it came, where Odoo 16 refused
+        the attachment.
+        """
+        mimetype_type, _slash, subtype = values["mimetype"].partition("/")
+        resized_subtypes = (
+            attachments.env["ir.config_parameter"]
+            .sudo()
+            .get_param("base.image_autoresize_extensions", "png,jpeg,bmp,tiff")
+            .split(",")
+        )
+        if mimetype_type == "image" and subtype in resized_subtypes and values.get("raw"):
+            # ImageProcess reads data opening with "<" as an SVG, and leaves it without an image
+            if not ImageProcess(values["raw"], verify_resolution=False).image:
+                raise ValueError("not decoded as an image")
 
     def _get_image_name(self, attributes, subtype, task):
         name = next((attributes[key].strip() for key in NAME_ATTRIBUTES if attributes.get(key, "").strip()), None)

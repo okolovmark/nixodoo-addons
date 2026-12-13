@@ -4,7 +4,7 @@
     <t t-name="ai_assistant.AiAssistantApp" owl="1">
         <div class="o_action o_action_delegate_scroll o_ai_assistant_app">
             <Layout display="{ controlPanel: { 'top-right': false, 'bottom-right': false } }" className="'d-flex bg-view'">
-                <t t-set-slot="control-panel-bottom-left">
+                <t t-set-slot="control-panel-create-button">
                     <button class="o_ai_assistant_new_chat btn btn-primary" type="button" t-on-click="newChat">New chat</button>
                 </t>
                 <aside class="o_ai_assistant_sidebar col-12 col-md-4 col-xl-3 flex-column h-100 border-end d-md-flex"

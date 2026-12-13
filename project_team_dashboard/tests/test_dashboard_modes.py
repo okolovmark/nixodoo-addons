@@ -117,7 +117,7 @@ class TestDashboardManagerMode(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_in_progress.id,
                 "user_ids": [(6, 0, [cls.user_dev1.id])],
-                "planned_hours": 10.0,
+                "allocated_hours": 10.0,
             },
         )
         cls.task_dev2 = cls.env["project.task"].create(
@@ -126,7 +126,7 @@ class TestDashboardManagerMode(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_in_progress.id,
                 "user_ids": [(6, 0, [cls.user_dev2.id])],
-                "planned_hours": 8.0,
+                "allocated_hours": 8.0,
             },
         )
         cls.task_dev3_proj2 = cls.env["project.task"].create(
@@ -135,7 +135,7 @@ class TestDashboardManagerMode(TeamDashboardCommon):
                 "project_id": cls.project2.id,
                 "stage_id": cls.stage_in_progress.id,
                 "user_ids": [(6, 0, [cls.user_dev3.id])],
-                "planned_hours": 12.0,
+                "allocated_hours": 12.0,
             },
         )
 
@@ -366,7 +366,7 @@ class TestDashboardDepartmentMode(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_in_progress.id,
                 "user_ids": [(6, 0, [cls.user_dev1.id])],
-                "planned_hours": 6.0,
+                "allocated_hours": 6.0,
             },
         )
         cls.task_dev2 = cls.env["project.task"].create(
@@ -375,7 +375,7 @@ class TestDashboardDepartmentMode(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_backlog.id,
                 "user_ids": [(6, 0, [cls.user_dev2.id])],
-                "planned_hours": 4.0,
+                "allocated_hours": 4.0,
             },
         )
 
@@ -646,7 +646,7 @@ class TestDashboardModeAccessControl(TeamDashboardCommon):
                 "project_id": cls.project.id,
                 "stage_id": cls.stage_in_progress.id,
                 "user_ids": [(6, 0, [cls.user_dev1.id])],
-                "planned_hours": 5.0,
+                "allocated_hours": 5.0,
             },
         )
 

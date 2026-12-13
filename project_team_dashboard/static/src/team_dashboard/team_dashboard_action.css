@@ -1,0 +1,27 @@
+.o_team_dashboard .o_team_dashboard_avatar {
+    --Avatar-size: 2.5rem;
+
+    flex-shrink: 0;
+    width: var(--Avatar-size);
+    height: var(--Avatar-size);
+}
+
+.o_team_dashboard .o_team_dashboard_picker {
+    width: 100%;
+}
+
+.o_team_dashboard .o_team_dashboard_picker .o-autocomplete--dropdown-menu {
+    max-height: 18rem;
+    overflow-y: auto;
+}
+
+/* Odoo 17's Bootstrap 5.1 sets a bar's height directly, without a variable. */
+.o_team_dashboard .o_team_dashboard_member .progress {
+    height: 0.375rem;
+}
+
+@media (min-width: 768px) {
+    .o_team_dashboard .o_team_dashboard_picker {
+        width: 18rem;
+    }
+}

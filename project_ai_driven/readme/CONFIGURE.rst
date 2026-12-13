@@ -31,9 +31,9 @@
   where a task sits in such a stage without them.
 * The same holds for the third list: an email to the alias, a sales order
   line and the kanban quick create give no Actual Hours, so they are refused
-  in its stages. The duplicate of a project copies each task with its Actual
-  Hours, as it keeps its stage, so it is refused only where a task sits in
-  such a stage without them.
+  in its stages. The duplicate of a project copies each task in its stage,
+  with its Actual Hours where that stage requires them, so it is refused
+  only where a task sits in such a stage without them.
 * Checklist items, question rows, session rows and test cases are managed
   by **Project / User**, each only by a user who can read its task. The
   Checklist, Test Cases, Technical Solution and Sessions tabs are hidden
@@ -50,9 +50,7 @@
   right allows creating, changing or deleting a row.
 * **Project > Task Notes** and the **Notes** button of the task form are
   shown to **Project / User**. A project user lists and groups there the
-  notes of the tasks they can read, by category, task, author, date, model,
-  message type or subtype; Odoo lets only administrators group other
-  messages, or group by any other field.
+  notes of the tasks they can read.
 * To be notified of checklist items of which you are neither the assignee
   nor the reviewer, edit your follower subscription on the task or on the
   project and tick *All checklist updates*.

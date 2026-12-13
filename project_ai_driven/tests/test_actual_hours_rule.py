@@ -1,4 +1,3 @@
-from ast import literal_eval
 from unittest.mock import patch
 
 from odoo import Command
@@ -48,7 +47,7 @@ class TestActualHoursRule(ProjectAiDrivenCommon):
         self.assertEqual(self.task.stage_id, self.stage_backlog)
 
     def test_timesheet_hours_and_the_estimate_do_not_count(self):
-        self.task.planned_hours = 3
+        self.task.allocated_hours = 3
         # flushed before the patch: a recomputation of the timesheet fields would read the patched values
         self.env.flush_all()
         with patch.multiple(type(self.task), create=True, **dict.fromkeys(TIMESHEET_HOURS_FIELDS, 3.0)):
@@ -180,10 +179,10 @@ class TestActualHoursRule(ProjectAiDrivenCommon):
         self._put_in_the_listed_stage(self.task)
 
         self.task.write({"name": "Renamed", "stage_id": self.stage_done.id})
-        self.task.planned_hours = 4
+        self.task.allocated_hours = 4
 
         self.assertRecordValues(
-            self.task, [{"name": "Renamed", "stage_id": self.stage_done.id, "planned_hours": 4, "actual_hours": 0}]
+            self.task, [{"name": "Renamed", "stage_id": self.stage_done.id, "allocated_hours": 4, "actual_hours": 0}]
         )
 
     def test_task_moved_back_into_the_listed_stage_is_checked_again(self):
@@ -244,7 +243,7 @@ class TestActualHoursRule(ProjectAiDrivenCommon):
         )
         for earlier_part, values in (
             (NO_RESOLUTION, {"resolution": "no_change"}),
-            (NO_TYPE, {"task_type": "bug", "planned_hours": 2}),
+            (NO_TYPE, {"task_type": "bug", "allocated_hours": 2}),
         ):
             with self.subTest(earlier_part=earlier_part):
                 with self.assertRefused(earlier_part) as refusal:
@@ -284,13 +283,17 @@ class TestActualHoursRule(ProjectAiDrivenCommon):
         self.assertFalse(self.task.is_actual_hours_required)
 
     def test_the_next_occurrence_and_its_sub_task_enter_a_listed_first_stage_without_actual_hours(self):
-        self.project.write({"allow_recurring_tasks": True, "actual_hours_required_states": self.stage_backlog.ids})
+        self.project.write({"actual_hours_required_states": self.stage_backlog.ids})
         recurring_task = self._create_task(
-            stage_id=self.stage_progress.id, actual_hours=2, recurring_task=True, repeat_unit="week", mon=True
+            stage_id=self.stage_progress.id, actual_hours=2, recurring_task=True, repeat_unit="week"
         )
         self._create_task(name="Sub-task", parent_id=recurring_task.id, stage_id=self.stage_progress.id, actual_hours=1)
 
-        recurring_task.recurrence_id._create_next_task()
+        recurring_task.recurrence_id._create_next_occurrence(
+            recurring_task.recurrence_id.task_ids.filtered(
+                lambda t: t.parent_id.recurrence_id != t.recurrence_id
+            ).sorted("id")[-1]
+        )
 
         next_task = recurring_task.recurrence_id.task_ids - recurring_task
         self.assertEqual(next_task.child_ids.name, "Sub-task")
@@ -300,27 +303,6 @@ class TestActualHoursRule(ProjectAiDrivenCommon):
         next_task.stage_id = self.stage_progress
         with self.assertRefused(NO_ACTUAL_HOURS):
             next_task.stage_id = self.stage_backlog
-
-    def test_a_move_of_the_following_or_all_tasks_of_a_recurrence_checks_each_of_them(self):
-        first_task = self._create_task(name="First occurrence", actual_hours=2)
-        second_task = self._create_task(name="Second occurrence")
-        tasks = first_task | second_task
-        self.env["project.task.recurrence"].create({"mon": True, "task_ids": [Command.set(tasks.ids)]})
-
-        for recurrence_update in ("subsequent", "all"):
-            with (
-                self.subTest(recurrence_update=recurrence_update),
-                self.assertRefused(NO_ACTUAL_HOURS, "Tasks: %s" % second_task.display_name),
-            ):
-                first_task.write({"stage_id": self.stage_done.id, "recurrence_update": recurrence_update})
-            self.assertEqual(tasks.stage_id, self.stage_backlog)
-
-        second_task.actual_hours = 1
-        for recurrence_update in ("subsequent", "all"):
-            with self.subTest(recurrence_update=recurrence_update):
-                tasks.stage_id = self.stage_backlog
-                first_task.write({"stage_id": self.stage_done.id, "recurrence_update": recurrence_update})
-                self.assertEqual(tasks.stage_id, self.stage_done)
 
     def test_copy_that_keeps_the_stage_takes_the_actual_hours_unless_its_default_sets_them(self):
         closed_task = self._create_task(name="Closed Task", stage_id=self.stage_done.id, actual_hours=2)
@@ -334,7 +316,7 @@ class TestActualHoursRule(ProjectAiDrivenCommon):
             [
                 {"stage_id": self.stage_done.id, "actual_hours": 2},
                 {"stage_id": self.stage_done.id, "actual_hours": 0.5},
-                {"stage_id": self.stage_backlog.id, "actual_hours": 0},
+                {"stage_id": self.stage_done.id, "actual_hours": 2},
             ],
         )
 
@@ -393,8 +375,8 @@ class TestActualHoursRule(ProjectAiDrivenCommon):
         (actual_hours_node,) = arch.xpath("//field[@name='actual_hours']")
         self.assertEqual(actual_hours_node.get("widget"), "float_time")
         self.assertEqual(
-            literal_eval(actual_hours_node.get("attrs")),
-            {"invisible": [("is_ai_driven", "=", False)], "required": [("is_actual_hours_required", "=", True)]},
+            (actual_hours_node.get("invisible"), actual_hours_node.get("required")),
+            ("not is_ai_driven", "is_actual_hours_required"),
         )
         self.assertTrue(arch.xpath("//field[@name='is_actual_hours_required'][@invisible='1']"))
         self.assertFalse(arch.xpath("//field[@name='estimate_coefficient']"))

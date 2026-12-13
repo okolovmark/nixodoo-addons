@@ -106,23 +106,21 @@ class ProjectPullRequest(models.Model):
     def write(self, vals):
         return super().write(self._with_canonical_url(vals))
 
-    def name_get(self):
-        # no number: a record still being typed in a form, whose url is not a link yet
-        return [
-            (record.id, "%s#%s" % (record.repository, record.number) if record.number else record.url or "")
-            for record in self
-        ]
+    @api.depends("repository", "number", "url")
+    def _compute_display_name(self):
+        for record in self:
+            # no number: a record still being typed in a form, whose url is not a link yet
+            record.display_name = "%s#%s" % (record.repository, record.number) if record.number else record.url or ""
 
     @api.model
-    def _name_search(self, name="", args=None, operator="ilike", limit=100, name_get_uid=None):
+    def _name_search(self, name, domain=None, operator="ilike", limit=None, order=None):
         # a domain on a many2many passes one name with in as written, and core's in takes only a list
         if operator in ("in", "not in") and isinstance(name, str):
             name = [name]
         shown_name_domain = self._get_shown_name_domain(name, operator)
         if not shown_name_domain:
-            return super()._name_search(name, args, operator, limit, name_get_uid)
-        domain = expression.AND([args or [], shown_name_domain])
-        return self._search(domain, limit=limit, access_rights_uid=name_get_uid)
+            return super()._name_search(name, domain, operator, limit, order)
+        return self._search(expression.AND([domain or [], shown_name_domain]), limit=limit, order=order)
 
     @api.model
     def _get_shown_name_domain(self, name, operator):

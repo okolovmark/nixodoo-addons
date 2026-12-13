@@ -1,4 +1,3 @@
-import json
 from contextlib import contextmanager, nullcontext
 from unittest.mock import patch
 
@@ -16,7 +15,7 @@ DASHBOARD_VIEWS = (
     "project_team_dashboard.view_task_form2_planned_dates",
     "project_team_dashboard.view_task_tree2_planned_dates",
 )
-READ_ONLY_ON_ROLLED_UP_TASKS = [["is_planned_from_subtasks", "=", True]]
+READ_ONLY_ON_ROLLED_UP_TASKS = "is_planned_from_subtasks"
 
 
 class DashboardComputeReached(Exception):
@@ -35,12 +34,16 @@ class TestPlannedDates(TransactionCase):
 
     def _assert_form_shows_the_planned_dates_of_project_timeline_once(self):
         arch = self._arch("project.view_task_form2", "form")
-        self.assertFalse(arch.xpath("//*[@name='planned_dates']"))
-        self.assertEqual(len(arch.xpath("//label[@for='planned_date_start']")), 1)
-        for field_name in PLANNED_DATE_FIELDS:
-            nodes = arch.xpath("//field[@name='%s'][not(ancestor::field)]" % field_name)
-            self.assertEqual(len(nodes), 1, field_name)
-            self.assertEqual(json.loads(nodes[0].get("modifiers", "{}")).get("readonly"), READ_ONLY_ON_ROLLED_UP_TASKS)
+        start_nodes, end_nodes = (
+            arch.xpath("//field[@name='%s'][not(ancestor::field)]" % field_name) for field_name in PLANNED_DATE_FIELDS
+        )
+        self.assertEqual((len(start_nodes), len(end_nodes)), (1, 1))
+        # project_timeline's: a date range of the start, the end invisible
+        self.assertIn("'end_date_field': 'planned_date_end'", start_nodes[0].get("options"))
+        self.assertTrue(end_nodes[0].get("invisible"))
+        for node in (start_nodes[0], end_nodes[0]):
+            self.assertEqual(node.get("readonly"), READ_ONLY_ON_ROLLED_UP_TASKS)
+        self.assertEqual(len(arch.xpath("//field[@name='is_planned_from_subtasks'][not(ancestor::field)]")), 1)
 
     def _assert_list_shows_the_planned_dates_of_project_timeline_once(self):
         arch = self._arch("project.view_task_tree2", "tree")
@@ -48,7 +51,7 @@ class TestPlannedDates(TransactionCase):
             nodes = arch.xpath("//field[@name='%s']" % field_name)
             self.assertEqual(len(nodes), 1, field_name)
             self.assertEqual(nodes[0].get("optional"), "hide")
-            self.assertEqual(json.loads(nodes[0].get("modifiers", "{}")).get("readonly"), READ_ONLY_ON_ROLLED_UP_TASKS)
+            self.assertEqual(nodes[0].get("readonly"), READ_ONLY_ON_ROLLED_UP_TASKS)
         self.assertEqual(len(arch.xpath("//field[@name='is_planned_from_subtasks']")), 1)
 
     @contextmanager

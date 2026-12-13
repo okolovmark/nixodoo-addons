@@ -29,22 +29,25 @@ as it is.
   time with *Show more* for the rest. Each shows the name of its project,
   even a project the user has no access to. *Start timer* on one stops
   every timer of the user and starts a timesheet line on the task, for the
-  user's employee in the task's company. A task whose project had
-  *Timesheets* turned off since the list was loaded is refused.
+  user's employee in the task's company, or in their *Default Company* for
+  a task without a company, which Odoo 17 leaves on a task of a project
+  without one. A task whose project had *Timesheets* turned off since the
+  list was loaded is refused.
 
 The panel opens over chat windows, 340 pixels wide: a long task or project
 name is cut short on its line. On a phone it spans the width of the screen,
 under the item.
 
-In a project visible to *Invited internal users*, the rule of *Timesheets /
-User: own timesheets only* lets a user log time only as a follower of the
-project or of the task. Where a line is refused and the user does not
-follow the task, such as an assignee who unfollowed it, *Start timer* makes
-them follow the task again and starts the timer: they get the notifications
-of the task again, as any follower does, until they unfollow it. A start
-that fails changes nothing: the stopped timers run on and the follow is
-taken back. *Start work* on a task form and *Resume work* on a timesheet
-line of a task (``project_timesheet_time_control``) do the same. Their
+In a project visible to *Invited internal users (private)*, the rule of
+*Timesheets / User: own timesheets only* lets a user log time only as a
+follower of the project or of the task. Where a line is refused and the
+user does not follow the task, such as an assignee who unfollowed it,
+*Start timer* makes them follow the task again and starts the timer: they
+get the notifications of the task again, as any follower does, until they
+unfollow it. A start that fails changes nothing: the stopped timers run
+on and the follow is taken back. *Start work* on a task form and *Resume
+work* on a timesheet line of a task (``project_timesheet_time_control``) do
+the same. Their
 *Previous timer* is the user's own running timer, also one the rules hide
 from them or one on a project with no task, and it ends on the start; where
 more than one runs, they ask, as

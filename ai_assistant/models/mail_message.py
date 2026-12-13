@@ -4,24 +4,25 @@ from odoo import models
 class MailMessage(models.Model):
     _inherit = "mail.message"
 
-    def _message_add_reaction(self, content):
-        return super(MailMessage, self._ask_ai_reaction_target())._message_add_reaction(content)
+    def _validate_access_for_current_persona(self, operation):
+        """A reaction on the AI Assistant's answer to the reacting employee's own question is its feedback: it
+        needs a read of the message alone, also on a record they may only read. Odoo 17 calls this for reactions
+        only, before it writes the reaction in sudo."""
+        if operation == "write" and len(self) == 1 and not self.env.su and self._is_own_ai_answer():
+            self.check_access_rights("read")
+            self.check_access_rule("read")
+            return True
+        return super()._validate_access_for_current_persona(operation)
 
-    def _message_remove_reaction(self, content):
-        return super(MailMessage, self._ask_ai_reaction_target())._message_remove_reaction(content)
+    def _message_reaction(self, content, action):
+        result = super()._message_reaction(content, action)
+        self.env["ai.assistant.exchange"]._ask_ai_feedback_changed(self)
+        return result
 
-    def _ask_ai_reaction_target(self):
-        """The message to react on, as superuser when it is the AI Assistant's answer to the reacting
-        employee's own question: their reaction is its feedback, also on a record they may only read."""
+    def _is_own_ai_answer(self):
         self.ensure_one()
-        if self.env.su:
-            return self
-        is_own_answer = (
+        return bool(
             self.env["ai.assistant.exchange"]
             .sudo()
             .search_count([("answer_message_id", "=", self.id), ("user_id", "=", self.env.uid)], limit=1)
         )
-        if not is_own_answer:
-            return self
-        self.check_access_rule("read")
-        return self.sudo()

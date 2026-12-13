@@ -20,6 +20,13 @@ from .test_ai_assistant_app import AppCase
 from .test_ai_assistant_engine import claude_turn, text
 from .test_ask_ai import QUESTION, THUMBS_DOWN
 
+
+def react(message, content, action):
+    """React as Odoo 17's reaction route does: the access check as the user, then the reaction in sudo."""
+    message._validate_access_for_current_persona("write")
+    message.sudo()._message_reaction(content, action)
+
+
 APP = "ai_assistant"
 
 
@@ -34,8 +41,10 @@ class ReviewCase(AppCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        # The AI Assistant's partner has no address: its notification mails go from the catchall domain's.
-        cls.env["ir.config_parameter"].sudo().set_param("mail.catchall.domain", "example.com")
+        # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
+        # which Odoo 17 keeps on the company's alias domain.
+        alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
+        cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 
     def _flagged(self, question=QUESTION, user=None, company=None, companies=None):
         """An app question, in a conversation of its own, that was not answered: an answer to review."""
@@ -75,7 +84,7 @@ class TestAiAssistantReviewQueue(ReviewCase):
     def test_to_review_is_an_answer_to_review_that_no_administrator_closed(self):
         thumbs_down = self._answered()
         answer_note = thumbs_down.answer_message_id.with_user(self.employee)
-        answer_note._message_add_reaction(THUMBS_DOWN)
+        react(answer_note, THUMBS_DOWN, "add")
         _conversation, not_covered = self._app_answered(answer=f"Nobody knows.\n\n{NOT_COVERED}")
         unavailable = self._flagged()
         fine = self._answered(question="Is it in Belgium?")
@@ -88,7 +97,7 @@ class TestAiAssistantReviewQueue(ReviewCase):
             "stored, so the queue is searched",
         )
 
-        answer_note._message_remove_reaction(THUMBS_DOWN)
+        react(answer_note, THUMBS_DOWN, "remove")
         self.assertFalse(thumbs_down.to_review, "a thumbs-down taken back")
         (not_covered | unavailable).with_user(self.administrator).action_dismiss()
         self.assertEqual((not_covered | unavailable).mapped("to_review"), [False, False])
@@ -260,7 +269,7 @@ class TestAiAssistantNewAnswer(ReviewCase):
     def test_a_new_answer_on_a_record_replies_to_the_question_note_and_notifies_the_asker_alone(self):
         earlier = self._answered(question="Earlier?", answer="Earlier answer.", user=self.colleague)
         original = self._answered(answer="A wrong answer.")
-        original.answer_message_id.with_user(self.employee)._message_add_reaction(THUMBS_DOWN)
+        react(original.answer_message_id.with_user(self.employee), THUMBS_DOWN, "add")
         self._answered(question="Later?", answer="Later answer.")
 
         reply, trap = self._send_new_answer(original)

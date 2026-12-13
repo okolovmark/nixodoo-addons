@@ -9,7 +9,7 @@ from odoo.exceptions import ValidationError
 from odoo.osv import expression
 from odoo.tools.misc import clean_context
 
-from odoo.addons.web_editor.controllers.main import handle_history_divergence
+from odoo.addons.project.models.project_task import CLOSED_STATES
 
 from .project_pull_request import parse_single_pull_request_link
 from .project_task_image_mixin import ImageMover
@@ -17,7 +17,6 @@ from .project_task_recurrence import is_next_occurrence_creation
 from .project_task_testcase import TESTCASE_STATES
 
 KANBAN_TESTCASE_STATES = ("not_run", "failed", "waiting")
-SILENT_ASSIGNMENT_KEY = "project_ai_driven_silent_assignment"
 # The value of the context key under which core creates the tasks of a create, which no RPC call
 # can send: a constraint refusing them names them without the key the create gave and takes back.
 TASK_CREATION = object()
@@ -45,15 +44,9 @@ def is_task_creation(env):
     return env.context.get("project_ai_driven_task_creation") is TASK_CREATION
 
 
-class SilentAssignmentTaskIds(frozenset):
-    """The ids of the tasks a write assigns without notifying, under
-    SILENT_ASSIGNMENT_KEY: a type no call over RPC can send.
-    """
-
-
 class ProjectTask(models.Model):
     _name = "project.task"
-    # the image mixin comes below core: its write sees every task core writes, those of a recurrence too
+    # the image mixin comes below core: its write sees every task core writes
     _inherit = ["project.task", "project.task.image.mixin", "project.module.mixin"]
 
     is_ai_driven = fields.Boolean(related="project_id.is_ai_driven")
@@ -193,10 +186,10 @@ class ProjectTask(models.Model):
         help="The technical names of the modules, sorted, separated by commas.",
     )
 
-    @api.depends("planned_hours")
+    @api.depends("allocated_hours")
     def _compute_tshirt_estimate(self):
         for record in self:
-            record.tshirt_estimate = get_size(record.planned_hours)
+            record.tshirt_estimate = get_size(record.allocated_hours)
 
     @api.depends("checklist_item_ids.state", "checklist_item_ids.user_id")
     @api.depends_context("uid")
@@ -332,17 +325,17 @@ class ProjectTask(models.Model):
     def _compute_note_count(self):
         note_domain = expression.AND([self.env["mail.message"]._get_task_note_domain(), [("task_id", "in", self.ids)]])
         # sudo: core groups messages for administrators alone, and these are notes of the tasks read
-        note_groups = self.env["mail.message"].sudo()._read_group(note_domain, ["res_id"], ["res_id"])
-        note_counts = {group["res_id"]: group["res_id_count"] for group in note_groups}
+        note_groups = self.env["mail.message"].sudo()._read_group(note_domain, ["res_id"], ["__count"])
+        note_counts = dict(note_groups)
         for record in self:
             record.note_count = note_counts.get(record.id, 0)
 
-    @api.constrains("planned_hours")
+    @api.constrains("allocated_hours")
     def _check_estimate_is_a_number(self):
         """A NaN passes no comparison of the rules, and the JSON the web client
         receives would carry a NaN or an infinity bare, which is not JSON.
         """
-        tasks = self.filtered(lambda record: not math.isfinite(record.planned_hours))
+        tasks = self.filtered(lambda record: not math.isfinite(record.allocated_hours))
         if tasks:
             name_field = "name" if is_task_creation(self.env) else "display_name"
             raise ValidationError(
@@ -397,27 +390,16 @@ class ProjectTask(models.Model):
         return tasks
 
     def write(self, vals):
-        """A recurrence_update other than this one is turned into the tasks it
-        reaches, written together without it (_without_recurrence_update):
-        every rule checks each of them. The rest stays as core's write of self:
-        the editor's history check of a single task, and the assignment
-        notifications of self only.
-        """
         vals = self._without_size(vals)
-        tasks = self._get_tasks_written_with(vals)
-        vals = self._without_recurrence_update(vals)
-        if len(self) == 1 and len(tasks) > 1:
-            handle_history_divergence(self, "description", vals)
-        former_projects_and_stages = tasks._get_former_projects_and_stages(vals)
-        former_modules = tasks._get_former_modules(vals)
-        reestimated_tasks = tasks._filter_reestimated_by(vals)
-        # not tasks.write: the overrides above this one already run for this write
-        result = super(ProjectTask, tasks._with_silent_assignment(tasks - self)).write(vals)
-        tasks._check_modules_installed(tasks._get_added_modules(former_modules))
+        former_projects_and_stages = self._get_former_projects_and_stages(vals)
+        former_modules = self._get_former_modules(vals)
+        reestimated_tasks = self._filter_reestimated_by(vals)
+        result = super().write(vals)
+        self._check_modules_installed(self._get_added_modules(former_modules))
         if reestimated_tasks:
             # the coefficient alone: this write reruns neither the clearing nor a stage rule
             reestimated_tasks.write({"estimate_coefficient": 0})
-        moved_tasks = tasks._filter_moved_from(former_projects_and_stages)
+        moved_tasks = self._filter_moved_from(former_projects_and_stages)
         moved_tasks._apply_closing_rule()
         moved_tasks._apply_estimate_rule()
         moved_tasks._apply_actual_hours_rule()
@@ -499,16 +481,22 @@ class ProjectTask(models.Model):
             self.env["project.task.checklist.item"].with_context(clean_context(self.env.context)).create(item_vals_list)
 
     def _with_closing_values(self, default):
-        """Return default for a copy that keeps the stage of its source, as the
-        duplicate of a project makes of each task and subtask: it also takes
-        the Resolution, the pull requests and the Actual Hours that let the
-        source into that stage, unless default sets them. Without them the
-        closing rule and the actual hours rule refuse the copy.
+        """Return default for a copy that keeps the stage of its source, as
+        every copy does in Odoo 17 unless default gives another stage: in a
+        stage of the closing rule it also takes the Resolution and the pull
+        requests that let the source in, and in a stage of the actual hours
+        rule its Actual Hours, unless default sets them. Without them those
+        rules refuse the copy; in any other stage it takes none of them.
         """
         default = dict(default or {})
-        if "stage_id" in default and default["stage_id"] == self.stage_id.id:
+        if default.get("stage_id", self.stage_id.id) != self.stage_id.id:
+            return default
+        # Sudo: the rules read the project as the closing rule does.
+        project = self.sudo().project_id
+        if self.stage_id in project.pr_required_states:
             default.setdefault("resolution", self.resolution)
             default.setdefault("pull_request_ids", [Command.set(self.pull_request_ids.ids)])
+        if self.stage_id in project.actual_hours_required_states:
             default.setdefault("actual_hours", self.actual_hours)
         return default
 
@@ -538,65 +526,41 @@ class ProjectTask(models.Model):
             and self.env.user.has_group("base.group_portal")
         )
 
-    def _get_tasks_written_with(self, vals):
-        """Return self and the tasks of their recurrences that a write of vals
-        reaches by its recurrence_update, as core means it: the tasks of a
-        recurrence created at or after the task written (subsequent), or all
-        of them. Found from the recurrences before the write, in the caller's
-        env as core searches; a task without a recurrence adds only itself.
-        A portal user's subsequent or all is refused here, by core's check of
-        the fields they may read; core's write refuses them any
-        recurrence_update, which they keep (_without_recurrence_update).
-        """
-        recurrence_update = vals.get("recurrence_update", "this")
-        if recurrence_update == "this":
-            return self
-        recurring_tasks = self.filtered("recurrence_id")
-        if not recurring_tasks:
-            return self
-        if recurrence_update == "subsequent":
-            recurrence_domain = expression.OR(
-                [
-                    [("recurrence_id", "=", task.recurrence_id.id), ("create_date", ">=", task.create_date)]
-                    for task in recurring_tasks
-                ]
-            )
-        else:
-            recurrence_domain = [("recurrence_id", "in", recurring_tasks.recurrence_id.ids)]
-        return self | self.search(recurrence_domain)
-
-    @api.model
-    def _without_recurrence_update(self, vals):
-        """Return the vals of a write without its recurrence_update, once
-        _get_tasks_written_with has turned it into the tasks written. Core
-        finds them after it removed the recurrence of a write that unticks
-        Recurrent, so it reached later tasks of any project, or none. A portal
-        user's write keeps it, for core to refuse as any field outside the
-        portal's writable fields.
-        """
-        if "recurrence_update" not in vals or self._is_refused_to_portal("recurrence_update"):
-            return vals
-        return {field_name: value for field_name, value in vals.items() if field_name != "recurrence_update"}
-
-    def _with_silent_assignment(self, silent_tasks):
-        """Return self for core's write, which notifies the new assignees of every
-        task it writes: silent_tasks get theirs without a notification, as core
-        gives them to the other tasks of a recurrence. Every write sets it anew,
-        so a write nested in this one notifies all of its own tasks.
-        """
-        if not silent_tasks and SILENT_ASSIGNMENT_KEY not in self.env.context:
-            return self
-        return self.with_context(**{SILENT_ASSIGNMENT_KEY: SilentAssignmentTaskIds(silent_tasks.ids)})
-
     def _get_former_projects_and_stages(self, vals):
-        """Return {task id: (project, stage)} when vals may move the tasks to
-        another project or stage: a project change recomputes the stage, and
-        core makes the display_project_id of a subtask its project. A new
-        parent_id stays out: ADR 0002 leaves that move unchecked.
+        """Return {task id: (project, stage)} for the tasks vals may move to
+        another project or stage: a project change recomputes the stage. In
+        Odoo 17 project_id alone moves a task, a sub-task included, as
+        display_in_project only shows it. A new parent_id stays out: ADR 0002
+        leaves that move unchecked, and so does a project and a stage that only
+        follow it, sent along by a client other than the form (which sends the
+        parent alone).
         """
-        if not vals.keys() & {"stage_id", "project_id", "display_project_id"}:
+        if not vals.keys() & {"stage_id", "project_id"}:
             return {}
-        return {record.id: (record.project_id, record.stage_id) for record in self}
+        return {
+            record.id: (record.project_id, record.stage_id) for record in self if not record._follows_new_parent(vals)
+        }
+
+    def _follows_new_parent(self, vals):
+        """Whether vals give this task a parent, its project, and no stage but
+        the one core gives the task there: the values core computes from a new
+        parent for a sub-task that does not show in a project of its own.
+        """
+        self.ensure_one()
+        if not vals.get("parent_id") or "project_id" not in vals or self.display_in_project:
+            return False
+        parent_project = self.browse(vals["parent_id"]).sudo().project_id
+        if (vals["project_id"] or False) != parent_project.id:
+            return False
+        stage = self.sudo().stage_id
+        if parent_project not in stage.project_ids:
+            # as core's _compute_stage_id finds it once the task is in the parent's project
+            stage = (
+                self.browse().sudo().stage_find(parent_project.id, [("fold", "=", False)])
+                if parent_project
+                else stage.browse()
+            )
+        return "stage_id" not in vals or (vals["stage_id"] or False) == stage.id
 
     def _filter_moved_from(self, former_projects_and_stages):
         """Return the tasks whose project or stage changed. A task enters a
@@ -614,11 +578,16 @@ class ProjectTask(models.Model):
         is compared by equality with the stored one, as the field stores it. A
         portal user's write of the Estimate is left to core to refuse.
         """
-        if "planned_hours" not in vals or "estimate_coefficient" in vals or self._is_refused_to_portal("planned_hours"):
+        if (
+            "allocated_hours" not in vals
+            or "estimate_coefficient" in vals
+            or self._is_refused_to_portal("allocated_hours")
+        ):
             return self.browse()
-        planned_hours_field = self._fields["planned_hours"]
+        planned_hours_field = self._fields["allocated_hours"]
         return self.filtered(
-            lambda record: record.planned_hours != planned_hours_field.convert_to_cache(vals["planned_hours"], record)
+            lambda record: record.allocated_hours
+            != planned_hours_field.convert_to_cache(vals["allocated_hours"], record)
         )
 
     def _get_not_installed_modules_message(self):
@@ -695,7 +664,7 @@ class ProjectTask(models.Model):
             (
                 _("Enter an Estimate above zero hours: a task enters this stage only with one."),
                 # not above zero: a NaN is neither above nor below it
-                self.filtered(lambda record: not record.planned_hours > 0),
+                self.filtered(lambda record: not record.allocated_hours > 0),
             ),
         ]
 
@@ -748,12 +717,12 @@ class ProjectTask(models.Model):
         base_domain = [
             # explicit: a caller's active_test=False would count archived tasks
             ("active", "=", True),
-            ("is_closed", "=", True),
+            ("state", "in", list(CLOSED_STATES)),
             ("user_ids", "in", user_ids),
             ("actual_hours", ">", 0),
             ("actual_hours", "<", math.inf),
-            ("planned_hours", ">", 0),
-            ("planned_hours", "<", math.inf),
+            ("allocated_hours", ">", 0),
+            ("allocated_hours", "<", math.inf),
             ("estimate_coefficient", ">", 0),
             ("estimate_coefficient", "<", math.inf),
             # != keeps the tasks without a Resolution: the ORM adds OR resolution IS NULL
@@ -768,7 +737,7 @@ class ProjectTask(models.Model):
             )
             if len(tasks) >= ESTIMATE_COEFFICIENT_MIN_TASKS:
                 task_coefficients = [
-                    task.actual_hours * task.estimate_coefficient / task.planned_hours for task in tasks
+                    task.actual_hours * task.estimate_coefficient / task.allocated_hours for task in tasks
                 ]
                 return tasks._get_estimate_coefficient_values(statistics.median(task_coefficients), level)
         return tasks._get_estimate_coefficient_values(1.0, False)
@@ -833,23 +802,3 @@ class ProjectTask(models.Model):
             return 100
         user_done_task_ids = user_task_ids.filtered(lambda x: x.state == "done")
         return (len(user_done_task_ids) / len(user_task_ids)) * 100
-
-    @api.model
-    def _task_message_auto_subscribe_notify(self, users_per_task):
-        """Honour mail_auto_subscribe_no_notify for assignment notifications.
-
-        Core project calls this directly from create()/write() on assignment,
-        bypassing the mail_auto_subscribe_no_notify guard that mail.thread
-        applies to its generic path. Without the guard, an email-less user
-        (e.g. an RPC service account) can never assign tasks: message_notify
-        raises "Unable to send message, please configure the sender's email
-        address" before any context flag is consulted.
-
-        Nor does it notify on the tasks a write assigns silently (_with_silent_assignment).
-        """
-        if self.env.context.get("mail_auto_subscribe_no_notify"):
-            return None
-        silent_task_ids = self.env.context.get(SILENT_ASSIGNMENT_KEY)
-        if isinstance(silent_task_ids, SilentAssignmentTaskIds):
-            users_per_task = {task: users for task, users in users_per_task.items() if task.id not in silent_task_ids}
-        return super()._task_message_auto_subscribe_notify(users_per_task)

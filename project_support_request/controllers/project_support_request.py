@@ -74,10 +74,13 @@ class SupportRequestController(http.Controller):
         task_types = [
             {"value": value, "label": label} for value, label in task_type_field._description_selection(request.env)
         ]
+        # Odoo 17's task list groups by stage: the closed requests open in the flat list it extends
+        closed_list_view = request.env.ref("project.project_task_view_tree_base", raise_if_not_found=False)
         return {
             "project_id": project_id or False,
             "uid": request.env.uid,
             "task_types": task_types,
+            "closed_list_view_id": closed_list_view.id if closed_list_view else False,
         }
 
     @http.route("/project_support_request/create", type="json", auth="user", methods=["POST"])

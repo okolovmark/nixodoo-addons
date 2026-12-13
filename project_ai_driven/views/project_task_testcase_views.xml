@@ -24,36 +24,31 @@
                                 name="action_set_passed"
                                 title="Mark as Passed"
                                 type="object"
-                                icon="fa-check"
-                                attrs="{'invisible': [('state', '=', 'passed')]}"
+                                icon="fa-check" invisible="state == 'passed'"
                             />
                             <button
                                 name="action_set_failed"
                                 title="Mark as Failed"
                                 type="object"
-                                icon="fa-times"
-                                attrs="{'invisible': [('state', '=', 'failed')]}"
+                                icon="fa-times" invisible="state == 'failed'"
                             />
                             <button
                                 name="action_set_not_run"
                                 title="Mark as Not run"
                                 type="object"
-                                icon="fa-undo"
-                                attrs="{'invisible': [('state', '=', 'not_run')]}"
+                                icon="fa-undo" invisible="state == 'not_run'"
                             />
                             <button
                                 name="action_set_waiting"
                                 title="Mark as Waiting"
                                 type="object"
-                                icon="fa-pause"
-                                attrs="{'invisible': [('state', '=', 'waiting')]}"
+                                icon="fa-pause" invisible="state == 'waiting'"
                             />
                             <button
                                 name="action_set_not_applicable"
                                 title="Mark as Not applicable"
                                 type="object"
-                                icon="fa-ban"
-                                attrs="{'invisible': [('state', '=', 'not_applicable')]}"
+                                icon="fa-ban" invisible="state == 'not_applicable'"
                             />
                         </tree>
                         <!-- the phone gets cards: the list does not fit its width -->
@@ -176,8 +171,8 @@
             <xpath expr="//div[hasclass('o_kanban_record_bottom')]" position="before">
                 <!-- the group of the fields: an arch without them cannot render this -->
                 <div groups="project.group_project_user">
-                    <t t-raw="record.testcase_completion_xml.raw_value" />
-                    <t t-raw="record.kanban_testcases.raw_value" />
+                    <t t-out="record.testcase_completion_xml.raw_value" />
+                    <t t-out="record.kanban_testcases.raw_value" />
                 </div>
             </xpath>
         </field>
@@ -193,36 +188,31 @@
                         name="action_set_passed"
                         string="Passed"
                         type="object"
-                        icon="fa-check"
-                        attrs="{'invisible': [('state', '=', 'passed')]}"
+                        icon="fa-check" invisible="state == 'passed'"
                     />
                     <button
                         name="action_set_failed"
                         string="Failed"
                         type="object"
-                        icon="fa-times"
-                        attrs="{'invisible': [('state', '=', 'failed')]}"
+                        icon="fa-times" invisible="state == 'failed'"
                     />
                     <button
                         name="action_set_not_run"
                         string="Not run"
                         type="object"
-                        icon="fa-undo"
-                        attrs="{'invisible': [('state', '=', 'not_run')]}"
+                        icon="fa-undo" invisible="state == 'not_run'"
                     />
                     <button
                         name="action_set_waiting"
                         string="Waiting"
                         type="object"
-                        icon="fa-pause"
-                        attrs="{'invisible': [('state', '=', 'waiting')]}"
+                        icon="fa-pause" invisible="state == 'waiting'"
                     />
                     <button
                         name="action_set_not_applicable"
                         string="Not applicable"
                         type="object"
-                        icon="fa-ban"
-                        attrs="{'invisible': [('state', '=', 'not_applicable')]}"
+                        icon="fa-ban" invisible="state == 'not_applicable'"
                     />
                     <field name="state" widget="statusbar" statusbar_visible="not_run,passed,failed" readonly="1" />
                 </header>

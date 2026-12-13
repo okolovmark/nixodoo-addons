@@ -1,8 +1,6 @@
-import importlib.util
 import logging
 import unittest
 from datetime import datetime
-from pathlib import Path
 
 from odoo import Command
 from odoo.exceptions import AccessError
@@ -12,8 +10,6 @@ from ..hooks import MODULE, clear_estimates_that_are_not_numbers, post_init_hook
 from ..models.project_task import SIZE_BANDS, get_size
 from .common import ProjectAiDrivenCommon
 
-MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.4.0" / "post-migration.py"
-FINITE_ESTIMATE_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.4.1" / "post-migration.py"
 NOT_NUMBERS = (float("nan"), float("inf"), float("-inf"))
 HOOKS_LOGGER = "odoo.addons.%s.hooks" % MODULE
 SIZES_OF_HOURS = (
@@ -30,7 +26,7 @@ SIZES_OF_HOURS = (
     (61, "xxl"),
 )
 HOURS_WITHOUT_SIZE = (0, -1, None)
-TASKS_BESIDE_THEIR_SIZE = "SELECT id, task_type, planned_hours, write_date, write_uid FROM project_task ORDER BY id"
+TASKS_BESIDE_THEIR_SIZE = "SELECT id, task_type, allocated_hours, write_date, write_uid FROM project_task ORDER BY id"
 EARLIER_WRITE_DATE = datetime(2026, 3, 2, 9, 0)
 
 
@@ -41,42 +37,42 @@ class TestTaskSize(ProjectAiDrivenCommon):
 
     def test_size_follows_the_hours(self):
         for hours, size in SIZES_OF_HOURS:
-            self.task.planned_hours = hours
+            self.task.allocated_hours = hours
             self.assertEqual(self.task.tshirt_estimate, size, hours)
 
     def test_no_size_without_hours(self):
         for hours in HOURS_WITHOUT_SIZE:
-            self.task.planned_hours = 5
-            self.task.planned_hours = hours
+            self.task.allocated_hours = 5
+            self.task.allocated_hours = hours
             self.assertFalse(self.task.tshirt_estimate, hours)
 
     def test_size_written_is_dropped(self):
-        self.task.planned_hours = 5
+        self.task.allocated_hours = 5
 
         self.assertTrue(self.task.write({"tshirt_estimate": "xxl"}))
         self.assertEqual(self.task.tshirt_estimate, "s")
         self.task.tshirt_estimate = False
         self.assertEqual(self.task.tshirt_estimate, "s")
 
-        self.task.write({"tshirt_estimate": "xxl", "planned_hours": 40})
-        self.assertRecordValues(self.task, [{"planned_hours": 40, "tshirt_estimate": "xl"}])
+        self.task.write({"tshirt_estimate": "xxl", "allocated_hours": 40})
+        self.assertRecordValues(self.task, [{"allocated_hours": 40, "tshirt_estimate": "xl"}])
 
     def test_size_sent_at_create_is_dropped(self):
-        tasks = self._create_task(planned_hours=5, tshirt_estimate="xxl") | self._create_task(tshirt_estimate="m")
+        tasks = self._create_task(allocated_hours=5, tshirt_estimate="xxl") | self._create_task(tshirt_estimate="m")
         self.assertRecordValues(
             tasks,
-            [{"planned_hours": 5, "tshirt_estimate": "s"}, {"planned_hours": 0, "tshirt_estimate": False}],
+            [{"allocated_hours": 5, "tshirt_estimate": "s"}, {"allocated_hours": 0, "tshirt_estimate": False}],
         )
 
     def test_default_size_of_the_context_gives_way_to_the_hours(self):
         Task = self.env["project.task"].with_context(default_tshirt_estimate="xxl")
-        task = Task.create({"name": "Sized Task", "project_id": self.project.id, "planned_hours": 5})
+        task = Task.create({"name": "Sized Task", "project_id": self.project.id, "allocated_hours": 5})
         self.assertEqual(task.tshirt_estimate, "s")
 
     def test_sizes_sent_in_one_create_follow_the_hours_of_each_task(self):
         vals_list = [
-            {"name": "Small Task", "project_id": self.project.id, "planned_hours": 5, "tshirt_estimate": "xxl"},
-            {"name": "Large Task", "project_id": self.project.id, "planned_hours": 40, "tshirt_estimate": "xs"},
+            {"name": "Small Task", "project_id": self.project.id, "allocated_hours": 5, "tshirt_estimate": "xxl"},
+            {"name": "Large Task", "project_id": self.project.id, "allocated_hours": 40, "tshirt_estimate": "xs"},
             {"name": "Task Without Estimate", "project_id": self.project.id, "tshirt_estimate": "m"},
         ]
 
@@ -86,16 +82,16 @@ class TestTaskSize(ProjectAiDrivenCommon):
         self.assertEqual([vals["tshirt_estimate"] for vals in vals_list], ["xxl", "xs", "m"])
 
     def test_write_leaves_the_values_of_the_caller_as_sent(self):
-        vals = {"planned_hours": 40, "tshirt_estimate": "xs"}
+        vals = {"allocated_hours": 40, "tshirt_estimate": "xs"}
         self.task.write(vals)
-        self.assertEqual(vals, {"planned_hours": 40, "tshirt_estimate": "xs"})
+        self.assertEqual(vals, {"allocated_hours": 40, "tshirt_estimate": "xs"})
 
     def test_copy_takes_the_size_of_its_own_hours(self):
-        self.task.planned_hours = 5
+        self.task.allocated_hours = 5
         copied_tasks = self.env["project.task"].concat(
             self.task.copy(),
             self.task.copy({"tshirt_estimate": "xxl"}),
-            self.task.copy({"planned_hours": 40}),
+            self.task.copy({"allocated_hours": 40}),
         )
         self.assertEqual(copied_tasks.mapped("tshirt_estimate"), ["s", "s", "xl"])
 
@@ -107,11 +103,11 @@ class TestTaskSize(ProjectAiDrivenCommon):
 
     def test_task_form_takes_the_estimate_and_shows_the_size(self):
         with Form(self.task) as task_form:
-            task_form.planned_hours = 5
+            task_form.allocated_hours = 5
             self.assertEqual(task_form.tshirt_estimate, "s")
             with self.assertRaises(AssertionError):
                 task_form.tshirt_estimate = "xl"
-        self.assertRecordValues(self.task, [{"planned_hours": 5, "tshirt_estimate": "s"}])
+        self.assertRecordValues(self.task, [{"allocated_hours": 5, "tshirt_estimate": "s"}])
 
 
 @tagged("post_install", "-at_install")
@@ -134,7 +130,7 @@ class TestTaskSizeProjectSharing(ProjectAiDrivenCommon):
             }
         )
         cls.project.message_subscribe(partner_ids=cls.user_portal.partner_id.ids)
-        cls.task.planned_hours = 5
+        cls.task.allocated_hours = 5
 
     def test_a_portal_collaborator_writing_the_size_is_refused(self):
         task = self.task.with_user(self.user_portal)
@@ -180,10 +176,10 @@ class TestRecomputeTaskSizes(ProjectAiDrivenCommon):
         task = self.env["project.task"].create({"name": "Old Task", "project_id": self.project.id, **values})
         self.env.flush_all()
         self.env.cr.execute(
-            "UPDATE project_task SET planned_hours = %s, write_date = %s, write_uid = %s WHERE id = %s",
+            "UPDATE project_task SET allocated_hours = %s, write_date = %s, write_uid = %s WHERE id = %s",
             (hours, EARLIER_WRITE_DATE, self.user_dev.id, task.id),
         )
-        task.invalidate_recordset(["planned_hours", "write_date", "write_uid"])
+        task.invalidate_recordset(["allocated_hours", "write_date", "write_uid"])
         return task
 
     def _store_size(self, tasks, size):
@@ -197,7 +193,7 @@ class TestRecomputeTaskSizes(ProjectAiDrivenCommon):
         return self.env.cr.fetchall()
 
     def _tasks_off_their_size(self):
-        rows = self._stored_rows("SELECT id, planned_hours, tshirt_estimate FROM project_task")
+        rows = self._stored_rows("SELECT id, allocated_hours, tshirt_estimate FROM project_task")
         return [task_id for task_id, hours, size in rows if (size or False) != get_size(hours)]
 
     def test_every_size_becomes_the_size_of_its_hours(self):
@@ -254,12 +250,6 @@ class TestRecomputeTaskSizes(ProjectAiDrivenCommon):
         for task, hours in zip(tasks, all_hours):
             self.assertEqual(task.tshirt_estimate, get_size(hours), hours)
 
-    def _load_migration(self, path):
-        spec = importlib.util.spec_from_file_location("post_migration", path)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        return script
-
     def test_estimates_that_are_not_numbers_are_set_to_zero(self):
         tasks = self.env["project.task"].concat(*map(self._create_task, (*NOT_NUMBERS, 5)))
         recompute_task_sizes(self.env.cr)
@@ -267,14 +257,14 @@ class TestRecomputeTaskSizes(ProjectAiDrivenCommon):
         if "remaining_hours" in tasks._fields:
             # hr_timesheet stores the hours less the time spent: what a write of the hours had left
             self.env.cr.execute(
-                "UPDATE project_task SET remaining_hours = planned_hours WHERE id IN %s", [tuple(tasks.ids)]
+                "UPDATE project_task SET remaining_hours = allocated_hours WHERE id IN %s", [tuple(tasks.ids)]
             )
 
         self.assertEqual(clear_estimates_that_are_not_numbers(self.env.cr), 3)
         # the fields computed from the hours follow without a size recompute
         self.assertRecordValues(
             tasks,
-            [{"planned_hours": hours, "tshirt_estimate": size} for hours, size in ((0, False),) * 3 + ((5, "s"),)],
+            [{"allocated_hours": hours, "tshirt_estimate": size} for hours, size in ((0, False),) * 3 + ((5, "s"),)],
         )
         if "remaining_hours" in tasks._fields:
             self.env.cr.execute("SELECT remaining_hours FROM project_task WHERE id IN %s", [tuple(tasks[:3].ids)])
@@ -283,35 +273,5 @@ class TestRecomputeTaskSizes(ProjectAiDrivenCommon):
 
     def test_post_init_hook_sets_estimates_that_are_not_numbers_to_zero(self):
         task = self._create_task(float("nan"))
-        post_init_hook(self.env.cr, self.env.registry)
-        self.assertRecordValues(task, [{"planned_hours": 0, "tshirt_estimate": False}])
-
-    def test_finite_estimate_migration_on_update_only(self):
-        script = self._load_migration(FINITE_ESTIMATE_SCRIPT)
-        tasks = self.env["project.task"].concat(*map(self._create_task, (*NOT_NUMBERS, 5)))
-        recompute_task_sizes(self.env.cr)
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(tasks[1].planned_hours, float("inf"))
-
-        script.migrate(self.env.cr, "16.0.2.4.0")
-        self.assertRecordValues(
-            tasks,
-            [
-                {"planned_hours": 0, "tshirt_estimate": False},
-                {"planned_hours": 0, "tshirt_estimate": False},
-                {"planned_hours": 0, "tshirt_estimate": False},
-                {"planned_hours": 5, "tshirt_estimate": "s"},
-            ],
-        )
-
-    def test_migration_script_recomputes_on_update_only(self):
-        script = self._load_migration(MIGRATION_SCRIPT)
-        task = self._create_task(40)
-        self._store_size(task, "m")
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(task.tshirt_estimate, "m")
-
-        script.migrate(self.env.cr, "16.0.2.3.0")
-        self.assertEqual(task.tshirt_estimate, "xl")
+        post_init_hook(self.env)
+        self.assertRecordValues(task, [{"allocated_hours": 0, "tshirt_estimate": False}])

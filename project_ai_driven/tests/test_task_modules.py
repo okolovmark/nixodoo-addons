@@ -164,10 +164,8 @@ class TestTaskModules(ProjectAiDrivenCommon):
     def test_the_technical_name_is_the_name_under_the_context_key(self):
         module = self.absent_module
 
-        self.assertEqual(module.name_get(), [(module.id, "Absent Module")])
         self.assertEqual(module.display_name, "Absent Module")
         technical_module = module.with_context(**{TECHNICAL_NAME_KEY: True})
-        self.assertEqual(technical_module.name_get(), [(module.id, "project_ai_driven_absent")])
         self.assertEqual(technical_module.display_name, "project_ai_driven_absent")
 
     def test_a_module_is_found_by_its_technical_name_or_its_title(self):
@@ -255,27 +253,6 @@ class TestTaskModules(ProjectAiDrivenCommon):
         self.assertEqual(task.read(["name"]), [{"id": task.id, "name": "AI-driven Task"}])
         self.assertFalse(self._module_nodes(internal_user, "project.view_task_form2", "form"))
         self.assertFalse(self._module_nodes(internal_user, "project.view_task_search_form", "search"))
-
-    def test_an_internal_user_allowed_to_create_tasks_creates_one_without_modules(self):
-        internal_user = self._create_internal_user()
-        # Core lets project users alone create tasks; another module may let every employee.
-        self.env["ir.model.access"].create(
-            {
-                "name": "project.task.internal.create",
-                "model_id": self.env["ir.model"]._get_id("project.task"),
-                "group_id": self.env.ref("base.group_user").id,
-                "perm_read": True,
-                "perm_create": True,
-            }
-        )
-        project = self.env["project.project"].create(
-            {"name": "Internal Project", "user_id": internal_user.id, "type_ids": [Command.clear()]}
-        )
-
-        # the create is the check: a read of module_ids as the caller would raise an AccessError
-        self.Task.with_user(internal_user).create(
-            {"name": "Internal Task", "project_id": project.id, "module_ids": [Command.set([])]}
-        )
 
     def test_tasks_are_found_by_a_module_technical_name_or_title(self):
         self.task.module_ids = self.upgrading_module

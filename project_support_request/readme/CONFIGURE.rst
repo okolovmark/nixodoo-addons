@@ -34,22 +34,23 @@ the module's rule is global and combines with every other rule with AND,
 so members may read fewer tasks than before the install.
 
 Archiving or deleting Odoo's rule lifts the company restriction from
-writing tasks only: reads keep the domain Odoo ships the rule with,
-``[('company_id', 'in', company_ids)]``, and the exception. They keep it
-for every user: the groups of an archived Odoo rule no longer count, and
-users outside them, unrestricted while it was active, read by that domain
-too. A copy of Odoo's rule made after the install has no read either, so
-an edited copy restricts writing only. To lift the company restriction
-from reading tasks as well, archive the module's rule too.
+writing tasks only: reads keep the domain Odoo 17 ships its rule with,
+``[('company_id', 'in', company_ids + [False])]``, and the exception, for
+every user: the groups of an archived Odoo rule no longer count, and users
+outside them, unrestricted while it was active, read by that domain too. A copy of
+Odoo's rule made after the install has no read either, so an edited copy
+restricts writing only. To lift the company restriction from reading tasks
+as well, archive the module's rule too.
 
 The uninstall archives the copies of the module's rule and gives Read to
 Odoo's rule and to every active global rule of tasks without Read whose
-name starts with the name of Odoo's rule or whose domain is that rule's,
-as it stands or as Odoo ships it, whatever took Read off it, the module
-or an administrator: the uninstall restores these rules as Odoo ships its
-own, with Read. A database that had unticked Read on Odoo's rule, or kept
-a copy of it without Read, before installing gets Read back on them too:
-untick it again after the uninstall.
+name starts with the name of Odoo's rule, as it stands or as Odoo ships it,
+or whose domain is that rule's as it stands or
+``[('company_id', 'in', company_ids + [False])]``, whatever took Read off it, the
+module or an administrator: the uninstall restores these rules as Odoo
+ships its own, with Read. A database that had unticked Read on Odoo's
+rule, or kept a copy of it without Read, before installing gets Read back
+on them too: untick it again after the uninstall.
 
 The design record is
 ``docs/adr/0017-a-filer-reads-their-own-support-requests-in-any-company.md``

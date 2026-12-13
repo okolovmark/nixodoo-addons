@@ -18,8 +18,8 @@ class ProjectProject(models.Model):
         DecisionRecord = self.env["project.decision.record"]
         counts = {}
         if DecisionRecord.check_access_rights("read", raise_exception=False):
-            groups = DecisionRecord._read_group([("project_id", "in", self.ids)], ["project_id"], ["project_id"])
-            counts = {group["project_id"][0]: group["project_id_count"] for group in groups}
+            groups = DecisionRecord._read_group([("project_id", "in", self.ids)], ["project_id"], ["__count"])
+            counts = {project.id: count for project, count in groups}
         for project in self:
             project.decision_record_count = counts.get(project._origin.id, 0)
 

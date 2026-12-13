@@ -1,9 +1,7 @@
 import copy
-import importlib.util
 import logging
 from ast import literal_eval
 from datetime import datetime
-from pathlib import Path
 from unittest.mock import patch
 
 from freezegun import freeze_time
@@ -19,7 +17,6 @@ from ..models.project_task_image_mixin import ImageMover, get_image_source
 from .common import ProjectAiDrivenCommon
 from .test_inline_images import RED, data_uri, image_html, image_tag
 
-MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.5.0" / "post-migration.py"
 HOOKS_LOGGER = "odoo.addons.%s.hooks" % MODULE
 OLD_STATES = ("todo", "done", "cancelled")
 BUTTON_STATES = {
@@ -397,8 +394,8 @@ class TestTestCases(ProjectAiDrivenCommon):
         cases_field = form_arch.xpath("//field[@name='testcase_ids']")[0]
         list_buttons = cases_field.xpath("./tree/button")
         self.assertEqual(
-            {button.get("name"): literal_eval(button.get("attrs")) for button in list_buttons},
-            {name: {"invisible": [("state", "=", state)]} for name, state in BUTTON_STATES.items()},
+            {button.get("name"): button.get("invisible") for button in list_buttons},
+            {name: "state == %r" % state for name, state in BUTTON_STATES.items()},
         )
         self.assertTrue(all(button.get("title") and button.get("icon") for button in list_buttons))
         self.assertNotIn("passed", cases_field.xpath("./tree/field/@name"))
@@ -417,8 +414,8 @@ class TestTestCases(ProjectAiDrivenCommon):
         form_arch = self.env.ref("%s.project_task_testcase_view_form" % MODULE)._get_combined_arch()
         header_buttons = form_arch.xpath("/form/header/button")
         self.assertEqual(
-            {button.get("name"): literal_eval(button.get("attrs")) for button in header_buttons},
-            {name: {"invisible": [("state", "=", state)]} for name, state in BUTTON_STATES.items()},
+            {button.get("name"): button.get("invisible") for button in header_buttons},
+            {name: "state == %r" % state for name, state in BUTTON_STATES.items()},
         )
         self.assertTrue(all(button.get("type") == "object" and button.get("string") for button in header_buttons))
         (state_node,) = form_arch.xpath("//field[@name='state']")
@@ -470,7 +467,7 @@ class TestTestCases(ProjectAiDrivenCommon):
                 case_form.name = "Login works"
                 case_form.test_reference = TEST_REFERENCE
                 for field_name, value in given_values.items():
-                    with self.assertRaisesRegex(AssertionError, "readonly field %s$" % field_name):
+                    with self.assertRaisesRegex(AssertionError, "readonly field '?%s'?$" % field_name):
                         setattr(case_form, field_name, value)
         self.assertEqual(
             self._results(self.task.testcase_ids), [("Login works", "not_run", False, False, False, TEST_REFERENCE)]
@@ -673,15 +670,3 @@ class TestTestCaseStateConversion(ProjectAiDrivenCommon):
             "Test case states converted: 0 todo to not_run, 0 done to passed, 0 cancelled to not_applicable",
         )
         self.assertEqual(self._stored_rows(cases), rows)
-
-    def test_migration_script_converts_on_update_only(self):
-        spec = importlib.util.spec_from_file_location("post_migration", MIGRATION_SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        case = self._store_cases(["cancelled"])
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(case.state, "cancelled")
-
-        script.migrate(self.env.cr, "16.0.2.4.1")
-        self.assertEqual(case.state, "not_applicable")

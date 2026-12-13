@@ -39,7 +39,7 @@ class TeamBoardCase(TeamDashboardCommon):
                     "project_id": cls.project.id,
                     "stage_id": cls.stage_in_progress.id,
                     "user_ids": [Command.set(user.ids)],
-                    "planned_hours": 8.0,
+                    "allocated_hours": 8.0,
                 }
                 for user in users
             ]
@@ -118,14 +118,14 @@ class TestTeamBoardData(TeamBoardCase):
                     "project_id": cls.project.id,
                     "stage_id": cls.stage_in_progress.id,
                     "user_ids": [Command.set(cls.user_dev1.ids)],
-                    "planned_hours": 30.0,
+                    "allocated_hours": 30.0,
                 },
                 {
                     "name": "Board task of Dev Two",
                     "project_id": cls.project.id,
                     "stage_id": cls.stage_backlog.id,
                     "user_ids": [Command.set(cls.user_dev2.ids)],
-                    "planned_hours": 12.0,
+                    "allocated_hours": 12.0,
                 },
             ]
         )
@@ -262,7 +262,7 @@ class TestTeamBoardAccess(TeamBoardCase):
                 "project_id": cls.project_private.id,
                 "stage_id": cls.stage_in_progress.id,
                 "user_ids": [Command.set(cls.user_dev1.ids)],
-                "planned_hours": 5.0,
+                "allocated_hours": 5.0,
             }
         )
         project_archived = cls.env["project.project"].create({"name": "Archived Project", "active": False})

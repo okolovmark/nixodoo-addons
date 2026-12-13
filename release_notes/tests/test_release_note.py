@@ -1,4 +1,3 @@
-import importlib.util
 import os
 import tempfile
 from datetime import timedelta
@@ -6,7 +5,6 @@ from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.exceptions import AccessError, UserError
-from odoo.modules.module import get_resource_path
 from odoo.tests import Form, new_test_user, tagged
 from odoo.tests.common import TransactionCase
 
@@ -95,7 +93,7 @@ class TestReleaseNote(TransactionCase):
         }
 
     def _odoobot_chat_messages(self, user, note):
-        channels = self.env["mail.channel"].search(
+        channels = self.env["discuss.channel"].search(
             [
                 ("channel_type", "=", "chat"),
                 ("channel_partner_ids", "in", user.partner_id.ids),
@@ -536,22 +534,6 @@ class TestReleaseNote(TransactionCase):
         self.assertEqual(note.demo_attachment_id, second, "The newest video, not the newest attachment")
         user_note = note.with_user(self.internal_user)
         self.assertEqual(user_note.demo_attachment_id.read(["name"])[0]["name"], "PROJ_demo.mp4")
-
-    def test_migration_counts_published_notes_as_seen(self):
-        published = self._publish_note(is_notified=True)
-        unpublished_after_its_chat = self._create_note(key="PROJ-UNPUBLISHED", is_notified=True)
-        draft = self._create_note(key="PROJ-DRAFT")
-        path = get_resource_path("release_notes", "migrations", "16.0.2.0.0", "post-migration.py")
-        spec = importlib.util.spec_from_file_location("release_notes_post_migration", path)
-        migration = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(migration)
-        migration.migrate(self.env.cr, "16.0.1.0.0")
-        (published | unpublished_after_its_chat | draft).invalidate_recordset(["seen_user_ids"])
-        self.assertIn(self.internal_user, published.seen_user_ids)
-        self.assertIn(self.internal_user, unpublished_after_its_chat.seen_user_ids, "Its chat went out already")
-        self.assertNotIn(self.portal_user, published.seen_user_ids)
-        self.assertFalse(draft.seen_user_ids)
-        self.assertEqual(self._announcement(self.internal_user)["count"], 0)
 
     def test_unpublished_note_hidden_from_internal_user(self):
         hidden_note = self._create_note()

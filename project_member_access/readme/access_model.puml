@@ -37,7 +37,7 @@ class "checklist item / question row / test case / session" as Line {
 class "project.pull.request" as PullRequest {
   task_ids : Many2many
 }
-class "Task Analysis / burndown / milestone / update" as ProjectRecord {
+class "Tasks Analysis / burndown / milestone / update" as ProjectRecord {
   project_id
 }
 

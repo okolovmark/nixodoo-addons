@@ -1,6 +1,4 @@
-import importlib.util
 import logging
-from pathlib import Path
 
 from lxml import etree
 from psycopg2 import sql
@@ -9,7 +7,6 @@ from psycopg2.extras import Json
 from odoo import Command
 from odoo.exceptions import MissingError, ValidationError
 from odoo.tests.common import TransactionCase, tagged
-from odoo.tools import convert_file
 from odoo.tools.sql import table_exists
 
 from odoo.addons.base.models.ir_model import selection_xmlid
@@ -120,11 +117,6 @@ OLD_BUTTONS_ARCHS = {
 KEPT_BUTTONS = [("testcase_ids", "action_set_passed")] + [
     ("checklist_item_ids", name) for name in DROPPED_TEST_CASE_BUTTONS
 ]
-BUTTONS_MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.5.0" / "pre-migration.py"
-CHECKLIST_MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.6.0" / "pre-migration.py"
-ACTIVITIES_MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.6.1" / "pre-migration.py"
-QUESTIONS_MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.7.0" / "pre-migration.py"
-PASSED_MIGRATION_SCRIPT = Path(__file__).parents[1] / "migrations" / "16.0.2.15.0" / "pre-migration.py"
 CHECKLIST_LIST_NODE = '<field name="checklist_item_ids">'
 # How the checklist page of the task form named its list, and the default assignee of a new line.
 FORMER_CHECKLIST_LIST_NODE = '<field name="subtask_ids">'
@@ -378,7 +370,7 @@ class PreMigrationCase(TransactionCase):
             former_archs[lang] = arch.replace(FORMER_CHECKLIST_LIST_NODE, FORMER_CHECKLIST_NODES)
         cr.execute("UPDATE ir_ui_view SET arch_db = %s WHERE id = %s", (Json(former_archs), form_view_id))
         self.env.invalidate_all()
-        self.env.registry.clear_caches()
+        self.env.registry.clear_cache()
 
     def _rename_table_objects(self, table, former_table):
         """Rename table, its sequence, and the constraints and indexes named after it, to former_table."""
@@ -461,19 +453,6 @@ class TestForgetDroppedFields(PreMigrationCase):
         self.assertEqual(self._stored_field_names(view), dict.fromkeys(OLD_QUESTIONS_ARCHS, KEPT_QUESTION_PAGE_FIELDS))
         self.assertIn('string="Solution technique"', self._stored_archs(view)["fr_FR"])
 
-    def test_migration_script_forgets_the_questions_and_answers_on_update_only(self):
-        spec = importlib.util.spec_from_file_location("pre_migration", QUESTIONS_MIGRATION_SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        view = self.env.ref("%s.view_task_form2_common" % MODULE)
-        self._store_arch(view, **OLD_QUESTIONS_ARCHS)
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(self._stored_archs(view), OLD_QUESTIONS_ARCHS)
-
-        script.migrate(self.env.cr, "16.0.2.6.1")
-        self.assertEqual(self._stored_field_names(view), dict.fromkeys(OLD_QUESTIONS_ARCHS, KEPT_QUESTION_PAGE_FIELDS))
-
     def test_the_passed_flag_of_the_cases_sub_view_no_longer_blocks_the_views_of_the_task_form(self):
         other_view = self.env.ref("%s.view_task_form2" % MODULE)
         self._store_arch(self.view, en_US=PASSED_SUB_VIEW_ARCH)
@@ -495,22 +474,6 @@ class TestForgetDroppedFields(PreMigrationCase):
 
         self.assertEqual(self._stored_field_names(view), dict.fromkeys(OLD_CASE_FORM_ARCHS, KEPT_CASE_FORM_FIELDS))
         self.assertIn('string="Résultat"', self._stored_archs(view)["fr_FR"])
-
-    def test_migration_script_forgets_the_passed_flag_on_update_only(self):
-        spec = importlib.util.spec_from_file_location("pre_migration", PASSED_MIGRATION_SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        case_form = self.env.ref("%s.project_task_testcase_view_form" % MODULE)
-        self._store_arch(self.view, en_US=OLD_ARCH % "Test Cases")
-        self._store_arch(case_form, **OLD_CASE_FORM_ARCHS)
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(self._stored_archs(self.view), {"en_US": OLD_ARCH % "Test Cases"})
-        self.assertEqual(self._stored_archs(case_form), OLD_CASE_FORM_ARCHS)
-
-        script.migrate(self.env.cr, "16.0.2.14.0")
-        self.assertEqual(self._stored_field_names(self.view), {"en_US": KEPT_FIELDS})
-        self.assertEqual(self._stored_field_names(case_form), dict.fromkeys(OLD_CASE_FORM_ARCHS, KEPT_CASE_FORM_FIELDS))
 
     def test_leaves_the_field_of_a_sub_view_alone(self):
         self._store_arch(self.view, en_US=SUB_VIEW_ARCH)
@@ -654,18 +617,6 @@ class TestForgetDroppedTestCaseButtons(PreMigrationCase):
             forget_dropped_test_case_buttons(self.env.cr)
 
         self.assertDatabaseState(state_after_first_run)
-
-    def test_migration_script_forgets_them_on_update_only(self):
-        spec = importlib.util.spec_from_file_location("pre_migration", BUTTONS_MIGRATION_SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        self._store_arch(self.view, **OLD_BUTTONS_ARCHS)
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(self._stored_archs(self.view), OLD_BUTTONS_ARCHS)
-
-        script.migrate(self.env.cr, "16.0.2.4.1")
-        self.assertEqual(self._stored_buttons(self.view), dict.fromkeys(OLD_BUTTONS_ARCHS, KEPT_BUTTONS))
 
 
 @tagged("post_install", "-at_install")
@@ -923,51 +874,6 @@ class TestRenameChecklist(PreMigrationCase):
             },
         )
 
-    def test_external_ids_keep_their_records(self):
-        records = {name: self.env.ref("%s.%s" % (MODULE, name)) for name in RENAMED_CHECKLIST_EXTERNAL_IDS.values()}
-        self.env["ir.model.data"].create(
-            {
-                "module": OTHER_MODULE,
-                "name": "field_%s__name" % CHECKLIST_TABLE,
-                "model": "ir.model.fields",
-                "res_id": self.env["ir.model.fields"]._get(CHECKLIST_MODEL, "name").id,
-            },
-        )
-        checklist_external_ids = self._checklist_external_ids()
-        # a module extending the model holds its own external id of the model
-        self.assertEqual(
-            {module for module, name in checklist_external_ids if name != "model_%s" % CHECKLIST_TABLE},
-            {MODULE, OTHER_MODULE},
-            "without the activity fields",
-        )
-        self._put_back_former_checklist_names()
-        self.assertFalse(self._checklist_external_ids())
-        for former_name, name in RENAMED_CHECKLIST_EXTERNAL_IDS.items():
-            # looked up, and cached, under the former name, as the update does
-            self.assertEqual(self.env.ref("%s.%s" % (MODULE, former_name)), records[name])
-
-        rename_checklist(self.env.cr)
-
-        self.assertEqual(self._checklist_external_ids(), checklist_external_ids, "those of other modules included")
-        for former_name, name in RENAMED_CHECKLIST_EXTERNAL_IDS.items():
-            self.assertEqual(self.env.ref("%s.%s" % (MODULE, name)), records[name])
-            self.assertFalse(self.env.ref("%s.%s" % (MODULE, former_name), raise_if_not_found=False))
-
-    def test_followers_of_the_checklist_subtype_stay_subscribed_to_the_subtype_the_update_loads(self):
-        subtype = self.env.ref("%s.checklist_subtype" % MODULE)
-        partner = self.env["res.partner"].create({"name": "Checklist Follower"})
-        self.task.message_subscribe(partner_ids=partner.ids, subtype_ids=subtype.ids)
-        self._put_back_former_checklist_names()
-
-        rename_checklist(self.env.cr)
-        convert_file(self.env.cr, MODULE, SUBTYPE_DATA_FILE, {}, mode="update")
-
-        self.env.invalidate_all()
-        loaded_subtype = self.env.ref("%s.checklist_subtype" % MODULE)
-        follower = self.task.message_follower_ids.filtered(lambda follower: follower.partner_id == partner)
-        self.assertEqual(follower.subtype_ids, loaded_subtype)
-        self.assertEqual(loaded_subtype, subtype)
-
     def test_the_task_form_forgets_the_default_assignee_in_every_translation(self):
         self.env.cr.execute(
             """
@@ -1060,19 +966,6 @@ class TestRenameChecklist(PreMigrationCase):
 
         self.assertEqual(counts, dict.fromkeys(counts, 0))
         self.assertDatabaseState(state_after_first_run)
-
-    def test_migration_script_renames_on_update_only(self):
-        spec = importlib.util.spec_from_file_location("pre_migration", CHECKLIST_MIGRATION_SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        self._put_back_former_checklist_names()
-
-        script.migrate(self.env.cr, None)
-        self.assertTrue(table_exists(self.env.cr, FORMER_CHECKLIST_TABLE))
-
-        script.migrate(self.env.cr, "16.0.2.5.0")
-        self.assertTrue(table_exists(self.env.cr, CHECKLIST_TABLE))
-        self.assertFalse(table_exists(self.env.cr, FORMER_CHECKLIST_TABLE))
 
 
 @tagged("post_install", "-at_install")
@@ -1212,18 +1105,6 @@ class TestForgetChecklistActivities(PreMigrationCase):
 
         self.assertEqual(counts, dict.fromkeys(counts, 0))
         self.assertEqual(self._activity_rows(), rows_after_first_run)
-
-    def test_migration_script_forgets_them_on_update_only(self):
-        spec = importlib.util.spec_from_file_location("pre_migration", ACTIVITIES_MIGRATION_SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        rows_before = self._activity_rows()
-
-        script.migrate(self.env.cr, None)
-        self.assertEqual(self._activity_rows(), rows_before)
-
-        script.migrate(self.env.cr, "16.0.2.6.0")
-        self.assertForgotten()
 
 
 @tagged("post_install", "-at_install")

@@ -143,7 +143,7 @@ class ProjectProject(models.Model):
                     "backlog": [self._task_to_dict(t, today) for t in unassigned_backlog.sorted("sequence")],
                     "other": [self._task_to_dict(t, today) for t in unassigned_other.sorted("sequence")],
                     "total_open_tasks": len(unassigned_tasks),
-                    "total_planned_hours": sum(unassigned_tasks.mapped("planned_hours")),
+                    "total_planned_hours": sum(unassigned_tasks.mapped("allocated_hours")),
                     "total_remaining_hours": sum(
                         unassigned_tasks.mapped("remaining_hours"),
                     ),
@@ -354,7 +354,7 @@ class ProjectProject(models.Model):
 
             is_deadline_only = not date_start and not date_end and bool(task.date_deadline)
             if is_deadline_only:
-                date_start = date_end = datetime.combine(task.date_deadline, datetime.min.time())
+                date_start = date_end = datetime.combine(self._get_reader_day(task.date_deadline), datetime.min.time())
 
             if not date_start and not date_end:
                 # Skip tasks with no dates at all (shouldn't happen often)
@@ -393,7 +393,7 @@ class ProjectProject(models.Model):
                 "user_names": user_names,
                 "user_list": [{"id": u.id, "name": u.name} for u in task.user_ids],
                 "progress": task.progress,
-                "planned_hours": task.planned_hours,
+                "planned_hours": task.allocated_hours,
                 "remaining_hours": task.remaining_hours,
                 "depend_on_ids": [d.id for d in task.depend_on_ids if d.id in task_ids_set],
                 "task_type": task.task_type or "",
@@ -428,7 +428,7 @@ class ProjectProject(models.Model):
                 "stage_name": task.stage_id.name or "",
                 "is_closed": task.stage_id.fold,
                 "user_names": ", ".join(task.user_ids.mapped("name")),
-                "planned_hours": task.planned_hours,
+                "planned_hours": task.allocated_hours,
                 "task_type": task.task_type or "",
             }
             task_dict.update(task._gantt_task_attributes(writable_ids, {}))
@@ -1052,7 +1052,7 @@ class ProjectProject(models.Model):
             ],
             "other": [self._task_to_dict(task, today) for task in other_tasks.sorted("sequence")],
             "total_open_tasks": len(user_tasks),
-            "total_planned_hours": sum(user_tasks.mapped("planned_hours")),
+            "total_planned_hours": sum(user_tasks.mapped("allocated_hours")),
             "total_remaining_hours": sum(user_tasks.mapped("remaining_hours")),
             "hours_logged_period": hours_logged_period,
             "hours_logged_today": hours_logged_today,
@@ -1097,14 +1097,14 @@ class ProjectProject(models.Model):
             "key": task.key or "",
             "stage_id": task.stage_id.id,
             "stage_name": task.stage_id.name,
-            "planned_hours": task.planned_hours,
+            "planned_hours": task.allocated_hours,
             "effective_hours": task.effective_hours,
             "remaining_hours": task.remaining_hours,
             "progress": task.progress,
             "planned_date_start": fields.Date.to_string(planned_day_start) or "",
             "planned_date_end": fields.Date.to_string(planned_day_end) or "",
             "is_overdue": bool(planned_day_end) and planned_day_end < today,
-            "kanban_state": task.kanban_state,
+            "kanban_state": task.state,
             "priority": task.priority,
             "sequence": task.sequence,
             "is_subtask": bool(task.parent_id),

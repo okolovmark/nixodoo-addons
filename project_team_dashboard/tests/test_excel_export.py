@@ -186,7 +186,7 @@ class TestExcelExport(TeamDashboardCommon):
                 "name": "Due on 2 June",
                 "project_id": project.id,
                 "stage_id": self.stage_in_progress.id,
-                "date_deadline": "2026-06-02",
+                "date_deadline": datetime(2026, 6, 2, 12),
             }
         )
 

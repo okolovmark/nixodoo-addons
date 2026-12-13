@@ -12,6 +12,13 @@ from .test_ai_assistant_app import AppCase
 from .test_ai_assistant_engine import claude_turn, text, tool_use
 from .test_ask_ai import QUESTION, THUMBS_DOWN
 
+
+def react(message, content, action):
+    """React as Odoo 17's reaction route does: the access check as the user, then the reaction in sudo."""
+    message._validate_access_for_current_persona("write")
+    message.sudo()._message_reaction(content, action)
+
+
 MAIL_LOGGER = "odoo.addons.ai_claude.models.ai_exchange_mixin"
 RECIPIENTS = "ai-review@example.com, it@example.com"
 
@@ -35,7 +42,7 @@ class TestAiAssistantDigest(AppCase):
             question="Who is <script>alert(1)</script> this?",
             answer="It is **AI Assistant Acme**.",
         )
-        thumbs_down.answer_message_id.with_user(self.employee)._message_add_reaction(THUMBS_DOWN)
+        react(thumbs_down.answer_message_id.with_user(self.employee), THUMBS_DOWN, "add")
         _conversation, not_covered = self._app_answered(
             answer="Nothing here says how rooms are booked. Please ask IT.\n\n[[NOT_COVERED]]",
             question="How do I book a meeting room?",

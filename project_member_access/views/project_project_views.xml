@@ -6,49 +6,38 @@
         <field name="inherit_id" ref="project.edit_project" />
         <field name="arch" type="xml">
             <xpath expr="//header/button[@name='%(project.project_share_wizard_action)d'][1]" position="attributes">
-                <attribute
-                    name="attrs"
-                >{'invisible': ['|', ('privacy_visibility', '!=', 'portal'), ('access_mode', '!=', 'standard')]}</attribute>
+                <attribute name="invisible">privacy_visibility != 'portal' or access_mode != 'standard'</attribute>
             </xpath>
             <xpath expr="//header/button[@name='%(project.project_share_wizard_action)d'][2]" position="attributes">
-                <attribute
-                    name="attrs"
-                >{'invisible': ['|', ('privacy_visibility', '!=', 'portal'), ('access_mode', '!=', 'standard')]}</attribute>
+                <attribute name="invisible">privacy_visibility != 'portal' or access_mode != 'standard'</attribute>
             </xpath>
             <xpath
                 expr="//div[@name='button_box']/button[@name='%(project.project_collaborator_action)d']"
                 position="attributes"
             >
-                <attribute
-                    name="attrs"
-                >{'invisible': ['|', ('privacy_visibility', '!=', 'portal'), ('access_mode', '!=', 'standard')]}</attribute>
+                <attribute name="invisible">privacy_visibility != 'portal' or access_mode != 'standard'</attribute>
             </xpath>
             <xpath expr="//field[@name='privacy_visibility']" position="before">
                 <field name="access_mode" widget="radio" />
             </xpath>
             <xpath expr="//field[@name='privacy_visibility']" position="attributes">
-                <attribute name="attrs">{'invisible': [('access_mode', '!=', 'standard')]}</attribute>
+                <attribute name="invisible">access_mode != 'standard'</attribute>
             </xpath>
             <xpath expr="//field[@name='access_instruction_message']/.." position="attributes">
-                <attribute
-                    name="attrs"
-                >{'invisible': ['|', ('access_mode', '!=', 'standard'), ('access_instruction_message', '=', '')]}</attribute>
+                <attribute name="invisible">access_mode != 'standard' or access_instruction_message == ''</attribute>
             </xpath>
             <xpath expr="//field[@name='privacy_visibility_warning']/.." position="attributes">
-                <attribute
-                    name="attrs"
-                >{'invisible': ['|', ('access_mode', '!=', 'standard'), ('privacy_visibility_warning', '=', '')]}</attribute>
+                <attribute name="invisible">access_mode != 'standard' or privacy_visibility_warning == ''</attribute>
             </xpath>
             <xpath expr="//page[@name='settings']" position="before">
-                <page name="members" string="Members" attrs="{'invisible': [('access_mode', '=', 'standard')]}">
+                <page name="members" string="Members" invisible="access_mode == 'standard'">
                     <field name="member_ids" mode="tree,kanban">
                         <tree editable="bottom">
                             <!-- a member changes role, not user: remove and add instead -->
                             <field
                                 name="user_id"
                                 widget="many2one_avatar_user"
-                                options="{'no_create': True}"
-                                attrs="{'readonly': [('id', '!=', False)]}"
+                                options="{'no_create': True}" readonly="id"
                             />
                             <field name="role" />
                         </tree>
@@ -74,8 +63,7 @@
                             <group>
                                 <field
                                     name="user_id"
-                                    options="{'no_create': True}"
-                                    attrs="{'readonly': [('id', '!=', False)]}"
+                                    options="{'no_create': True}" readonly="id"
                                 />
                                 <field name="role" />
                             </group>

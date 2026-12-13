@@ -15,6 +15,5 @@ from . import test_ai_report_http
 from . import test_ai_assistant_digest
 from . import test_ai_assistant_stale
 from . import test_ai_assistant_review
-from . import test_hooks
 from . import test_ai_assistant_modes
 from . import test_ai_assistant_mode_tour

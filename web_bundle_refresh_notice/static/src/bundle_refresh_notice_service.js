@@ -1,44 +1,33 @@
 /** @odoo-module **/
 
 import { browser } from "@web/core/browser/browser";
+import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
+import { shallowEqual } from "@web/core/utils/objects";
 import { session } from "@web/session";
 
 const VERSIONS_ROUTE = "/web_bundle_refresh_notice/versions";
-const BUNDLE_ELEMENT_SELECTOR = [
-    "script[data-asset-bundle][data-asset-version]",
-    "link[data-asset-bundle][data-asset-version]",
-].join(", ");
 
 /**
- * The bundles a page loaded, as `{ name, version }`, one per `script` or `link` element the server
- * marked with `data-asset-bundle` and `data-asset-version`.
- *
- * @param {Document|Element} root
- * @returns {{ name: string, version: string }[]}
+ * @param {Object<string, string> | null | undefined} versions `{ file: version }`
  */
-export function readLoadedBundles(root) {
-    return [...root.querySelectorAll(BUNDLE_ELEMENT_SELECTOR)].map((element) => ({
-        name: element.dataset.assetBundle,
-        version: element.dataset.assetVersion,
-    }));
+function hasVersions(versions) {
+    return Boolean(versions && Object.keys(versions).length);
 }
 
 /**
  * Odoo's own refresh notice (`assetsWatchdog`) for a bundle change that keeps the server version,
- * a module deploy: the watchdog only speaks when the server version differs.
+ * a module deploy: the watchdog only speaks when the server version differs. The page carries the
+ * bundle versions it was rendered with (`session.bundle_versions`), and the tab shows the notice
+ * once the server gives others: any file in another version, gone or new.
  */
 export const bundleRefreshNoticeService = {
     dependencies: ["bus_service", "notification", "rpc"],
 
-    // A method, so a test hands the service a page of its own.
-    getLoadedBundles() {
-        return readLoadedBundles(document);
-    },
-
     start(env, { bus_service, notification, rpc }) {
-        const loadedBundles = this.getLoadedBundles();
-        if (!loadedBundles.length) {
+        // A page rendered before this module was installed carries no baseline: its tab stays quiet.
+        const baselineVersions = session.bundle_versions;
+        if (!hasVersions(baselineVersions)) {
             return;
         }
         let isNoticeDisplayed = false;
@@ -46,13 +35,13 @@ export const bundleRefreshNoticeService = {
 
         function displayNotice() {
             isNoticeDisplayed = true;
-            notification.add(env._t("The page appears to be out of date."), {
-                title: env._t("Refresh"),
+            notification.add(_t("The page appears to be out of date."), {
+                title: _t("Refresh"),
                 type: "warning",
                 sticky: true,
                 buttons: [
                     {
-                        name: env._t("Refresh"),
+                        name: _t("Refresh"),
                         primary: true,
                         onClick: () => browser.location.reload(),
                     },
@@ -70,20 +59,14 @@ export const bundleRefreshNoticeService = {
             } catch {
                 return;
             }
-            const isOutdated = loadedBundles.some(
-                ({ name, version }) => Object.hasOwn(serverVersions, name) && serverVersions[name] !== version
-            );
+            const isOutdated = hasVersions(serverVersions) && !shallowEqual(serverVersions, baselineVersions);
             if (isOutdated && !isNoticeDisplayed) {
                 displayNotice();
             }
         }
 
-        bus_service.addEventListener("notification", ({ detail: notifications }) => {
-            const hasBundleChanged = notifications.some(
-                ({ type, payload }) =>
-                    type === "bundle_changed" && payload.server_version === session.server_version
-            );
-            if (hasBundleChanged && !isNoticeDisplayed) {
+        bus_service.subscribe("bundle_changed", ({ server_version }) => {
+            if (server_version === session.server_version && !isNoticeDisplayed) {
                 // The watchdog's random wait, so open tabs do not all ask, nor reload, at once.
                 browser.clearTimeout(checkTimeoutId);
                 checkTimeoutId = browser.setTimeout(

@@ -11,23 +11,20 @@
                         string="Accept"
                         type="object"
                         class="oe_highlight"
-                        attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('is_manageable', '=', False)]}"
-                        data-hotkey="v"
+                        data-hotkey="v" invisible="state != 'draft' or not is_manageable"
                     />
                     <button
                         name="action_supersede"
                         string="Supersede"
                         type="object"
-                        attrs="{'invisible': ['|', ('state', '!=', 'accepted'), ('is_manageable', '=', False)]}"
-                        data-hotkey="u"
+                        data-hotkey="u" invisible="state != 'accepted' or not is_manageable"
                     />
                     <button
                         name="action_retire"
                         string="Retire"
                         type="object"
                         confirm="Retire this decision record? A retired record can no longer be changed."
-                        attrs="{'invisible': ['|', ('state', '!=', 'accepted'), ('is_manageable', '=', False)]}"
-                        data-hotkey="r"
+                        data-hotkey="r" invisible="state != 'accepted' or not is_manageable"
                     />
                     <field name="state" widget="statusbar" />
                 </header>
@@ -41,8 +38,7 @@
                         <h1>
                             <field
                                 name="name"
-                                placeholder="e.g. Keep decision records in the project"
-                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                                placeholder="e.g. Keep decision records in the project" readonly="not is_editable"
                             />
                         </h1>
                     </div>
@@ -50,36 +46,30 @@
                         <group>
                             <field
                                 name="project_id"
-                                domain="[('key', '!=', False)]"
-                                attrs="{'readonly': [('id', '!=', False)]}"
+                                domain="[('key', '!=', False)]" readonly="id"
                             />
                             <field
                                 name="create_uid"
                                 string="Author"
                                 widget="many2one_avatar_user"
-                                readonly="1"
-                                attrs="{'invisible': [('id', '=', False)]}"
+                                readonly="1" invisible="not id"
                             />
                             <field
-                                name="date_accepted"
-                                attrs="{'readonly': ['|', ('is_manageable', '=', False), ('state', '!=', 'accepted')]}"
+                                name="date_accepted" readonly="not is_manageable or state != 'accepted'"
                             />
                             <field
                                 name="superseded_by_id"
-                                readonly="1"
-                                attrs="{'invisible': [('superseded_by_id', '=', False)]}"
+                                readonly="1" invisible="not superseded_by_id"
                             />
                             <field
                                 name="supersede_ids"
                                 widget="many2many_tags"
-                                readonly="1"
-                                attrs="{'invisible': [('supersede_ids', '=', [])]}"
+                                readonly="1" invisible="supersede_ids == []"
                             />
                             <field
                                 name="amended_by_ids"
                                 widget="many2many_tags"
-                                readonly="1"
-                                attrs="{'invisible': [('amended_by_ids', '=', [])]}"
+                                readonly="1" invisible="amended_by_ids == []"
                             />
                         </group>
                         <group>
@@ -87,14 +77,12 @@
                                 name="amends_ids"
                                 widget="many2many_tags"
                                 domain="[('id', '!=', id)]"
-                                options="{'no_create': True}"
-                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                                options="{'no_create': True}" readonly="not is_editable"
                             />
                             <field
                                 name="task_ids"
                                 widget="many2many_tags"
-                                options="{'no_create': True}"
-                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                                options="{'no_create': True}" readonly="not is_editable"
                             />
                             <field
                                 name="module_ids"
@@ -105,8 +93,7 @@
                                     'tree_view_ref': 'project_ai_driven.ir_module_module_view_tree_task_picker',
                                     'kanban_view_ref': 'project_ai_driven.ir_module_module_view_kanban_task_picker'
                                 }"
-                                domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]"
-                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                                domain="[('state', 'in', ('installed', 'to upgrade', 'to remove'))]" readonly="not is_editable"
                             />
                         </group>
                     </group>
@@ -114,8 +101,7 @@
                         <page string="Body" name="body">
                             <field
                                 name="body"
-                                placeholder="Context, decision and consequences..."
-                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                                placeholder="Context, decision and consequences..." readonly="not is_editable"
                             />
                         </page>
                     </notebook>

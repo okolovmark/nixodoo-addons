@@ -55,10 +55,10 @@ class ProjectTaskSession(models.Model):
             self._check_tasks_readable([vals["task_id"]])
         return super().write(vals)
 
-    def name_get(self):
-        return [
-            (record.id, _shorten_text(record.outcome or record.session_id or "", DISPLAY_NAME_WIDTH)) for record in self
-        ]
+    @api.depends("outcome", "session_id")
+    def _compute_display_name(self):
+        for record in self:
+            record.display_name = _shorten_text(record.outcome or record.session_id or "", DISPLAY_NAME_WIDTH)
 
     @api.model
     def _check_tasks_readable(self, task_ids):

@@ -5,7 +5,6 @@ from . import ai_assistant_exchange
 from . import ai_conversation
 from . import ai_report
 from . import ai_claude_gateway
-from . import mail_thread
 from . import mail_message
 from . import ir_http
 from . import queue_job

@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import { _t } from "@web/core/l10n/translation";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { useService } from "@web/core/utils/hooks";
 import { sprintf } from "@web/core/utils/strings";
@@ -22,7 +23,7 @@ export function useAiReportActions() {
     return {
         async refresh(reportId) {
             const report = await orm.call("ai.report", "action_refresh", [[reportId]]);
-            notification.add(env._t("The report's data is refreshed."), { type: "success" });
+            notification.add(_t("The report's data is refreshed."), { type: "success" });
             return report;
         },
         async share(reportId, onClose) {
@@ -36,12 +37,12 @@ export function useAiReportActions() {
         },
         remove(report, onDeleted) {
             dialog.add(ConfirmationDialog, {
-                title: env._t("Delete AI report"),
+                title: _t("Delete AI report"),
                 body: sprintf(
-                    env._t("Delete the report %s? It is deleted for everyone it is shared with too."),
+                    _t("Delete the report %s? It is deleted for everyone it is shared with too."),
                     report.name
                 ),
-                confirmLabel: env._t("Delete"),
+                confirmLabel: _t("Delete"),
                 confirm: async () => {
                     await orm.unlink("ai.report", [report.id]);
                     onDeleted();

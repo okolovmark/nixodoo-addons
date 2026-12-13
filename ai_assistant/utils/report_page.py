@@ -91,6 +91,8 @@ CSS_LOADERS = re.compile(
 CSS_NEWLINES = re.compile(r"\r\n|[\r\f]")
 CSS_HEX_ESCAPE = re.compile(r"\\([0-9a-fA-F]{1,6})[ \t\n]?")
 CSS_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
+# What XML cannot hold in a text: libxml2 drops it from a parsed one up to 2.13, keeps it from 2.14 (lxml 6).
+NON_XML_CHARS = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 def clean_page(page):
@@ -131,6 +133,9 @@ def clean_page(page):
 
 def _clean_pass(encoded_page, removed):
     """(page, script characters) of one parse, copy and serialization of the page; see `clean_page`."""
+    if not encoded_page.strip():
+        # Nothing to parse: libxml2 refuses it up to 2.13, and from 2.14 (lxml 6) Odoo 17 wraps it in a <p>.
+        return "", 0
     container = etree.Element(WRAPPER_TAG)
     try:
         document = lxml_html.document_fromstring(encoded_page, parser=lxml_html.HTMLParser(encoding="utf-8"))
@@ -157,6 +162,7 @@ def _clean_pass(encoded_page, removed):
 
 
 def _append_text(target, text):
+    text = NON_XML_CHARS.sub("", text or "")
     if not text:
         return
     if len(target):
@@ -188,7 +194,7 @@ def _copy_element(element, target, removed, is_top):
             removed["css"] += loaders
             removed["elements"].append(tag)
         else:
-            etree.SubElement(target, "style").text = element.text or ""
+            etree.SubElement(target, "style").text = NON_XML_CHARS.sub("", element.text or "")
     elif tag in CONTENT_DROPPED_TAGS:
         removed["elements"].append(tag)
         if tag == "script":

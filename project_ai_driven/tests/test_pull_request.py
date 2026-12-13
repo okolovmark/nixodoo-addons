@@ -285,7 +285,7 @@ class TestPullRequest(ProjectAiDrivenCommon):
                     PullRequest.name_search(names, args=created_here, operator="not in"), found_with_not_in
                 )
                 self.assertEqual(
-                    list(PullRequest._name_search(names, args=created_here, operator="in")),
+                    list(PullRequest._name_search(names, domain=created_here, operator="in")),
                     [pull_request_id for pull_request_id, __ in found_with_in],
                 )
 
@@ -474,7 +474,9 @@ class TestPullRequest(ProjectAiDrivenCommon):
         self._flush_tracking()
         self.task.pr_uri = URL + "/files"
         self._flush_tracking()
-        tracking_values = self.task.message_ids.tracking_value_ids.filtered(lambda value: value.field.name == "pr_uri")
+        tracking_values = self.task.message_ids.tracking_value_ids.filtered(
+            lambda value: value.field_id.name == "pr_uri"
+        )
         self.assertRecordValues(tracking_values, [{"old_value_char": False, "new_value_char": URL}])
 
     def test_copied_task_starts_without_pull_requests(self):

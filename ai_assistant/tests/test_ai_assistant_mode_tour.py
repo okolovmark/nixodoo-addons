@@ -493,7 +493,7 @@ class TestAiAssistantModeTour(ModeTourCase):
                 "arch": f"""
                     <xpath expr="//sheet" position="inside">
                         <field name="display_name" widget="ai_assistant_mode_tour_missing_template"
-                               attrs="{{'invisible': [('name', '!=', '{BROKEN_DRAFT}')]}}"/>
+                               invisible="name != '{BROKEN_DRAFT}'"/>
                     </xpath>
                 """,
             }

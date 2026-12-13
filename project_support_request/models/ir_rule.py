@@ -6,7 +6,7 @@ _logger = logging.getLogger(__name__)
 
 TASK_COMPANY_RULE = "project.task_comp_rule"
 SHIPPED_TASK_COMPANY_NAME = "Project/Task: multi-company"
-SHIPPED_TASK_COMPANY_DOMAIN = "[('company_id', 'in', company_ids)]"
+SHIPPED_TASK_COMPANY_DOMAIN = "[('company_id', 'in', company_ids + [False])]"
 READ_DOMAIN_METHOD = "_support_request_task_read_domain"
 
 

@@ -29,7 +29,11 @@ jobs:
 
   test:
     runs-on: ubuntu-22.04
-    container: ghcr.io/oca/oca-ci/py3.10-odoo17.0:latest
+    container:
+      image: ghcr.io/oca/oca-ci/py3.10-odoo17.0:latest
+      # an init as PID 1 reaps the processes a closed browser leaves behind: without one
+      # they stay zombies, and Odoo logs a WARNING after every browser test
+      options: --init
     name: test with Odoo 17.0
     services:
       postgres:
@@ -62,7 +66,11 @@ jobs:
 
   test-deny-list-extras:
     runs-on: ubuntu-22.04
-    container: ghcr.io/oca/oca-ci/py3.10-odoo17.0:latest
+    container:
+      image: ghcr.io/oca/oca-ci/py3.10-odoo17.0:latest
+      # an init as PID 1 reaps the processes a closed browser leaves behind: without one
+      # they stay zombies, and Odoo logs a WARNING after every browser test
+      options: --init
     name: test the AI deny list with Odoo 17.0's Philippine localization, live chat, mailing lists, surveys and tier validation
     services:
       postgres:

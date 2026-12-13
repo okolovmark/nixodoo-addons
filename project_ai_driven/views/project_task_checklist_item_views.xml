@@ -25,37 +25,32 @@
                                 name="change_state_done"
                                 title="Change state to DONE"
                                 type="object"
-                                icon="fa-check"
-                                attrs="{'invisible': ['|', ('state', 'in',['done', 'cancelled']), ('hide_button', '=', True)]}"
+                                icon="fa-check" invisible="state in ['done', 'cancelled'] or hide_button"
                             />
                             <button
                                 name="change_state_todo"
                                 title="Change state to TODO"
                                 type="object"
-                                icon="fa-caret-square-o-right"
-                                attrs="{'invisible': [ '|',('state', '=', 'todo'), ('hide_button', '=', True)]}"
+                                icon="fa-caret-square-o-right" invisible="state == 'todo' or hide_button"
                             />
                             <button
                                 name="change_state_waiting"
                                 type="object"
                                 title="Change state to Waiting"
-                                icon="fa-pause"
-                                attrs="{'invisible': [ '|',('state', '=', 'waiting'), ('hide_button', '=', True)]}"
+                                icon="fa-pause" invisible="state == 'waiting' or hide_button"
                             />
                             <button
                                 name="change_state_cancelled"
                                 type="object"
                                 title="Change state to CANCELLED"
-                                icon="fa-ban"
-                                attrs="{'invisible': [ '|',('state', '=', 'cancelled'), ('hide_button', '=', True)]}"
+                                icon="fa-ban" invisible="state == 'cancelled' or hide_button"
                             />
                             <button
                                 name="action_convert_to_subtask"
                                 type="object"
                                 title="Convert to Sub-task"
                                 icon="fa-level-down"
-                                confirm="Convert this item into a sub-task of the task? The item is deleted."
-                                attrs="{'invisible': [('can_convert', '=', False)]}"
+                                confirm="Convert this item into a sub-task of the task? The item is deleted." invisible="not can_convert"
                             />
                             <field name="reviewer_id" />
                             <field name="deadline" />
@@ -80,8 +75,8 @@
             <xpath expr="//div[hasclass('o_kanban_record_bottom')]" position="before">
                 <!-- the group of the fields: an arch without them cannot render this -->
                 <div groups="project.group_project_user">
-                    <t t-raw="record.completion_xml.raw_value" />
-                    <t t-raw="record.kanban_checklist.raw_value" />
+                    <t t-out="record.completion_xml.raw_value" />
+                    <t t-out="record.kanban_checklist.raw_value" />
                 </div>
             </xpath>
         </field>
@@ -98,8 +93,7 @@
                         name="action_convert_to_subtask_open"
                         string="Convert to Sub-task"
                         type="object"
-                        confirm="Convert this item into a sub-task of the task? The item is deleted."
-                        attrs="{'invisible': [('can_convert', '=', False)]}"
+                        confirm="Convert this item into a sub-task of the task? The item is deleted." invisible="not can_convert"
                     />
                 </header>
                 <sheet>

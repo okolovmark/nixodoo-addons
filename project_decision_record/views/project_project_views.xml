@@ -11,8 +11,7 @@
                     type="object"
                     class="oe_stat_button"
                     icon="fa-gavel"
-                    attrs="{'invisible': [('is_ai_driven', '=', False), ('decision_record_count', '=', 0)]}"
-                    groups="project.group_project_user"
+                    groups="project.group_project_user" invisible="not is_ai_driven and decision_record_count == 0"
                 >
                     <field name="decision_record_count" widget="statinfo" string="Decision Records" />
                 </button>

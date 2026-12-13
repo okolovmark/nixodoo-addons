@@ -7,7 +7,7 @@ which it reads through read-only tools that run as that employee, with the
 companies selected when the question was asked. Its own tools change no
 record; a mode's tools may write that mode's draft records, never a business
 record. The AI deny list keeps payroll, contracts, appraisals, private
-employee data, private addresses, bank details, secrets, signatures and the
+employee data, bank details, secrets, signatures and the
 assistants' own records out of reach even when the employee may read them. Every tool call is logged
 for the administrators; the data read is not. Claude only: no other model
 answers.
@@ -49,7 +49,7 @@ it may export its data to xlsx.
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
     "category": "Productivity",
-    "version": "16.0.1.4.2",
+    "version": "17.0.1.4.2",
     "license": "AGPL-3",
     # hr: the deny list hides the fields of hr.employee that hr.employee.public lacks.
     "depends": ["ai_claude", "hr", "mail", "queue_job", "report_xlsx"],
@@ -83,7 +83,5 @@ it may export its data to xlsx.
             "ai_assistant/static/tests/tours/**/*",
         ],
     },
-    "pre_init_hook": "pre_init_hook",
-    "post_init_hook": "post_init_hook",
-    "installable": False,
+    "installable": True,
 }

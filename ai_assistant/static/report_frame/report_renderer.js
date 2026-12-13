@@ -210,17 +210,20 @@
                 fill: binding.type === "line" && binding.stacked,
             };
         });
+        // Chart.js 4, as Odoo 17 ships it: a horizontal bar chart is a bar chart along the y axis.
+        const isHorizontal = binding.type === "horizontalBar";
         const options = {
             maintainAspectRatio: false,
             responsive: true,
-            legend: { display: isRound || datasets.length > 1 },
-            tooltips: {
-                callbacks: {
-                    label: (item, data) => {
-                        const dataset = data.datasets[item.datasetIndex];
-                        const name = isRound ? data.labels[item.index] : dataset.label;
-                        const value = dataset.data[item.index];
-                        return `${name}: ${isNumber(value) ? value.toLocaleString(locale) : ""}`;
+            plugins: {
+                legend: { display: isRound || datasets.length > 1 },
+                tooltip: {
+                    callbacks: {
+                        label: (context) => {
+                            const name = isRound ? context.label : context.dataset.label;
+                            const value = context.dataset.data[context.dataIndex];
+                            return `${name}: ${isNumber(value) ? value.toLocaleString(locale) : ""}`;
+                        },
                     },
                 },
             },
@@ -228,16 +231,15 @@
         if (!isRound) {
             const valueAxis = {
                 stacked: binding.stacked,
-                ticks: { beginAtZero: true, callback: (value) => value.toLocaleString(locale) },
+                beginAtZero: true,
+                ticks: { callback: (value) => value.toLocaleString(locale) },
             };
             const labelAxis = { stacked: binding.stacked };
-            options.scales =
-                binding.type === "horizontalBar"
-                    ? { xAxes: [valueAxis], yAxes: [labelAxis] }
-                    : { xAxes: [labelAxis], yAxes: [valueAxis] };
+            options.indexAxis = isHorizontal ? "y" : "x";
+            options.scales = isHorizontal ? { x: valueAxis, y: labelAxis } : { x: labelAxis, y: valueAxis };
         }
         const labels = rows.map((row) => asText(row[binding.label_column]));
-        new window.Chart(canvas, { type: binding.type, data: { labels, datasets }, options });
+        new window.Chart(canvas, { type: isHorizontal ? "bar" : binding.type, data: { labels, datasets }, options });
         if (isPartial(binding)) {
             appendNote(box, noteText("chart_partial", { shown: rows.length }));
         }

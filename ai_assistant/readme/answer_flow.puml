@@ -1,5 +1,5 @@
 @startuml answer_flow
-' Odoo 16 - how the AI Assistant answers one question:
+' Odoo 17 - how the AI Assistant answers one question:
 ' Ask AI: ai.assistant.exchange.ask_ai -> _ask_ai_enqueue -> queue job _ask_ai_answer;
 ' app: ai.conversation.app_ask (or app_retry) -> _app_enqueue -> queue job _app_answer;
 ' new answer: ai.assistant.exchange.action_send_new_answer -> either job, as the asker;

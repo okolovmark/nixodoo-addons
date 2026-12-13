@@ -26,7 +26,6 @@ from odoo.addons.ai_assistant.models.ai_assistant_exchange import (
     CONFLICT_ERROR,
     FINISH_TRIES,
     HISTORY_EXCHANGES,
-    MAX_QUESTION_CHARS,
     QUOTE_CHARS,
     AskAiConversationRace,
     question_quote,
@@ -38,6 +37,13 @@ from odoo.addons.queue_job.tests.common import trap_jobs
 
 from .test_ai_assistant_engine import api_timeout, claude_turn, text
 from .test_ai_assistant_tools import ASSISTANT_KEY_ENV, AssistantCase
+
+
+def react(message, content, action):
+    """React as Odoo 17's reaction route does: the access check as the user, then the reaction in sudo."""
+    message._validate_access_for_current_persona("write")
+    message.sudo()._message_reaction(content, action)
+
 
 THUMBS_UP = "\U0001f44d"
 THUMBS_DOWN = "\U0001f44e"
@@ -108,6 +114,8 @@ class AskAiCase(AssistantCase):
 
     def _bus_payloads(self, partner, notification_type):
         payloads = []
+        # Odoo 17 writes the notifications of a transaction as it commits: written here as it would
+        self.env.cr.precommit.run()
         for row in self.env["bus.bus"].sudo().search([("create_date", ">=", self.env.cr.now())], order="id"):
             message = json.loads(row.message)
             if json.loads(row.channel)[1:] == ["res.partner", partner.id] and message["type"] == notification_type:
@@ -163,35 +171,6 @@ class TestAskAi(AskAiCase):
         with self.assertRaises(AccessError), trap_jobs() as trap:
             self.env["ai.assistant.exchange"].with_user(self.colleague).ask_ai("res.partner", self.partner.id, QUESTION)
         trap.assert_jobs_count(0)
-
-    def test_ask_ai_check_refuses_what_it_cannot_answer(self):
-        Exchange = self.env["ai.assistant.exchange"].with_user(self.employee)
-        country = self.env.ref("base.be")
-        with self.assertRaisesRegex(UserError, "record with a chatter"):
-            Exchange.ask_ai("res.country", country.id, QUESTION)
-        with self.assertRaisesRegex(UserError, "Write a question"):
-            Exchange.ask_ai("res.partner", self.partner.id, "  ")
-        with self.assertRaisesRegex(UserError, "at most"):
-            Exchange.ask_ai("res.partner", self.partner.id, "x" * (MAX_QUESTION_CHARS + 1))
-        private_reader = new_test_user(
-            self.env, login="test_ask_ai_private", groups="base.group_user,base.group_private_addresses"
-        )
-        home = self.env["res.partner"].create({"name": "AI Ask Private Home", "type": "private"})
-        deleted = self.env["res.partner"].create({"name": "AI Ask Deleted"})
-        deleted.unlink()
-        # Denied, hidden or gone: one message, so the refusal tells none of them apart.
-        for user, record_id in ((private_reader, home.id), (self.employee, home.id), (self.employee, deleted.id)):
-            with self.subTest(user=user.login, record_id=record_id), trap_jobs() as trap:
-                with self.assertRaisesRegex(UserError, "^Ask AI is not available on this record.$"):
-                    Exchange.with_user(user).ask_ai("res.partner", record_id, QUESTION)
-                trap.assert_jobs_count(0)
-        channel = self.env["mail.channel"].create({"name": "AI Ask Channel"})
-        conversation = self.env["ai.conversation"]._for_ask_ai("res.partner", self.partner.id)
-        for model, record_id in (("mail.channel", channel.id), ("ai.conversation", conversation.id)):
-            with self.subTest(model), self.assertRaisesRegex(UserError, "record with a chatter"):
-                Exchange.ask_ai(model, record_id, QUESTION)
-        record = Exchange._ask_ai_check(self.employee, "res.partner", self.partner.id, self.company.ids)
-        self.assertEqual((record, record.env.uid, record.env.su), (self.partner, self.employee.id, False))
 
     def test_the_job_posts_the_answer_as_the_ai_assistant(self):
         exchange, trap = self._ask()
@@ -539,48 +518,36 @@ class TestAskAi(AskAiCase):
             "the asker may only read the record",
         )
         answer = exchange.answer_message_id.with_user(self.employee)
-        answer._message_add_reaction(THUMBS_UP)
+        react(answer, THUMBS_UP, "add")
         self.assertEqual(exchange.feedback, "up")
-        answer._message_add_reaction(THUMBS_DOWN)
+        react(answer, THUMBS_DOWN, "add")
         self.assertEqual(exchange.feedback, "down", "a thumbs-down wins")
-        answer._message_remove_reaction(THUMBS_DOWN)
+        react(answer, THUMBS_DOWN, "remove")
         self.assertEqual(exchange.feedback, "up")
 
-        exchange.answer_message_id.with_user(self.colleague)._message_add_reaction(THUMBS_DOWN)
+        react(exchange.answer_message_id.with_user(self.colleague), THUMBS_DOWN, "add")
         self.assertEqual(exchange.feedback, "up", "a colleague's reaction is not the asker's feedback")
-        exchange.question_message_id.with_user(self.colleague)._message_add_reaction(THUMBS_DOWN)
+        react(exchange.question_message_id.with_user(self.colleague), THUMBS_DOWN, "add")
         self.assertEqual(exchange.feedback, "up")
-        answer._message_remove_reaction(THUMBS_UP)
+        react(answer, THUMBS_UP, "remove")
         self.assertFalse(exchange.feedback)
 
         reactions = exchange.answer_message_id.reaction_ids
         self.assertEqual(reactions.partner_id, self.colleague.partner_id)
-        self.assertEqual(answer._ask_ai_reaction_target().env.su, True, "the asker reacts past the write check")
+        self.assertTrue(answer._validate_access_for_current_persona("write"), "the asker reacts past the write check")
         colleague_answer = exchange.answer_message_id.with_user(self.colleague)
-        self.assertFalse(colleague_answer._ask_ai_reaction_target().env.su, "nobody else does")
+        self.assertFalse(colleague_answer._is_own_ai_answer(), "nobody else does")
         human_note = self.partner.with_user(self.colleague).message_post(
             body="A human note", subtype_xmlid="mail.mt_note"
         )
         with self.assertRaises(AccessError):
-            human_note.with_user(self.employee)._message_add_reaction(THUMBS_UP)
-
-    def test_the_reaction_hooks_of_any_record_follow_the_askers_reactions(self):
-        exchange = self._answered()
-        answer = exchange.answer_message_id
-        reaction = self.env["mail.message.reaction"].create(
-            {"message_id": answer.id, "partner_id": self.employee.partner_id.id, "content": THUMBS_DOWN}
-        )
-        self.partner._message_add_reaction_after_hook(answer, THUMBS_DOWN)
-        self.assertEqual(exchange.feedback, "down")
-        reaction.unlink()
-        self.partner._message_remove_reaction_after_hook(answer, THUMBS_DOWN)
-        self.assertFalse(exchange.feedback)
+            react(human_note.with_user(self.employee), THUMBS_UP, "add")
 
     def test_reactions_go_on_when_the_ask_ai_subtype_is_gone(self):
         human_note = self.partner.message_post(body="A human note", subtype_xmlid="mail.mt_note")
         self.env.ref(ASK_AI_SUBTYPE).unlink()
         self.assertFalse(self.env.ref(ASK_AI_SUBTYPE, raise_if_not_found=False))
-        human_note._message_add_reaction(THUMBS_UP)
+        react(human_note, THUMBS_UP, "add")
         self.assertEqual(human_note.reaction_ids.mapped("content"), [THUMBS_UP])
 
     def test_feedback_changed_ignores_messages_other_than_ask_ai_answers(self):

@@ -148,15 +148,13 @@ class ProjectTaskQuestion(models.Model):
             vals = self._prepare_state_values(vals)
         return super(ProjectTaskQuestion, self - answered_rows).write(vals)
 
-    def name_get(self):
-        return [
-            (
-                record.id,
+    @api.depends("question", "answer", "task_id.display_name")
+    def _compute_display_name(self):
+        for record in self:
+            record.display_name = (
                 _shorten_text(get_html_text(record.question) or get_html_text(record.answer), DISPLAY_NAME_WIDTH)
-                or record.task_id.display_name,
+                or record.task_id.display_name
             )
-            for record in self
-        ]
 
     @api.model
     def _prepare_new_row_values(self, vals):
