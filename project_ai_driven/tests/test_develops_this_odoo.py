@@ -30,7 +30,7 @@ class TestDevelopsThisOdoo(ProjectAiDrivenCommon):
             "settings_admin@example.com",
             "project.group_project_manager",
         )
-        cls.settings_admin.groups_id = [Command.link(cls.env.ref("base.group_system").id)]
+        cls.settings_admin.group_ids = [Command.link(cls.env.ref("base.group_system").id)]
 
     @classmethod
     def _create_project(cls, name, **values):
@@ -146,7 +146,8 @@ class TestDevelopsThisOdoo(ProjectAiDrivenCommon):
     def test_a_project_manager_cannot_archive_or_delete_the_project_that_develops_this_odoo(self):
         flagged_project = self.project.with_user(self.manager)
 
-        for remove in (flagged_project.action_archive, flagged_project.toggle_active, flagged_project.unlink):
+        # toggle_active, deprecated in Odoo 19, archives through action_archive
+        for remove in (flagged_project.action_archive, flagged_project.unlink):
             with self.subTest(remove.__name__), self.assertRemovalRefused():
                 remove()
 

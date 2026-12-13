@@ -110,8 +110,7 @@ class AiClaudeCase(TransactionCase):
         super().setUp()
         # The breakers are written through cursors of their own; in test mode
         # they stay inside the test transaction and are rolled back with it.
-        self.registry.enter_test_mode(self.cr)
-        self.addCleanup(self.registry.leave_test_mode)
+        self.registry_enter_test_mode()
 
     def _param(self, key):
         return self.env["ir.config_parameter"].sudo().get_param(f"{PREFIX}.{key}")

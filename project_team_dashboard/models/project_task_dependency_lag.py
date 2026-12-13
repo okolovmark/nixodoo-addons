@@ -24,13 +24,7 @@ class ProjectTaskDependencyLag(models.Model):
         help="Minimum number of calendar days between the predecessor's end and this task's start.",
     )
 
-    _sql_constraints = [
-        (
-            "task_depends_on_uniq",
-            "unique(task_id, depends_on_id)",
-            "A dependency can have only one lag.",
-        ),
-    ]
+    _task_depends_on_uniq = models.Constraint("unique(task_id, depends_on_id)", "A dependency can have only one lag.")
 
     @api.constrains("lag_days")
     def _check_lag_days(self):

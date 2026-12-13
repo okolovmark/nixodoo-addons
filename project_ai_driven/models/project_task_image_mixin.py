@@ -457,7 +457,7 @@ class ImageMover:
             return None
 
     def _check_image_decodes(self, attachments, values):
-        """Raise where core cannot decode an image of a type it resizes: Odoo 18
+        """Raise where core cannot decode an image of a type it resizes: Odoo 19
         logs the failure and stores the data as it came, where Odoo 16 refused
         the attachment.
         """
@@ -508,8 +508,12 @@ class ImageMover:
         """
         if self.env.user._is_superuser():
             return True
+        attachment_as_user = attachment.with_env(self.env(su=False))
+        # an internal user's rights alone, as the check Odoo 19 deprecates read them
+        if not (attachment_as_user.env.is_admin() or attachment_as_user.env.user._is_internal()):
+            return False
         try:
-            attachment.with_env(self.env(su=False)).check("read")
+            attachment_as_user.check_access("read")
         except AccessError:
             return False
         return True

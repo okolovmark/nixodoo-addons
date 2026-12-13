@@ -211,7 +211,7 @@ class TestTaskModules(ProjectAiDrivenCommon):
         offered_modules = (
             self.Module.with_user(self.user_dev)
             .with_context(**field_context)
-            .name_search("project_ai_driven_", args=safe_eval(modules_node.get("domain")))
+            .name_search("project_ai_driven_", domain=safe_eval(modules_node.get("domain")))
         )
         self.assertIn((self.upgrading_module.id, "project_ai_driven_upgrading"), offered_modules)
         self.assertIn((self.removing_module.id, "project_ai_driven_removing"), offered_modules)

@@ -252,7 +252,7 @@
                 <separator />
                 <filter string="Not run" name="not_run" domain="[('state', '=', 'not_run')]" />
                 <filter string="Failed" name="failed" domain="[('state', '=', 'failed')]" />
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Project" name="project" context="{'group_by':'project_id'}" />
                     <filter string="Task" name="task" context="{'group_by':'task_id'}" />
                     <filter string="Status" name="state" context="{'group_by':'state'}" />

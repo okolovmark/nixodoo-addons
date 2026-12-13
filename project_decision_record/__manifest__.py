@@ -1,7 +1,7 @@
 {
     "name": "Project Decision Records",
     "summary": "Decision records of a project, numbered by its key, accepted, superseded and retired forward only",
-    "version": "18.0.1.1.0",
+    "version": "19.0.1.1.0",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -14,5 +14,5 @@
         "views/project_task_views.xml",
         "views/project_project_views.xml",
     ],
-    "installable": False,
+    "installable": True,
 }

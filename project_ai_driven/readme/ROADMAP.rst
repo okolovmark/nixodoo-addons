@@ -66,9 +66,10 @@
 * Of the stage changes the chatter did not track before the log existed, the
   filled past holds at most the stage the task is in, at its last stage
   update.
-* The breadcrumb of a note opened from **Task Notes** shows the name its
-  task had when the note was posted; the title of the note, the list and the
-  groups show the current name of the task.
+* The breadcrumb of a note opened from **Task Notes** shows the note's
+  subject, by which Odoo 19 names a message, and *Unnamed* for a note
+  without one; the title of the note, the list and the groups show the
+  current name of the task.
 * A note whose category is in bold inside a heading or a list, or coloured,
   gets no category: only one opening ``<p>`` or ``<span>`` may come before
   the bold, and nothing between the bold and the category.

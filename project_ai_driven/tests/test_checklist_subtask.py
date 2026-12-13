@@ -330,7 +330,7 @@ class TestChecklistItemToSubtask(ProjectAiDrivenCommon):
         self.assertLeftInPlace(item, task)
 
     def test_the_assignee_outside_an_invited_users_project_converts_the_item(self):
-        # Odoo 18's core writes the assignees before it checks the create rules, which open a task to its assignee
+        # Odoo 19's core writes the assignees before it checks the create rules, which open a task to its assignee
         item = self._new_item_of_invited_users_project()
         task = item.task_id
         as_assignee = self._in_a_new_request(item, self.user_dev)

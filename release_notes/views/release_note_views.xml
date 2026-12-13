@@ -65,7 +65,7 @@
                 <field name="tag_ids"/>
                 <filter string="Published" name="published" domain="[('is_published', '=', True)]"/>
                 <filter string="Unpublished" name="unpublished" domain="[('is_published', '=', False)]"/>
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Tags" name="group_by_tags" context="{'group_by': 'tag_ids'}"/>
                     <filter string="Deployed by" name="group_by_deployer" context="{'group_by': 'deployer_id'}"/>
                 </group>

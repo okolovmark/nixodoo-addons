@@ -7,15 +7,19 @@ from ..hooks import MODULE
 from .common import ProjectAiDrivenCommon
 
 VIEW_TAGS = ("form", "list", "kanban", "calendar")
-# the title's star is a priority_switch in Odoo 18
+# the title's star is a priority_switch in Odoo 19
 STARS = "//field[@name='priority'][@widget='priority' or @widget='priority_switch']"
-TITLE_STAR = "//div[hasclass('oe_title')]//field[@name='priority']"
-FORM_STAR_ANCHOR = "//sheet//field[@name='priority'][not(ancestor::field)]"
+# Odoo 19's title row shows one star for an active task, another for a template or an archived task
+TITLE_STARS = "//h1/parent::div//field[@name='priority']"
+FORM_STAR_ANCHORS = (
+    "//sheet//field[@name='priority'][not(ancestor::field)]",
+    "(//sheet//field[@name='priority'][not(ancestor::field)])[2]",
+)
 # before the title, where OCA project_task_add_very_high moves the star, and below the inline lists
-PLACES_IN_THE_SHEET = (("//div[hasclass('oe_title')]", "addprevious"), ("//sheet/notebook", "addnext"))
-# the form shows it in its title and in the lists of sub-tasks and of blocking tasks
+PLACES_IN_THE_SHEET = (("//h1/parent::div", "addprevious"), ("//sheet/notebook", "addnext"))
+# the form shows them in its title and in the lists of sub-tasks and of blocking tasks
 STAR_COUNTS = {
-    "project.view_task_form2": 3,
+    "project.view_task_form2": 4,
     "project.view_task_kanban": 1,
     "project.view_task_tree2": 1,
     "project.view_task_calendar": 1,
@@ -57,17 +61,19 @@ class TestTaskViews(TransactionCase):
     def _own_form_arch(self):
         return etree.fromstring(self.env.ref("%s.view_task_form2_common" % MODULE).arch)
 
-    def test_form_star_anchor_takes_the_one_star_of_the_core_form_outside_its_lists(self):
-        self.assertIn(FORM_STAR_ANCHOR, [spec.get("expr") for spec in self._own_form_arch().iter("xpath")])
+    def test_form_star_anchors_take_the_two_stars_of_the_core_form_outside_its_lists(self):
+        own_exprs = [spec.get("expr") for spec in self._own_form_arch().iter("xpath")]
+        self.assertTrue(set(FORM_STAR_ANCHORS) <= set(own_exprs))
         core_arch = self._core_form_arch()
-        title_stars = core_arch.xpath(TITLE_STAR)
-        self.assertEqual(len(title_stars), 1)
-        self.assertEqual(core_arch.xpath(FORM_STAR_ANCHOR), title_stars)
+        title_stars = core_arch.xpath(TITLE_STARS)
+        self.assertEqual(len(title_stars), 2)
+        # an inheriting xpath takes its first match
+        self.assertEqual([core_arch.xpath(anchor)[0] for anchor in FORM_STAR_ANCHORS], title_stars)
 
     def test_form_star_is_hidden_wherever_another_module_puts_it_in_the_sheet(self):
         for place, move_star_there in PLACES_IN_THE_SHEET:
             core_arch = self._core_form_arch()
-            getattr(core_arch.xpath(place)[0], move_star_there)(core_arch.xpath(TITLE_STAR)[0])
+            getattr(core_arch.xpath(place)[0], move_star_there)(core_arch.xpath(TITLE_STARS)[0])
 
             arch = apply_inheritance_specs(core_arch, self._own_form_arch())
 
@@ -146,8 +152,14 @@ class TestTaskOutsideProject(ProjectAiDrivenCommon):
         task = self.task.with_user(user)
         field_names = [
             field_name
-            for field_name in task.check_field_access_rights("read", None)
+            # the fields Odoo 19 reads for a read naming none
+            for field_name in task.fields_get(attributes=())
             if set(task._fields[field_name]._modules) <= modules
+            # Odoo 19 reads a relation through its model's access: project's role_ids, of roles project users read
+            and not (
+                task._fields[field_name].relational
+                and not self.env[task._fields[field_name].comodel_name].with_user(user).has_access("read")
+            )
         ]
         self.env.invalidate_all()
         (task_values,) = task.read(field_names)

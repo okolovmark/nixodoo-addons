@@ -10,11 +10,11 @@ from psycopg2 import errors as pg_errors
 
 from odoo import Command, _, api, fields, models
 from odoo.exceptions import AccessError, UserError
-from odoo.osv import expression
 from odoo.tools import file_open
 
 from odoo.addons.base.models.assetsbundle import rjsmin
 
+from ..utils.prefix_domain import is_leaf
 from ..utils.report_spec import ReportSpecError
 from .ai_assistant_exchange import APP_ACTION_TAG, ASSISTANT_GROUP
 from .ai_assistant_tools import AiAccessError, AiModelNotInstalledError, AiToolError, json_value
@@ -185,16 +185,16 @@ class AiReport(models.Model):
             report.is_stale = report.data_date != report.conclusions_date
 
     @api.model
-    def _search(self, domain, offset=0, limit=None, order=None):
+    def _search(self, domain, offset=0, limit=None, order=None, *, active_test=True, bypass_access=False):
         self._check_hidden_terms(domain, order)
-        return super()._search(domain, offset=offset, limit=limit, order=order)
+        return super()._search(domain, offset, limit, order, active_test=active_test, bypass_access=bypass_access)
 
     @api.model
-    def read_group(self, domain, fields, groupby, offset=0, limit=None, orderby=False, lazy=True):
-        """Refuse what `_check_hidden_terms` refuses before Odoo groups: it names the groups as superuser."""
-        groupby_specs = [groupby] if isinstance(groupby, str) else list(groupby)
-        self._check_hidden_terms(domain, orderby, [*groupby_specs, *(fields or ())])
-        return super().read_group(domain, fields or [], groupby, offset=offset, limit=limit, orderby=orderby, lazy=lazy)
+    def _read_group(self, domain, groupby=(), aggregates=(), having=(), offset=0, limit=None, order=None):
+        """Refuse what `_check_hidden_terms` refuses before Odoo groups: Odoo 19's read_group,
+        formatted_read_group and web_read_group all group here."""
+        self._check_hidden_terms(domain, order, [*groupby, *aggregates])
+        return super()._read_group(domain, groupby, aggregates, having, offset, limit, order)
 
     def action_refresh(self):
         """Run the specification again as the owner, without the model, and keep its data with the new date.
@@ -314,9 +314,7 @@ class AiReport(models.Model):
         takes them) on any field the user may not read, whose groups read_group would name as superuser."""
         if self.env.su or self.env.user.has_group(ADMIN_GROUP):
             return
-        names = {
-            term[0].split(".")[0] for term in domain or () if expression.is_leaf(term) and isinstance(term[0], str)
-        }
+        names = {term[0].split(".")[0] for term in domain or () if is_leaf(term) and isinstance(term[0], str)}
         names |= {term.split()[0].split(".")[0] for term in (order or "").split(",") if term.strip()}
         hidden_names = names & set(UNFILTERED_FIELDS)
         for name in {token for spec in specs for token in re.findall(r"\w+", spec)}:

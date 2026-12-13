@@ -104,7 +104,7 @@
                 <field name="user_id"/>
                 <field name="shared_user_ids"/>
                 <filter string="Shared" name="shared" domain="[('shared_user_ids', '!=', False)]" groups="base.group_system"/>
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Owner" name="group_user" context="{'group_by': 'user_id'}"/>
                 </group>
             </search>

@@ -358,8 +358,8 @@ class TestQuestionAccess(ProjectAiDrivenCommon):
         domain = [("task_id", "in", self.both_tasks.ids)]
         self.assertEqual(self.as_developer.search(domain), self.visible_question)
         self.assertEqual(self.as_developer.search_count(domain), 1)
-        groups = self.as_developer.read_group(domain, ["task_id"], ["task_id"])
-        self.assertEqual([(group["task_id"][0], group["task_id_count"]) for group in groups], [(self.task.id, 1)])
+        groups = self.as_developer.formatted_read_group(domain, ["task_id"], ["__count"])
+        self.assertEqual([(group["task_id"][0], group["__count"]) for group in groups], [(self.task.id, 1)])
 
     def test_rows_of_a_task_the_user_cannot_read_are_not_read_written_or_deleted(self):
         hidden_question = self.hidden_question.with_user(self.user_dev)

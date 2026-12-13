@@ -41,13 +41,13 @@ class TestSupportRequest(TransactionCase):
                     "name": "Dev One",
                     "login": "support_request_dev1",
                     "email": "dev1@example.com",
-                    "groups_id": project_user_groups,
+                    "group_ids": project_user_groups,
                 },
                 {
                     "name": "Dev Two",
                     "login": "support_request_dev2",
                     "email": "dev2@example.com",
-                    "groups_id": project_user_groups,
+                    "group_ids": project_user_groups,
                 },
             ]
         )
@@ -97,7 +97,7 @@ class TestSupportRequest(TransactionCase):
             {
                 "name": "Support Widget Filer",
                 "login": "support_widget_filer",
-                "groups_id": [Command.set([self.env.ref("base.group_user").id])],
+                "group_ids": [Command.set([self.env.ref("base.group_user").id])],
             }
         )
 
@@ -106,7 +106,7 @@ class TestSupportRequest(TransactionCase):
             {
                 "name": "Support Portal User",
                 "login": "support_portal_user",
-                "groups_id": [Command.set([self.env.ref("base.group_portal").id])],
+                "group_ids": [Command.set([self.env.ref("base.group_portal").id])],
             }
         )
 
@@ -299,7 +299,7 @@ class TestSupportRequest(TransactionCase):
         self._assert_not_configured()
 
     def test_the_route_answers_in_the_language_of_the_user(self):
-        """Odoo 18's _() finds no language in a route: the route translates through its env."""
+        """Odoo 19's _() finds no language in a route: the route translates through its env."""
         self.env["res.lang"]._activate_lang("fr_FR")
         portal_user = self._portal_user()
         french_terms = {"Only internal users file support requests.": "Seuls les internes demandent."}

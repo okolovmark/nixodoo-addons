@@ -102,11 +102,16 @@ class MailMessage(models.Model):
         as SQL: _search drops the others only after its limit, which could
         leave a page of the list empty.
         """
-        if operator not in ("=", "!=") or not isinstance(value, int) or value not in (0, 1):
+        if operator in ("in", "not in") and set(value) == {True}:
+            # Odoo 19 hands a boolean's condition over as in or not in [True]
+            is_readable = operator == "in"
+        elif operator in ("=", "!=") and isinstance(value, int) and value in (0, 1):
+            is_readable = (operator == "=") == bool(value)
+        else:
             raise UserError(_("Whether the task of a message is readable is searched as true or false only."))
         tasks = self.env[NOTE_MODEL].with_context(active_test=False)
         readable_tasks = tasks._search([]) if tasks.browse().has_access("read") else []
-        if (operator == "=") == bool(value):
+        if is_readable:
             return [("task_id", "in", readable_tasks)]
         return ["|", ("task_id", "=", False), ("task_id", "not in", readable_tasks)]
 

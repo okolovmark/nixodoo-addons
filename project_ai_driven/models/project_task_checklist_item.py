@@ -46,7 +46,7 @@ class ProjectTaskChecklistItem(models.Model):
     @api.depends_context("uid", "allowed_company_ids")
     def _compute_can_convert(self):
         refused_items = (
-            # a line of an onchange, which Odoo 18 checks against no rule: only a saved item converts
+            # a line of an onchange, which Odoo 19 checks against no rule: only a saved item converts
             self.filtered(lambda record: not record.id)
             | self._filter_items_of_others()
             | self._filter_items_not_deletable()
@@ -162,7 +162,7 @@ class ProjectTaskChecklistItem(models.Model):
     def _filter_items_without_task_creation(self):
         """The items whose sub-task the user may not create or then read: the
         user's read and create rules of project.task, any module's included,
-        are evaluated on the sub-task as Odoo 18's core holds it when it checks
+        are evaluated on the sub-task as Odoo 19's core holds it when it checks
         the create rules, its assignees written. Fields core computes only
         after that check are computed here: a rule on one of them can still
         refuse the conversion after the click.
@@ -234,12 +234,12 @@ class ProjectTaskChecklistItem(models.Model):
             "parent_id": self.task_id.id,
             "project_id": self.task_id.project_id.id,
             "user_ids": [Command.set(self.user_id.ids)],
-            # a datetime in Odoo 18, as the deadline of the item
+            # a datetime in Odoo 19, as the deadline of the item
             "date_deadline": self.deadline,
         }
 
     def _new_subtask_as_checked_on_creation(self):
-        """The sub-task of the item, not saved, as Odoo 18's core holds it when
+        """The sub-task of the item, not saved, as Odoo 19's core holds it when
         it checks the create rules, once _create wrote every field: its parent,
         project, company, creator and assignees written, its followers not yet,
         the company set as project.task's create sets it, no default of the
@@ -284,9 +284,7 @@ class ProjectTaskChecklistItem(models.Model):
         to its recipients.
 
         Honours mail_auto_subscribe_no_notify, as _task_message_auto_subscribe_notify
-        of the task does: the post needs the author's email, and an author
-        without one, such as a service account over RPC, would be refused the
-        change itself.
+        of the task does: an integration silences the posts with it.
         """
         if self.env.context.get("mail_auto_subscribe_no_notify"):
             return

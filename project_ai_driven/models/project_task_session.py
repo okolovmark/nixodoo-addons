@@ -26,13 +26,10 @@ class ProjectTaskSession(models.Model):
     )
     outcome = fields.Char(help="What the session did, in one line.")
 
-    _sql_constraints = [
-        (
-            "task_session_unique",
-            "UNIQUE(task_id, session_id)",
-            "A task lists a session once: update the row of that session instead.",
-        ),
-    ]
+    _task_session_unique = models.Constraint(
+        "UNIQUE(task_id, session_id)",
+        "A task lists a session once: update the row of that session instead.",
+    )
 
     @api.model_create_multi
     def create(self, vals_list):

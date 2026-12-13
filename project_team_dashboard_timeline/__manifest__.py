@@ -1,7 +1,7 @@
 {
     "name": "Project Team Dashboard - Timeline",
     "summary": "The planned dates of project_timeline on the task form and list, read-only on tasks planned from their sub-tasks",
-    "version": "18.0.1.0.0",
+    "version": "19.0.1.0.0",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -9,5 +9,5 @@
     "depends": ["project_team_dashboard", "project_timeline"],
     "data": ["views/project_task_views.xml"],
     "auto_install": True,
-    "installable": False,
+    "installable": True,
 }

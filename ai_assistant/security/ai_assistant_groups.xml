@@ -2,7 +2,6 @@
 <odoo>
     <record id="group_ai_assistant" model="res.groups">
         <field name="name">AI Assistant</field>
-        <field name="category_id" ref="base.module_category_hidden"/>
     </record>
 
     <record id="base.group_user" model="res.groups">

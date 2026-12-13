@@ -7,10 +7,10 @@ from .common import MemberAccessCommon
 @tagged("post_install", "-at_install")
 class TestRecurringTasks(MemberAccessCommon):
     def _create_next_occurrences(self, recurrences):
-        """Create the next task of each recurrence from its last one, as Odoo 18 does when that task closes."""
+        """Create the next task of each recurrence from its last one, as Odoo 19 does when that task closes."""
         for recurrence in recurrences:
             last_task = recurrence.task_ids.filtered(lambda task: task.parent_id.recurrence_id != recurrence)
-            recurrence._create_next_occurrence(last_task.sorted("id")[-1])
+            recurrence._create_next_occurrences(last_task.sorted("id")[-1])
 
     def test_the_next_task_in_a_private_project_takes_the_assignees_still_members(self):
         assignees = self.reader | self.editor

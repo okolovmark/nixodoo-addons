@@ -202,7 +202,7 @@ class TestDecisionRecordStates(DecisionRecordCommon):
 @tagged("post_install", "-at_install")
 class TestDecisionRecordForm(TransactionCase):
     def test_the_form_shows_the_chatter(self):
-        # Odoo 18 shows a chatter for its own tag: an oe_chatter div shows the follower and message fields as lists.
+        # Odoo 19 shows a chatter for its own tag: an oe_chatter div shows the follower and message fields as lists.
         arch = etree.fromstring(self.env["project.decision.record"].get_view(view_type="form")["arch"])
         self.assertTrue(arch.xpath("//chatter"))
         self.assertFalse(arch.xpath("//div[hasclass('oe_chatter')]"))

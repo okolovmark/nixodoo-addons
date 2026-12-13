@@ -812,7 +812,7 @@ class TestAiReport(ReportCase):
         report = self._report()
         portal_user = new_test_user(self.env, login="test_report_portal", groups="base.group_portal")
         without_assistant = new_test_user(self.env, login="test_report_no_ai")
-        self.env.ref("ai_assistant.group_ai_assistant").write({"users": [Command.unlink(without_assistant.id)]})
+        self._leave_group("ai_assistant.group_ai_assistant", without_assistant)
         for user in (portal_user, without_assistant, self.employee):
             with self.subTest(user=user.login), self.assertRaises(UserError):
                 report.with_user(self.employee)._share_with(user)
@@ -860,12 +860,12 @@ class TestAiReport(ReportCase):
         ):
             with self.subTest(domain=domain, groupby=groupby), self.assertRaises(AccessError):
                 if groupby:
-                    Report.read_group(domain, [groupby], [groupby])
+                    Report.formatted_read_group(domain, [groupby], ["__count"])
                 else:
                     Report.search_count(domain)
         with self.assertRaises(AccessError):
             Report.search([], order="spec")
-        self.assertEqual(Report.read_group([], ["data_date"], ["data_date:month"])[0]["data_date_count"], 1)
+        self.assertEqual(Report.formatted_read_group([], ["data_date:month"], ["__count"])[0]["__count"], 1)
         [summary] = Report.app_reports()
         self.assertEqual((summary["is_owner"], summary["shared_count"]), (False, 0))
 
@@ -884,7 +884,9 @@ class TestAiReport(ReportCase):
         self.assertEqual(sorted(row["shared_user_ids"]), sorted((self.colleague | self.stranger).ids))
         Report = self.env["ai.report"].with_user(self.administrator)
         self.assertEqual(Report.search([("id", "=", report.id), ("spec", "ilike", "partners")]), report)
-        self.assertEqual(len(Report.read_group([("id", "=", report.id)], ["shared_user_ids"], ["shared_user_ids"])), 2)
+        self.assertEqual(
+            len(Report.formatted_read_group([("id", "=", report.id)], ["shared_user_ids"], ["__count"])), 2
+        )
 
     def test_a_recipient_never_filters_or_sorts_by_where_a_report_came_from(self):
         conversation = self.env["ai.conversation"].create({"assistant": "app", "user_id": self.employee.id})
@@ -902,7 +904,7 @@ class TestAiReport(ReportCase):
             with self.subTest(order=order), self.assertRaises(AccessError):
                 Report.search([], order=order)
         with self.assertRaises(AccessError):
-            Report.read_group([], ["data_date"], ["data_date:month"], orderby="conversation_id")
+            Report.formatted_read_group([], ["data_date:month"], ["__count"], order="conversation_id")
         self.assertEqual(
             report.with_user(self.administrator).search([("conversation_id", "=", conversation.id)]), report
         )
@@ -912,9 +914,9 @@ class TestAiReport(ReportCase):
         Report = self.env["ai.report"]
         for label, reports in (("recipient", Report.with_user(self.colleague)), ("superuser", Report.sudo())):
             with self.subTest(label):
-                self.assertTrue(reports.read_group([], None, ["data_date:month"]))
+                self.assertTrue(reports.formatted_read_group([], ["data_date:month"]))
         with self.assertRaises(AccessError):
-            self.env["ai.report"].with_user(self.colleague).read_group([], None, ["conversation_id"])
+            self.env["ai.report"].with_user(self.colleague).formatted_read_group([], ["conversation_id"])
 
     def test_the_share_log_keeps_the_report_s_title(self):
         report = self._report()
@@ -1004,7 +1006,7 @@ class TestAiReport(ReportCase):
         self.assertIn('name="data_date"', views["views"]["kanban"]["arch"])
         self.assertIn('name="action_open"', views["views"]["form"]["arch"])
         menu = self.env.ref("ai_assistant.ai_assistant_app_menu_reports")
-        self.assertEqual(menu.parent_id.groups_id, self.env.ref("base.group_system"))
+        self.assertEqual(menu.parent_id.group_ids, self.env.ref("base.group_system"))
 
     def test_compute_is_stale_compares_the_two_dates(self):
         report = self._report()
@@ -1036,7 +1038,7 @@ class TestAiReportFrame(ReportCase):
         data_script, chart_script, renderer_script = page.xpath("//script")
         self.assertEqual((data_script.get("type"), data_script.get("id")), ("application/json", REPORT_DATA_ID))
         self.assertFalse(chart_script.get("src") or renderer_script.get("src"), "nothing loads from outside")
-        self.assertIn("Chart.js v4.4.1", chart_script.text)
+        self.assertIn("Chart.js v4.4.5", chart_script.text)
         self.assertIn("data-report-rendered", renderer_script.text)
         script_policy = next(part.strip() for part in csp.split(";") if part.strip().startswith("script-src"))
         self.assertEqual(
@@ -1087,7 +1089,7 @@ class TestAiReportFrame(ReportCase):
 
     def test_chart_js_source_is_odoo_s_chart_js_minified(self):
         source = chart_js_source()
-        self.assertTrue(source.startswith("/*!\n * Chart.js v4.4.1"), "the licence header stays")
+        self.assertTrue(source.startswith("/*!\n * Chart.js v4.4.5"), "the licence header stays")
         self.assertNotIn("</script", source)
         self.assertIn("Chart", source)
         with file_open(CHART_JS_PATH) as chart_file:

@@ -70,7 +70,7 @@ class TestBacklogSearch(TeamDashboardCommon):
             {
                 "name": "Internal Only",
                 "login": "backlog_search_internal",
-                "groups_id": [Command.set(self.env.ref("base.group_user").ids)],
+                "group_ids": [Command.set(self.env.ref("base.group_user").ids)],
             }
         )
 

@@ -116,7 +116,8 @@ class AiExchangeMixin(models.AbstractModel):
             conversation = exchanges.sorted("id", reverse=True).conversation_id[:1]
             link = ""
             if conversation:
-                url = f"{icp.get_param('web.base.url')}/web#id={conversation.id}&model=ai.conversation&view_type=form"
+                # the address of a record in Odoo 19's web client
+                url = f"{icp.get_param('web.base.url')}/odoo/ai.conversation/{conversation.id}"
                 link = Markup('<p>One of the conversations: <a href="%s">%s</a></p>') % (url, url)
             self._mail(
                 recipients,

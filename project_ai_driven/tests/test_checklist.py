@@ -449,9 +449,10 @@ class TestChecklistNotification(ProjectAiDrivenCommon):
         own_message = self._checklist_comments("Order the screws")
         self.assertPostedTo(own_message, self.user_dev)
 
-    def test_creating_without_email_fails_without_the_flag(self):
-        with self.assertRaises(UserError):
-            self.Item.with_user(self.user_no_email).create(self._item_vals("Review schematics"))
+    def test_creating_without_email_posts_without_the_flag(self):
+        # Odoo 19 posts without the author's email address
+        self.Item.with_user(self.user_no_email).create(self._item_vals("Review schematics"))
+        self.assertTrue(self._checklist_comments("Review schematics"))
 
     def test_creating_without_email_works_with_the_flag(self):
         item = (
@@ -498,7 +499,7 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
         return task.with_context(mail_create_nosubscribe=None)
 
     def _sub_task_defaults(self):
-        """What the list of sub-tasks of a task's form adds to a new one in Odoo 18: its parent's project, which
+        """What the list of sub-tasks of a task's form adds to a new one in Odoo 19: its parent's project, which
         it then follows."""
         return {"project_id": self.project.id, "display_in_project": False}
 
@@ -664,16 +665,18 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
         item_post = self._item_posts(task, "Test the bulb")
         self.assertLess(creation_message.ensure_one().id, item_post.ensure_one().id)
 
-    def test_a_non_follower_adding_an_item_to_an_existing_task_follows_it_once(self):
+    def test_a_non_follower_adding_an_item_to_an_existing_task_does_not_follow_it(self):
+        # Odoo 19 subscribes the author of a discussion message only, not of a checklist post
         task = self._create_task("Fit the fan")
         self.assertFalse(self._count_follower_rows(task, self.user_dev))
 
         item = Command.create({"name": "Check the airflow", "user_id": self.user_lead.id})
         task.with_user(self.user_dev).write({"checklist_item_ids": [item]})
 
-        self.assertEqual(self._count_follower_rows(task, self.user_dev), 1)
+        self.assertFalse(self._count_follower_rows(task, self.user_dev))
 
-    def test_a_non_follower_assignee_changing_an_item_follows_the_task_once(self):
+    def test_a_non_follower_assignee_changing_an_item_does_not_follow_the_task(self):
+        # Odoo 19 subscribes the author of a discussion message only, not of a checklist post
         item = self.Item.with_user(self.user_lead).create(
             {"name": "Seal the box", "task_id": self.task.id, "user_id": self.technician.id},
         )
@@ -681,7 +684,7 @@ class TestChecklistFollowers(ProjectAiDrivenCommon):
 
         item.with_user(self.technician).write({"state": "done"})
 
-        self.assertEqual(self._count_follower_rows(self.task, self.technician), 1)
+        self.assertFalse(self._count_follower_rows(self.task, self.technician))
 
     def test_a_new_task_saved_in_the_form_with_an_item_has_its_creator_as_follower_once(self):
         task_form = Form(self.Task.with_user(self.user_lead))
@@ -708,7 +711,7 @@ class TestChecklistProjectSharing(ProjectAiDrivenCommon):
                     "name": "Portal Collaborator",
                     "login": "project_ai_driven_portal",
                     "email": "portal@example.com",
-                    "groups_id": [Command.set(cls.env.ref("base.group_portal").ids)],
+                    "group_ids": [Command.set(cls.env.ref("base.group_portal").ids)],
                 },
             )
         )
@@ -723,7 +726,7 @@ class TestChecklistProjectSharing(ProjectAiDrivenCommon):
         cls.shared_task = cls.env["project.task"].create({"name": "Fix the roof", "project_id": cls.shared_project.id})
 
     def _create_sub_task_as_portal(self, **vals):
-        # The shared project by the context, as the portal's sharing view gives it: Odoo 18 asks a sub-task for
+        # The shared project by the context, as the portal's sharing view gives it: Odoo 19 asks a sub-task for
         # one, and refuses it in a portal user's values. project_key, where installed, then adds a key a portal
         # user may not write.
         return (
@@ -784,7 +787,7 @@ class TestChecklistAccess(ProjectAiDrivenCommon):
         self.assertEqual(self.as_developer.search(domain), self.visible_item)
         self.assertEqual(self.as_developer.search_count(domain), 1)
         self.assertEqual(
-            [group["task_id"][0] for group in self.as_developer.read_group(domain, ["task_id"], ["task_id"])],
+            [group["task_id"][0] for group in self.as_developer.formatted_read_group(domain, ["task_id"])],
             self.task.ids,
         )
         self.assertEqual([name for _item_id, name in self.as_developer.name_search("item", domain)], ["Visible item"])

@@ -1,7 +1,7 @@
 {
     "name": "Project Support Request",
     "summary": "A Support button in the header that files requests in the project that develops this Odoo",
-    "version": "18.0.1.1.3",
+    "version": "19.0.1.1.3",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -9,6 +9,7 @@
     "depends": ["project_ai_driven"],
     "data": [
         "security/project_task_security.xml",
+        "views/project_task_views.xml",
     ],
     "assets": {
         "web.assets_backend": [
@@ -22,5 +23,5 @@
         ],
     },
     "uninstall_hook": "uninstall_hook",
-    "installable": False,
+    "installable": True,
 }

@@ -1,6 +1,6 @@
 import logging
 
-from odoo.osv import expression
+from odoo.fields import Domain
 from odoo.tools.sql import escape_psql
 
 from .models.ir_rule import (
@@ -43,10 +43,10 @@ def _read_less_task_company_rule_copies_domain(task_company_rule):
     match. Read off implies another permission (`no_access_rights`)."""
     names = {name for name in (task_company_rule.name, SHIPPED_TASK_COMPANY_NAME) if name}
     domains = [domain for domain in {task_company_rule.domain_force, SHIPPED_TASK_COMPANY_DOMAIN} if domain]
-    taken_for_core = expression.OR(
+    taken_for_core = Domain.OR(
         [[("name", "=like", f"{escape_psql(name)}%")] for name in names] + [[("domain_force", "in", domains)]]
     )
-    return expression.AND(
+    return Domain.AND(
         [
             [
                 ("id", "not in", task_company_rule.ids),

@@ -1744,7 +1744,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
         timesheet_user = cls.env.ref("hr_timesheet.group_hr_timesheet_user", raise_if_not_found=False)
         if timesheet_user:
             # With hr_timesheet a read naming no fields reads the task's timesheet lines too.
-            cls.user_dev.write({"groups_id": [Command.link(timesheet_user.id)]})
+            cls.user_dev.write({"group_ids": [Command.link(timesheet_user.id)]})
         cls.module = cls.env["ir.module.module"].search([("name", "=", "project")])
         cls.parent_task = cls.Task.create({"name": "Parent of the brief", "project_id": cls.project.id})
         cls.brief_task = (
@@ -1777,7 +1777,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
         cls.hidden_task = cls.Task.create(
             {"name": "Hidden sub-task", "project_id": cls.private_project.id, "parent_id": cls.brief_task.id}
         )
-        # Odoo 18 subscribes the followers of the parent to a new sub-task
+        # Odoo 19 subscribes the followers of the parent to a new sub-task
         cls.hidden_task.message_unsubscribe(partner_ids=cls.hidden_task.message_partner_ids.ids)
         cls.blocker_task = cls.Task.create({"name": "Blocker", "project_id": cls.project.id})
         cls.blocked_task = cls.Task.create({"name": "Blocked", "project_id": cls.project.id})
@@ -1821,7 +1821,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
             "- Resolution: Code",
             "- Modules: project",
             "- Tags: Brief Backend, Brief Urgent",
-            "- Link: %s/web#id=%d&model=project.task&view_type=form" % (task.get_base_url(), task.id),
+            "- Link: %s/odoo/project.task/%d" % (task.get_base_url(), task.id),
         ]
         for line in expected_lines:
             self.assertIn("\n%s\n" % line, header + "\n")
@@ -2194,7 +2194,7 @@ class TestTaskBrief(ProjectAiDrivenCommon):
                 ("model_id.model", "=", "project.task"),
                 "|",
                 ("group_id", "=", False),
-                ("group_id", "in", employee.groups_id.ids),
+                ("group_id", "in", employee.all_group_ids.ids),
             ]
         ).active = False
         task = self.brief_task.with_user(employee)
@@ -2245,13 +2245,14 @@ class TestTaskBrief(ProjectAiDrivenCommon):
 
     def test_fields_another_module_leaves_out_of_a_read_naming_none_stay_in_the_brief(self):
         task_class = type(self.Task)
-        check_field_access_rights = task_class.check_field_access_rights
+        fields_get = task_class.fields_get
 
-        def leave_out_the_stage(task, operation, field_names):
-            readable_fnames = check_field_access_rights(task, operation, field_names)
-            return readable_fnames if field_names else [fname for fname in readable_fnames if fname != "stage_id"]
+        # Odoo 19 reads the fields of fields_get when a read names none
+        def leave_out_the_stage(task, allfields=None, attributes=None):
+            descriptions = fields_get(task, allfields, attributes)
+            return descriptions if allfields else {name: d for name, d in descriptions.items() if name != "stage_id"}
 
-        with patch.object(task_class, "check_field_access_rights", leave_out_the_stage):
+        with patch.object(task_class, "fields_get", leave_out_the_stage):
             self.assertNotIn("stage_id", self.brief_task.with_user(self.user_dev).read()[0])
             self.assertIn("\n- Stage: In Progress, since ", self._brief())
 

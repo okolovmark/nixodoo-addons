@@ -206,7 +206,7 @@ class TestProjectMembers(MemberAccessCommon):
         form_arch = self._arch_with_this_module(
             "project.edit_project", "project_project_view_form_inherit_member_access"
         )
-        # Odoo 18 shares a project from one button, which opens the wizard that lists its collaborators
+        # Odoo 19 shares a project from one button, which opens the wizard that lists its collaborators
         share_buttons = form_arch.xpath("//header/button[@name='action_open_share_project_wizard']")
         self.assertEqual(len(share_buttons), 1)
         self.assertEqual(share_buttons[0].get("invisible"), shown_on_portal_outside)

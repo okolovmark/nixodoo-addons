@@ -422,7 +422,7 @@ class TestDashboardMultipleInProgress(TeamDashboardCommon):
                 "name": "Backlog Only User",
                 "login": "backlog_only_test",
                 "email": "backlog@test.com",
-                "groups_id": [
+                "group_ids": [
                     (
                         6,
                         0,

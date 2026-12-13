@@ -57,6 +57,11 @@ Besides the record rules, a create or a write is refused when:
   project is made Public or Private without an Admin;
 * the project that develops this Odoo is made Private.
 
+In every project, Standard included, the assignees and the UAT users of a
+task take existing users only: a command there that creates a user or
+changes one is refused to everyone but Settings administrators, as Odoo 19
+would apply it past what the writer may change of users.
+
 A sub-task that shows only under its parent (``display_in_project`` off,
 as a sub-task created in its parent's project is) follows its parent's
 project: Odoo moves it into the project its parent moves to, and into the

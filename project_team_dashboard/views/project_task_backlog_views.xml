@@ -96,7 +96,7 @@
                     domain="[('planned_date_end', '&lt;', context_today().strftime('%Y-%m-%d'))]"
                 />
                 <separator />
-                <group expand="0" string="Group By">
+                <group>
                     <filter
                         string="Assignee"
                         name="group_by_user"

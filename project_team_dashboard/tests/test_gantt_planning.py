@@ -25,7 +25,7 @@ class GanttPlanningCommon(TeamDashboardCommon):
                 "name": "Floor Planner",
                 "login": "floor_planner_test_sw",
                 "email": "floor.planner@test.com",
-                "groups_id": [Command.set([cls.env.ref("base.group_user").id])],
+                "group_ids": [Command.set([cls.env.ref("base.group_user").id])],
             },
         )
         cls.user_manager = cls.env["res.users"].create(
@@ -33,7 +33,7 @@ class GanttPlanningCommon(TeamDashboardCommon):
                 "name": "Project Admin",
                 "login": "project_admin_test_sw",
                 "email": "project.admin@test.com",
-                "groups_id": [Command.set([cls.env.ref("project.group_project_manager").id])],
+                "group_ids": [Command.set([cls.env.ref("project.group_project_manager").id])],
             },
         )
         cls._set_own_task_write_policy()
@@ -41,7 +41,7 @@ class GanttPlanningCommon(TeamDashboardCommon):
     @classmethod
     def _set_own_task_write_policy(cls):
         """Let every employee write the tasks they are assigned to, and no other: the Gantt chart
-        follows whatever task-write policy a database has. Odoo 18's own rules let an employee
+        follows whatever task-write policy a database has. Odoo 19's own rules let an employee
         write no task of a project, so a group rule gives the write the global rule narrows."""
         task_model_id = cls.env["ir.model"]._get_id("project.task")
         cls.env["ir.model.access"].create(

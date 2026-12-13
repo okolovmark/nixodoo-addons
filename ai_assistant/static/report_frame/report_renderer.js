@@ -210,7 +210,7 @@
                 fill: binding.type === "line" && binding.stacked,
             };
         });
-        // Chart.js 4, as Odoo 18 ships it: a horizontal bar chart is a bar chart along the y axis.
+        // Chart.js 4, as Odoo 19 ships it: a horizontal bar chart is a bar chart along the y axis.
         const isHorizontal = binding.type === "horizontalBar";
         const options = {
             maintainAspectRatio: false,

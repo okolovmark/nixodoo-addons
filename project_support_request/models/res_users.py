@@ -1,5 +1,5 @@
 from odoo import models
-from odoo.osv import expression
+from odoo.fields import Domain
 from odoo.tools.safe_eval import safe_eval
 
 from .ir_rule import SHIPPED_TASK_COMPANY_DOMAIN, TASK_COMPANY_RULE
@@ -20,7 +20,7 @@ class ResUsers(models.Model):
         company_rule = self.sudo().env.ref(TASK_COMPANY_RULE, raise_if_not_found=False) or self.env["ir.rule"]
         if not company_rule.active:
             company_domain_text = SHIPPED_TASK_COMPANY_DOMAIN
-        elif company_rule.groups and not company_rule.groups & self.sudo().groups_id:
+        elif company_rule.groups and not company_rule.groups & self.sudo().all_group_ids:
             return []
         else:
             company_domain_text = company_rule.domain_force or "[]"
@@ -28,4 +28,4 @@ class ResUsers(models.Model):
         if self.share:
             return company_domain
         own_request_domain = [("project_id.develops_this_odoo", "=", True), ("uat_user_ids", "in", self.ids)]
-        return expression.OR([expression.normalize_domain(company_domain), own_request_domain])
+        return Domain.OR([company_domain, own_request_domain])

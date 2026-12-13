@@ -12,8 +12,8 @@ from psycopg2 import errors as pg_errors
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
-from odoo.sql_db import TestCursor
 from odoo.tests import new_test_user, tagged
+from odoo.tests.test_cursor import TestCursor
 from odoo.tools import mute_logger
 from odoo.tools.sql import index_exists
 
@@ -117,7 +117,7 @@ class AskAiCase(AssistantCase):
 
     def _bus_payloads(self, partner, notification_type):
         payloads = []
-        # Odoo 18 writes the notifications of a transaction as it commits: written here as it would
+        # Odoo 19 writes the notifications of a transaction as it commits: written here as it would
         self.env.cr.precommit.run()
         for row in self.env["bus.bus"].sudo().search([("create_date", ">=", self.env.cr.now())], order="id"):
             message = json.loads(row.message)
@@ -167,7 +167,7 @@ class TestAskAi(AskAiCase):
         self.assertFalse(hr_record.message_ids.filtered(lambda message: message.subtype_id == self.ask_ai_subtype))
 
     def test_a_user_outside_the_ai_assistant_group_is_refused(self):
-        self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.colleague.id)]})
+        self._leave_group(ASSISTANT_GROUP, self.colleague)
         self.assertFalse(self.colleague.has_group(ASSISTANT_GROUP))
         with self.assertRaises(AccessError), trap_jobs() as trap:
             self.env["ai.assistant.exchange"].with_user(self.colleague).ask_ai("res.partner", self.partner.id, QUESTION)
@@ -279,7 +279,7 @@ class TestAskAi(AskAiCase):
 
     def test_a_refusal_that_keeps_conflicting_is_retried_as_a_refusal_without_a_note(self):
         exchange, trap = self._ask()
-        self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.employee.id)]})
+        self._leave_group(ASSISTANT_GROUP, self.employee)
         exchange_cls = type(exchange)
         original_close = exchange_cls._close_unanswered
         closes = []
@@ -466,7 +466,7 @@ class TestAskAi(AskAiCase):
     def test_the_job_checks_the_employee_s_rights_again(self):
         hr_record = self.env["hr.employee"].create({"name": "AI Asked Employee"})
         exchange, trap = self._ask(user=self.hr_officer, record=hr_record)
-        self.env.ref("hr.group_hr_user").write({"users": [Command.unlink(self.hr_officer.id)]})
+        self._leave_group("hr.group_hr_user", self.hr_officer)
         with self._claude() as claude:
             trap.perform_enqueued_jobs()
         claude.factory.assert_not_called()
@@ -763,7 +763,7 @@ class TestAskAi(AskAiCase):
             self.assertEqual(mail.subject, "AI Assistant: Claude is not answering")
             self.assertEqual(mail.email_to, "ai-admin@example.com")
             self.assertIn("the API key or its configuration", mail.body_html)
-            self.assertIn(f"/web#id={conversation.id}&amp;model=ai.conversation", mail.body_html)
+            self.assertIn(f"/odoo/ai.conversation/{conversation.id}", mail.body_html)
 
             Exchange.create(
                 {**common, "state": "answered", "provider": "claude", "attempts": "claude-sonnet-5-5: answered"}

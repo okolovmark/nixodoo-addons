@@ -6,9 +6,12 @@ from odoo.addons.base.models.assetsbundle import AssetsBundle
 
 # `ir.asset._get_asset_bundle_url`, with the website segment `website` adds to it.
 BUNDLE_FILE_URL = re.compile(r"/web/assets/(?:\d+/)?(?P<version>[^/]+)/(?P<file>[^/]+)")
-# The `t-call-assets` of a tracked bundle in `web.webclient_bootstrap`: one call, its script and its
-# stylesheet (a dark mode page loads `web.assets_web_dark`'s in its place, a bundle that includes this one).
-PAGE_ASSET_CALLS = ({"css": True, "js": True},)
+# The `t-call-assets` of a tracked bundle in `web.webclient_bootstrap`: its script, its stylesheet (a dark
+# mode page loads `web.assets_web_dark`'s in its place, a bundle that includes this one).
+PAGE_ASSET_CALLS = (
+    {"css": False, "js": True, "media": False},
+    {"css": True, "js": False, "media": "screen"},
+)
 
 
 class IrHttp(models.AbstractModel):

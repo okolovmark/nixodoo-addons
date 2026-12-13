@@ -1,6 +1,6 @@
 import { Component } from "@odoo/owl";
 
-/** A removable tag, drawn as Odoo 18's tags list draws one: its text, or the content of its default slot. */
+/** A removable tag, drawn as Odoo 19's tags list draws one: its text, or the content of its default slot. */
 export class GanttBadge extends Component {
     static template = "project_team_dashboard.GanttBadge";
     static props = {

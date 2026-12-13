@@ -106,10 +106,8 @@ class TestAiAssistantDigest(AppCase):
         for exchange in (thumbs_down, not_covered, unavailable):
             row = self._digest_row_of(body, exchange.question.replace("<", "&lt;").replace(">", "&gt;"))
             self.assertTrue(row.startswith("<p><b>New</b> - "), exchange.question)
-            answer_url = f"{base_url}/web#id={exchange.id}&amp;model=ai.assistant.exchange&amp;view_type=form"
-            conversation_url = (
-                f"{base_url}/web#id={exchange.conversation_id.id}&amp;model=ai.conversation&amp;view_type=form"
-            )
+            answer_url = f"{base_url}/odoo/ai.assistant.exchange/{exchange.id}"
+            conversation_url = f"{base_url}/odoo/ai.conversation/{exchange.conversation_id.id}"
             self.assertIn(f'<a href="{answer_url}">Review</a> - <a href="{conversation_url}">AI conversation</a>', row)
 
     def test_a_reviewed_answer_leaves_the_digest_which_is_mailed_while_there_is_something_to_say(self):

@@ -25,6 +25,14 @@ class TestDashboardDays(TeamDashboardCommon):
     from their employee's day, the member's own without an employee."""
 
     @classmethod
+    def _set_tz_past_the_sync(cls, user, tz):
+        """Odoo 19 writes a user's time zone to their employee and an employee's to their user; a database of
+        an earlier version may hold them apart: set in SQL, past the sync (a user's is their partner's)."""
+        cls.env.flush_all()
+        cls.env.cr.execute("UPDATE res_partner SET tz = %s WHERE id = %s", [tz or None, user.partner_id.id])
+        cls.env.invalidate_all()
+
+    @classmethod
     def setUpClass(cls):
         super().setUpClass()
         reader_groups = ["project.group_project_manager"]
@@ -48,6 +56,7 @@ class TestDashboardDays(TeamDashboardCommon):
         cls.employee_dev1.tz = "Asia/Manila"
         cls.employee_dev2.tz = "UTC"
         employee_dev3.tz = "Asia/Manila"
+        cls._set_tz_past_the_sync(cls.user_dev3, False)
         # not the company's calendar, whose hours and leaves are the database's: eight hours, Monday to Friday
         cls.calendar = cls.env["resource.calendar"].create(
             {
@@ -216,6 +225,7 @@ class TestDashboardDays(TeamDashboardCommon):
         )
         # not in create: core gives a new employee the time zone of their user
         employee.tz = "Asia/Manila"
+        self._set_tz_past_the_sync(member, "UTC")
         self.assertEqual((member.tz, employee.tz), ("UTC", "Asia/Manila"))
         self.env["project.task"].create(
             {

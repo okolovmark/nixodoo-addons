@@ -1,7 +1,7 @@
 import functools
 
 from odoo import models
-from odoo.osv import expression
+from odoo.fields import Domain
 
 
 class ProjectTaskAccessMixin(models.AbstractModel):
@@ -19,15 +19,19 @@ class ProjectTaskAccessMixin(models.AbstractModel):
             self.check_access("write")
         return result
 
-    def _apply_ir_rules(self, query, mode="read"):
-        """check_access does not come through here: see _check_access."""
-        super()._apply_ir_rules(query, mode)
-        if self.env.su:
-            return
-        # not an ir.rule, so _flush_search does not flush the field it filters on
+    def _search(self, domain, offset=0, limit=None, order=None, *, active_test=True, bypass_access=False):
+        """The lines of the tasks the user reads, added as Odoo 19's _search adds the rules' domain; check_access
+        does not come through here: see _check_access."""
+        query = super()._search(domain, offset, limit, order, active_test=active_test, bypass_access=bypass_access)
+        if self.env.su or bypass_access:
+            return query
+        # not a rule, so the search does not flush the field it filters on
         self.flush_model(["task_id"])
         readable_tasks = self.env["project.task"].with_context(active_test=False)._search([], order="id")
-        expression.expression([("task_id", "in", readable_tasks)], self.sudo(), self._table, query)
+        self_sudo = self.sudo().with_context(active_test=False)
+        task_domain = Domain("task_id", "in", readable_tasks).optimize_full(self_sudo)
+        query.add_where(task_domain._to_sql(self_sudo, self._table, query))
+        return query
 
     def _check_access(self, operation):
         result = super()._check_access(operation)

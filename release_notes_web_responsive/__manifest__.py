@@ -1,6 +1,6 @@
 {
     "name": "Release Notes - Web Responsive",
-    "version": "18.0.1.0.0",
+    "version": "19.0.1.0.0",
     "summary": "Announces new release notes in the apps menu of web_responsive",
     "category": "Productivity",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -13,5 +13,5 @@
         ],
     },
     "auto_install": True,
-    "installable": False,
+    "installable": True,
 }

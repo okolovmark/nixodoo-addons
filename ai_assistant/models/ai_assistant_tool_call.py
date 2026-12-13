@@ -4,6 +4,7 @@ from dateutil.relativedelta import relativedelta
 from psycopg2 import errors as pg_errors
 
 from odoo import api, fields, models
+from odoo.tools.constants import GC_UNLINK_LIMIT
 
 _logger = logging.getLogger(__name__)
 
@@ -71,4 +72,4 @@ class AiAssistantToolCall(models.Model):
     def _gc_tool_calls(self):
         """Delete the rows older than RETENTION_MONTHS."""
         cutoff = fields.Datetime.now() - relativedelta(months=RETENTION_MONTHS)
-        self.sudo().search([("create_date", "<", cutoff)], limit=models.GC_UNLINK_LIMIT).unlink()
+        self.sudo().search([("create_date", "<", cutoff)], limit=GC_UNLINK_LIMIT).unlink()

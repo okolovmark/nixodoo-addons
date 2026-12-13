@@ -94,7 +94,7 @@ export class TeamDashboardMemberCard extends Component {
     }
 
     etaText(member) {
-        // Odoo 18's _t escapes the translation around a markup value, which it keeps: the date in bold.
+        // Odoo 19's _t escapes the translation around a markup value, which it keeps: the date in bold.
         return _t("ETA: %(date)s", { date: markup`<strong>${formatDay(member.estimated_completion)}</strong>` });
     }
 

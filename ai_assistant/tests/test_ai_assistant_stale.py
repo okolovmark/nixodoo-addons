@@ -3,7 +3,6 @@ from unittest.mock import patch
 
 from psycopg2 import errors as pg_errors
 
-from odoo import Command
 from odoo.tests import tagged
 from odoo.tools import plaintext2html
 
@@ -104,7 +103,7 @@ class TestStaleAnswers(AppCase):
     def test_a_stale_app_question_of_an_asker_who_left_the_group_closes_as_refused(self):
         _conversation, stale, _trap = self._app_ask()
         self._age(stale, PENDING_STALE_SECONDS + 60)
-        self.env.ref(ASSISTANT_GROUP).write({"users": [Command.unlink(self.employee.id)]})
+        self._leave_group(ASSISTANT_GROUP, self.employee)
 
         self.env["ai.assistant.exchange"]._cron_close_stale()
 

@@ -8,8 +8,8 @@ from markupsafe import Markup
 
 from odoo import Command, _, api, fields, models
 from odoo.exceptions import AccessError, UserError
+from odoo.fields import Domain
 from odoo.modules.module import get_module_path
-from odoo.osv import expression
 
 _logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ class ReleaseNote(models.Model):
         string="Deployed by",
         copy=False,
         tracking=True,
-        domain=lambda self: [("groups_id", "in", self.env.ref(MANAGER_GROUP).ids)],
+        domain=lambda self: [("all_group_ids", "in", self.env.ref(MANAGER_GROUP).ids)],
     )
     is_notified = fields.Boolean(
         string="Announced",
@@ -83,9 +83,7 @@ class ReleaseNote(models.Model):
         help="The newest video attached to the note.",
     )
 
-    _sql_constraints = [
-        ("key_unique", "unique(key)", "A release note with this key already exists."),
-    ]
+    _key_unique = models.Constraint("unique(key)", "A release note with this key already exists.")
 
     @api.depends("key")
     @api.depends_context("uid")
@@ -409,7 +407,7 @@ class ReleaseNote(models.Model):
         tag_model = self.env["release.note.tag"]
         tag_by_name = {}
         if note["tags"]:
-            candidate_tags = tag_model.search(expression.OR([[("name", "=ilike", name)] for name in note["tags"]]))
+            candidate_tags = tag_model.search(Domain.OR(Domain("name", "=ilike", name) for name in note["tags"]))
             tag_by_name = {tag.name.lower(): tag for tag in candidate_tags}
         tags = tag_model.browse()
         for name in note["tags"]:

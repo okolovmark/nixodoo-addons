@@ -40,7 +40,7 @@ class ProjectProject(models.Model):
     key = fields.Char(size=10, index=True, copy=False)
     task_key_sequence_id = fields.Many2one("ir.sequence", string="Key Sequence", ondelete="restrict", copy=False)
 
-    _sql_constraints = [("project_key_unique", "UNIQUE(key)", "Project key must be unique")]
+    _project_key_unique = models.Constraint("UNIQUE(key)", "Project key must be unique")
 
     @api.onchange("name")
     def _onchange_name(self):

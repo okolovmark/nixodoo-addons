@@ -242,6 +242,12 @@ registry.category("web_tour.tours").add("ai_assistant_app_reply_tour", {
 registry.category("web_tour.tours").add("ai_assistant_inbox_tour", {
     steps: () => [
     {
+        // Odoo 19's Discuss opens a new user on their chat with OdooBot.
+        content: "Open the Inbox",
+        trigger: ".o-mail-Mailbox[data-mailbox-id='inbox']",
+        run: "click",
+    },
+    {
         content: "Open the conversation the new answer was posted on, from the Inbox",
         trigger: '.o-mail-Message:contains("has a new answer to your question") .o-mail-Message-header a[href*="ai.conversation"]',
         run: "click",

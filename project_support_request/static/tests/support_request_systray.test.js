@@ -81,11 +81,13 @@ describe("priorityDot", () => {
 
     test("the labels of the levels read in the user's language", () => {
         patchTranslations({
-            Lowest: "Très basse",
-            Low: "Basse",
-            Medium: "Moyenne",
-            High: "Haute",
-            Highest: "Très haute",
+            project_support_request: {
+                Lowest: "Très basse",
+                Low: "Basse",
+                Medium: "Moyenne",
+                High: "Haute",
+                Highest: "Très haute",
+            },
         });
         expect(["0", "1", "2", "3", "4", "9"].map((level) => priorityDot(level).label)).toEqual([
             "Très basse",
@@ -119,9 +121,11 @@ describe("ticketAge", () => {
 
     test("the age reads in the user's language", () => {
         patchTranslations({
-            "%sm ago": "il y a %s min",
-            "%sh ago": "il y a %s h",
-            "%sd ago": "il y a %s j",
+            project_support_request: {
+                "%sm ago": "il y a %s min",
+                "%sh ago": "il y a %s h",
+                "%sd ago": "il y a %s j",
+            },
         });
         const now = DateTime.fromISO("2026-11-19T10:30:00Z");
         expect(
@@ -135,13 +139,15 @@ describe("ticketAge", () => {
 describe("SupportRequestSystray", () => {
     test("its notifications and the closed requests action read in the user's language", async () => {
         patchTranslations({
-            "Closed Support Requests": "Demandes d'assistance closes",
-            "Please enter a title for the support request.": "Saisissez un titre.",
-            "No active project develops this Odoo: a Settings administrator ticks Develops This Odoo on the AI-driven project that develops it, or restores the archived one that carries it.":
-                "Aucun projet actif ne développe cet Odoo.",
-            "Error opening closed support requests": "Erreur à l'ouverture des demandes closes",
-            "Error creating the support request": "Erreur à la création de la demande",
-            "Error loading support requests": "Erreur au chargement des demandes",
+            project_support_request: {
+                "Closed Support Requests": "Demandes d'assistance closes",
+                "Please enter a title for the support request.": "Saisissez un titre.",
+                "No active project develops this Odoo: a Settings administrator ticks Develops This Odoo on the AI-driven project that develops it, or restores the archived one that carries it.":
+                    "Aucun projet actif ne développe cet Odoo.",
+                "Error opening closed support requests": "Erreur à l'ouverture des demandes closes",
+                "Error creating the support request": "Erreur à la création de la demande",
+                "Error loading support requests": "Erreur au chargement des demandes",
+            },
         });
         let supportProjectId = 7;
         let failingUrl = null;
@@ -186,7 +192,7 @@ describe("SupportRequestSystray", () => {
     });
 
     test("the priority dot of a request is titled in the user's language", async () => {
-        patchTranslations({ "Priority: %s": "Priorité : %s", Highest: "Très haute" });
+        patchTranslations({ project_support_request: { "Priority: %s": "Priorité : %s", Highest: "Très haute" } });
         const ticket = routeTicket(1, { priority_level: "4" });
         const systray = await mountSystray({
             [CONFIG_URL]: () => ({ project_id: 7, uid: 2, task_types: [] }),

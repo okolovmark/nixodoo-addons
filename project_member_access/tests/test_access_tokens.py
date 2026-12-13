@@ -125,7 +125,7 @@ class TestAccessTokenRoutes(HttpCase):
             {
                 "name": "Admin of the project",
                 "login": "member_access_token_admin",
-                "groups_id": [Command.set(self.env.ref("project.group_project_user").ids)],
+                "group_ids": [Command.set(self.env.ref("project.group_project_user").ids)],
             }
         )
         self.project = self.env["project.project"].create(

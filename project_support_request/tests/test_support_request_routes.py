@@ -34,7 +34,7 @@ class TestSupportRequestRoutes(HttpCase):
         cls.portal_user = new_test_user(cls.env, login="support_route_portal", groups="base.group_portal")
 
     def _call(self, url, context=None, **params):
-        """Odoo 18 applies no context a JSON request sends: the switch of the task keys under
+        """Odoo 19 applies no context a JSON request sends: the switch of the task keys under
         test_enable, which the request turned on with test_project_key, is patched instead.
         """
         payload = {"id": 0, "jsonrpc": "2.0", "method": "call", "params": params}

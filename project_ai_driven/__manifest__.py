@@ -1,7 +1,7 @@
 {
     "name": "Project AI-driven",
     "summary": "Task attributes, Actual Hours and an Estimate Coefficient from them, a checklist, test cases, pull requests and sessions for AI-driven projects, a stage log of every task, the images of task texts as task attachments, a Markdown brief of every task, keys of projects and their tasks",
-    "version": "18.0.2.33.0",
+    "version": "19.0.2.33.0",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -25,5 +25,5 @@
     },
     "pre_init_hook": "pre_init_hook",
     "post_init_hook": "post_init_hook",
-    "installable": False,
+    "installable": True,
 }

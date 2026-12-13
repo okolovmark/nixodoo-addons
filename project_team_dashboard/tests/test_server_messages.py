@@ -41,7 +41,7 @@ class TestServerMessagesTranslated(TeamDashboardCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.env["res.lang"]._activate_lang("fr_FR")
-        # Set and restored by hand: Odoo 18's check of a test's class patchers reads a target, which patch.dict has not.
+        # Set and restored by hand: Odoo 19's check of a test's class patchers reads a target, which patch.dict has not.
         translations = code_translations.python_translations
         key = ("project_team_dashboard", "fr_FR")
         previous = translations.get(key)
@@ -83,7 +83,7 @@ class TestServerMessagesTranslated(TeamDashboardCommon):
             {
                 "name": "Approver in A and B",
                 "login": "approver_a_b_fr",
-                "groups_id": [
+                "group_ids": [
                     Command.set(
                         (
                             self.env.ref("project.group_project_user")

@@ -119,7 +119,7 @@
                 <filter string="Merged" name="merged" domain="[('state', '=', 'merged')]" />
                 <filter string="Closed" name="closed" domain="[('state', '=', 'closed')]" />
                 <filter string="No State" name="no_state" domain="[('state', '=', False)]" />
-                <group expand="0" string="Group By">
+                <group>
                     <filter string="Repository" name="group_by_repository" context="{'group_by': 'repository'}" />
                     <filter string="State" name="group_by_state" context="{'group_by': 'state'}" />
                 </group>

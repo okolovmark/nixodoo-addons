@@ -148,9 +148,9 @@ class ModeCase(AppCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.employee.groups_id = [Command.link(cls.env.ref(MODE.group).id)]
+        cls.employee.group_ids = [Command.link(cls.env.ref(MODE.group).id)]
         # The AI Assistant's partner has no address: its notification mails go from the alias domain's default,
-        # which Odoo 18 keeps on the company's alias domain.
+        # which Odoo 19 keeps on the company's alias domain.
         alias_domain = cls.env["mail.alias.domain"].search([("name", "=", "example.com")], limit=1)
         cls.env.company.alias_domain_id = alias_domain or cls.env["mail.alias.domain"].create({"name": "example.com"})
 
@@ -219,7 +219,7 @@ class ModeCase(AppCase):
         )
 
     def _lose_mode_group(self):
-        self.env.ref(MODE.group).write({"users": [Command.unlink(self.employee.id)]})
+        self._leave_group(MODE.group, self.employee)
         self.assertFalse(self.employee.has_group(MODE.group))
 
     def _unanswered(self, **ask_options):
@@ -757,7 +757,7 @@ class TestAiAssistantModes(ModeCase):
             ("unavailable", True, "mode_access", "Erin Employee may not use Test drafting."),
         )
         self.assertIn("you no longer have access to Test drafting.", group_lost._app_message()["answer_html"])
-        self.env.ref(MODE.group).write({"users": [Command.link(self.employee.id)]})
+        self.env.ref(MODE.group).write({"user_ids": [Command.link(self.employee.id)]})
         self.assertIn(
             "you no longer have access to Test drafting.", group_lost._answer_html(), "the reason kept on refusal"
         )
@@ -938,11 +938,11 @@ class TestAiAssistantModes(ModeCase):
             (group_by_mode.get("string"), safe_eval(group_by_mode.get("context"))),
             ("Mode", {"group_by": "assistant_mode_label"}),
         )
-        groups = exchanges.read_group(
-            [("id", "in", (exchange | retry).ids)], ["assistant_mode_label"], ["assistant_mode_label"]
+        groups = exchanges.formatted_read_group(
+            [("id", "in", (exchange | retry).ids)], ["assistant_mode_label"], ["__count"]
         )
         self.assertEqual(
-            [(group["assistant_mode_label"], group["assistant_mode_label_count"]) for group in groups],
+            [(group["assistant_mode_label"], group["__count"]) for group in groups],
             [(MODE.label, 2)],
         )
 
@@ -1206,13 +1206,13 @@ class TestAiAssistantModes(ModeCase):
     def test_an_image_in_a_form_the_api_does_not_take_is_an_error_result(self):
         _conversation, exchange, _trap = self._mode_ask()
         tools = self._mode_tools(exchange)
-        # TIFF: one of the formats Odoo lets PIL read, and none the API takes.
-        tiff = pil_image_block("TIFF", "image/tiff", 3001)
+        # BMP: one of the formats Odoo 19 lets PIL read (Image.preinit), and none the API takes.
+        bmp = pil_image_block("BMP", "image/bmp", 3001)
         png = png_block(10)["source"]
         vp8l = base64.b64decode(webp_block(10, 1, "VP8L")["source"]["data"])
         webp_fault = "its data cannot be read as image/webp"
         for label, source, fault in (
-            ("TIFF", tiff["source"], "it is no JPEG, PNG, GIF or WebP image"),
+            ("BMP", bmp["source"], "it is no JPEG, PNG, GIF or WebP image"),
             ("not base64", {**png, "data": "not base64"}, "its data is not base64"),
             ("a PNG said to be a JPEG", {**png, "media_type": "image/jpeg"}, "its data is image/png, its media_type"),
             (
@@ -1257,7 +1257,7 @@ class TestAiAssistantModes(ModeCase):
         ):
             self.tool_payload = [block]
             self.assertFalse(tools._execute(MODE_TOOL["name"], {})[1], block["source"]["media_type"])
-        self.assertEqual(base64_block_counts([tiff])[2:], (1, 0), "a TIFF measures 0 px, not 3001")
+        self.assertEqual(base64_block_counts([bmp])[2:], (1, 0), "a BMP measures 0 px, not 3001")
 
     def test_a_webp_image_is_measured_by_its_header(self):
         _conversation, exchange, _trap = self._mode_ask()

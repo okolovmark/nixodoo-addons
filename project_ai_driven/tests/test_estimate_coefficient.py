@@ -28,7 +28,7 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         values = {
             "project_id": project.id,
             "stage_id": self.stage_done.id,
-            # Odoo 18 closes a task by its state, whatever its stage
+            # Odoo 19 closes a task by its state, whatever its stage
             "state": "1_done",
             "user_ids": [Command.set(self.user_dev.ids)],
             "task_type": "feature",
@@ -306,7 +306,7 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
             }
         )
 
-        recurring_task.recurrence_id._create_next_occurrence(
+        recurring_task.recurrence_id._create_next_occurrences(
             recurring_task.recurrence_id.task_ids.filtered(
                 lambda t: t.parent_id.recurrence_id != t.recurrence_id
             ).sorted("id")[-1]
@@ -334,7 +334,7 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
             }
         )
 
-        recurring_task.recurrence_id._create_next_occurrence(
+        recurring_task.recurrence_id._create_next_occurrences(
             recurring_task.recurrence_id.task_ids.filtered(
                 lambda t: t.parent_id.recurrence_id != t.recurrence_id
             ).sorted("id")[-1]

@@ -110,7 +110,7 @@ class ModeTourCase(HttpCase):
 
     def _start_tour(self, tour):
         url = urlsplit(self.conversation._app_url())
-        self.start_tour(f"{url.path}#{url.fragment}", tour, login=self.owner.login)
+        self.start_tour(f"{url.path}?{url.query}", tour, login=self.owner.login)
 
     @contextmanager
     def _refusing_taken_name(self):
@@ -391,7 +391,7 @@ class TestAiAssistantModeTour(ModeTourCase):
             self._start_tour("ai_assistant_mode_onchange_fails_tour")
 
     def test_a_date_typed_in_the_draft_not_yet_applied_keeps_a_draft_set_meanwhile_waiting_and_show_saves_one(self):
-        # Odoo 18's contact has no date to type: the test gives it one
+        # Odoo 19's contact has no date to type: the test gives it one
         self.env["ir.model.fields"].create(
             {
                 "name": "x_ai_tour_date",
