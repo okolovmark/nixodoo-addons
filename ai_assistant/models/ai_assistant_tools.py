@@ -274,11 +274,24 @@ URL_TOKEN_VALUE = "(?:%s|%s)+" % (URL_VALUE_CHAR, URL_INLINE_TAG)
 URL_SIGNATURE_RUN_CHAR = r"""[^ \t\n\r\f\v#"'<>%s]""" % URL_SPACES
 
 
+# lxml from 6.0 (libxml2 2.14) tokenizes HTML as HTML5 does: html2plaintext then also decodes a legacy named reference
+# without its ";", as "&amp" or "&eacute", in a text, and in an attribute where neither a letter, a digit nor "=" follows.
+HTML5_REFERENCES = html2plaintext("<p>&eacute</p>") == "\N{LATIN SMALL LETTER E WITH ACUTE}"
+HTML_LEGACY_NAMES = sorted({name.lower() for name in html5 if not name.endswith(";")}) if HTML5_REFERENCES else []
+
+
 def html_named_references(chars):
-    """The regexes of the named character references to one of `chars`, lowercased: matched ignoring case."""
+    """The regexes of the named character references to one of `chars`, lowercased: matched ignoring case. With
+    HTML5_REFERENCES a legacy one without its ";" too, but not where a longer reference starts ("&lt" in "&ltimes;"):
+    a pattern then reads a separator or an end of a value only where the text shown has one."""
     char_set = set(chars)
     names = {name.lower() for name, value in html5.items() if value in char_set and name.endswith(";")}
-    return ["&" + re.escape(name) for name in sorted(names)]
+    legacy = {
+        name.lower() for name in HTML_LEGACY_NAMES if html5[name] in char_set or html5.get(name.upper()) in char_set
+    }
+    return ["&" + re.escape(name) for name in sorted(names)] + [
+        "&%s(?![a-z0-9]*;)" % re.escape(name) for name in sorted(legacy)
+    ]
 
 
 def html_reference_pattern(chars, is_guarded=True):
@@ -329,9 +342,10 @@ HTML_EQUALS = "(?:%s|%s)" % (html_char_pattern("="), html_text_pattern("%3D"))
 # A reference before "token" ends in ";", or is "#" then name characters: a separator, then a name again.
 HTML_TOKEN_PARAMETER = URL_SEPARATOR + r"[A-Za-z0-9_]*" + html_text_pattern("token") + HTML_EQUALS
 # A value runs on across a reference but one to a character that ends it in the shown text, which lxml decodes: it
-# drops one to "\r", "\f" or "\v".
-HTML_VALUE_REFERENCE = r"(?!%s)&(?:#[0-9]+;?|#x[0-9a-f]+;?|[a-z][a-z0-9]*;)" % html_reference_pattern(
-    " \t\n&#\"'<>" + URL_SPACES
+# drops one to "\r", "\f" or "\v". With HTML5_REFERENCES across a legacy one without its ";" too.
+HTML_VALUE_REFERENCE = r"(?!%s)&(?:#[0-9]+;?|#x[0-9a-f]+;?|[a-z][a-z0-9]*;%s)" % (
+    html_reference_pattern(" \t\n&#\"'<>" + URL_SPACES),
+    "".join("|" + re.escape(name) for name in sorted(HTML_LEGACY_NAMES, key=len, reverse=True)),
 )
 HTML_TOKEN_VALUE = "(?:%s|%s|%s)+" % (URL_VALUE_CHAR, HTML_VALUE_REFERENCE, URL_INLINE_TAG)
 # A reference's digits go whole, and its ";" is a step of its own: digits given back take exponential time, and a scan
