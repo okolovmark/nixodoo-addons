@@ -29,10 +29,7 @@
                         <page string="Answers" name="answers"/>
                     </notebook>
                 </sheet>
-                <div class="oe_chatter">
-                    <field name="message_follower_ids"/>
-                    <field name="message_ids"/>
-                </div>
+                <chatter/>
             </form>
         </field>
     </record>
@@ -41,7 +38,7 @@
         <field name="name">ai.conversation.view.tree</field>
         <field name="model">ai.conversation</field>
         <field name="arch" type="xml">
-            <tree create="false" edit="false" decoration-warning="fallback_count &gt; 0">
+            <list create="false" edit="false" decoration-warning="fallback_count &gt; 0">
                 <field name="date_last"/>
                 <field name="name"/>
                 <field name="assistant"/>
@@ -49,7 +46,7 @@
                 <field name="fallback_count"/>
                 <field name="model_names"/>
                 <field name="cost" sum="Total"/>
-            </tree>
+            </list>
         </field>
     </record>
 
@@ -73,6 +70,6 @@
     <record id="ai_conversation_action" model="ir.actions.act_window">
         <field name="name">Conversations</field>
         <field name="res_model">ai.conversation</field>
-        <field name="view_mode">tree,form</field>
+        <field name="view_mode">list,form</field>
     </record>
 </odoo>

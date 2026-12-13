@@ -15,7 +15,7 @@ Odoo, as tasks of the project flagged **Develops This Odoo**
   company too: the company rule of tasks makes that exception for reading
   only. Outside the selected companies the filer sends messages in the
   request's chatter and attaches files to it, in *Send message* or with the
-  chatter's paperclip, as Odoo 17 lets whoever reads a task do, but does not
+  chatter's paperclip, as Odoo 18 lets whoever reads a task do, but does not
   change or delete the request: that needs write access to the task. Where
   the filer has write access to their own requests, the form looks editable
   there, yet saving is refused. The project itself stays closed to them.

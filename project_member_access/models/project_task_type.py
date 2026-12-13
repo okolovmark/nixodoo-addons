@@ -15,8 +15,8 @@ class ProjectTaskType(models.Model):
 
     def write(self, vals):
         # before the check in sudo, whose message names the projects
-        self.check_access_rights("write")
-        self.check_access_rule("write")
+        self.browse().check_access("write")
+        self.check_access("write")
         self._ensure_restricted_project_admin()
         result = super().write(vals)
         if "project_ids" in vals:

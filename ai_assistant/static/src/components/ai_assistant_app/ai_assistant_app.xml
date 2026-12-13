@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <t t-name="ai_assistant.AiAssistantApp" owl="1">
+    <t t-name="ai_assistant.AiAssistantApp">
         <div class="o_action o_action_delegate_scroll o_ai_assistant_app">
             <Layout display="{ controlPanel: { 'top-right': false, 'bottom-right': false } }" className="'d-flex bg-view'">
                 <t t-set-slot="control-panel-create-button">
@@ -76,15 +76,17 @@
                                         <span>Data of <t t-esc="formatDate(report.data_date)"/></span>
                                     </div>
                                 </button>
-                                <Dropdown class="'o_ai_assistant_report_actions'" position="'bottom-end'" togglerClass="'btn btn-link text-muted px-3'" title="'Report actions'">
-                                    <t t-set-slot="toggler">
+                                <Dropdown position="'bottom-end'">
+                                    <button class="o_ai_assistant_report_actions btn btn-link text-muted px-3" title="Report actions" aria-label="Report actions">
                                         <i class="fa fa-ellipsis-v" aria-hidden="true"/>
+                                    </button>
+                                    <t t-set-slot="content">
+                                        <DropdownItem onSelected="() => this.openReport(report.id)">Open</DropdownItem>
+                                        <DropdownItem t-if="report.can_refresh" onSelected="() => this.refreshReport(report)">Refresh</DropdownItem>
+                                        <DropdownItem t-if="report.can_share" onSelected="() => this.shareReport(report)">Share</DropdownItem>
+                                        <DropdownItem onSelected="() => this.reportActions.exportXlsx(report.id)">Export to Excel</DropdownItem>
+                                        <DropdownItem t-if="report.can_delete" onSelected="() => this.deleteReport(report)">Delete</DropdownItem>
                                     </t>
-                                    <DropdownItem onSelected="() => this.openReport(report.id)">Open</DropdownItem>
-                                    <DropdownItem t-if="report.can_refresh" onSelected="() => this.refreshReport(report)">Refresh</DropdownItem>
-                                    <DropdownItem t-if="report.can_share" onSelected="() => this.shareReport(report)">Share</DropdownItem>
-                                    <DropdownItem onSelected="() => this.reportActions.exportXlsx(report.id)">Export to Excel</DropdownItem>
-                                    <DropdownItem t-if="report.can_delete" onSelected="() => this.deleteReport(report)">Delete</DropdownItem>
                                 </Dropdown>
                             </div>
                         </div>

@@ -185,9 +185,9 @@ class AiReport(models.Model):
             report.is_stale = report.data_date != report.conclusions_date
 
     @api.model
-    def _search(self, domain, offset=0, limit=None, order=None, access_rights_uid=None):
+    def _search(self, domain, offset=0, limit=None, order=None):
         self._check_hidden_terms(domain, order)
-        return super()._search(domain, offset=offset, limit=limit, order=order, access_rights_uid=access_rights_uid)
+        return super()._search(domain, offset=offset, limit=limit, order=order)
 
     @api.model
     def read_group(self, domain, fields, groupby, offset=0, limit=None, orderby=False, lazy=True):
@@ -258,7 +258,7 @@ class AiReport(models.Model):
     @api.model
     def app_reports(self):
         """The current employee's AI reports and those shared with them, the latest first."""
-        self.check_access_rights("read")
+        self.browse().check_access("read")
         # Searched as superuser for the recipients' many2many, by the domain of the record rule itself.
         reports = self.sudo().search(
             ["|", ("user_id", "=", self.env.uid), ("shared_user_ids", "in", self.env.uid)], limit=APP_LIST_LIMIT
@@ -268,8 +268,8 @@ class AiReport(models.Model):
     def app_report(self):
         """The report as the app shows it, its page framed by `_frame_html`."""
         self.ensure_one()
-        self.check_access_rights("read")
-        self.check_access_rule("read")
+        self.browse().check_access("read")
+        self.check_access("read")
         is_owner = self.user_id == self.env.user
         return {
             **self._app_summary(),
@@ -298,8 +298,8 @@ class AiReport(models.Model):
     def _check_owner(self):
         """Fail unless the current user may read the report and owns it."""
         self.ensure_one()
-        self.check_access_rights("read")
-        self.check_access_rule("read")
+        self.browse().check_access("read")
+        self.check_access("read")
         if self.user_id != self.env.user:
             raise AccessError(_("Only the owner of an AI report refreshes or shares it."))
 
@@ -321,7 +321,7 @@ class AiReport(models.Model):
         hidden_names = names & set(UNFILTERED_FIELDS)
         for name in {token for spec in specs for token in re.findall(r"\w+", spec)}:
             field = self._fields.get(name)
-            if field and field.groups and not self.user_has_groups(field.groups):
+            if field and field.groups and not self.env.user.has_groups(field.groups):
                 hidden_names.add(name)
         if hidden_names:
             raise AccessError(

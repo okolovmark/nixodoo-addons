@@ -28,7 +28,7 @@ class TestEstimateCoefficient(ProjectAiDrivenCommon):
         values = {
             "project_id": project.id,
             "stage_id": self.stage_done.id,
-            # Odoo 17 closes a task by its state, whatever its stage
+            # Odoo 18 closes a task by its state, whatever its stage
             "state": "1_done",
             "user_ids": [Command.set(self.user_dev.ids)],
             "task_type": "feature",

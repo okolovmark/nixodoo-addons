@@ -24,35 +24,23 @@
                     </group>
                     <group string="Tasks">
                         <field name="task_ids" nolabel="1" colspan="2">
-                            <tree>
+                            <list>
                                 <field name="name" />
                                 <field name="project_id" />
                                 <field name="stage_id" />
                                 <field name="resolution" />
-                            </tree>
+                            </list>
                             <kanban class="o_kanban_mobile">
                                 <field name="name" />
                                 <field name="project_id" />
                                 <field name="stage_id" />
                                 <templates>
-                                    <t t-name="kanban-box">
-                                        <div class="oe_kanban_global_click">
-                                            <div class="o_kanban_record_top">
-                                                <div class="o_kanban_record_headings">
-                                                    <strong class="o_kanban_record_title">
-                                                        <field name="name" />
-                                                    </strong>
-                                                </div>
-                                            </div>
-                                            <div class="o_kanban_record_bottom">
-                                                <div class="oe_kanban_bottom_left">
-                                                    <field name="project_id" />
-                                                </div>
-                                                <div class="oe_kanban_bottom_right">
-                                                    <field name="stage_id" />
-                                                </div>
-                                            </div>
-                                        </div>
+                                    <t t-name="card">
+                                        <field name="name" class="fw-bolder" />
+                                        <footer>
+                                            <field name="project_id" class="text-muted" />
+                                            <field name="stage_id" class="ms-auto" />
+                                        </footer>
                                     </t>
                                 </templates>
                             </kanban>
@@ -67,7 +55,7 @@
         <field name="name">project.pull.request.view.tree</field>
         <field name="model">project.pull.request</field>
         <field name="arch" type="xml">
-            <tree default_order="id desc">
+            <list default_order="id desc">
                 <field name="display_name" string="Pull Request" />
                 <field name="url" widget="url" />
                 <field
@@ -79,7 +67,7 @@
                 <field name="merge_date" />
                 <field name="deploy_date" />
                 <field name="task_ids" widget="many2many_tags" />
-            </tree>
+            </list>
         </field>
     </record>
 
@@ -93,37 +81,26 @@
                 <field name="merge_date" />
                 <field name="deploy_date" />
                 <templates>
-                    <t t-name="kanban-box">
-                        <div class="oe_kanban_global_click">
-                            <div class="o_kanban_record_top">
-                                <div class="o_kanban_record_headings">
-                                    <strong class="o_kanban_record_title">
-                                        <field name="display_name" />
-                                    </strong>
-                                </div>
-                                <field
-                                    name="state"
-                                    widget="badge"
-                                    decoration-info="state == 'open'"
-                                    decoration-success="state == 'merged'"
-                                />
-                            </div>
-                            <div class="o_kanban_record_body text-break">
-                                <field name="url" widget="url" />
-                            </div>
-                            <div class="o_kanban_record_bottom">
-                                <div class="oe_kanban_bottom_left">
-                                    <span t-if="record.merge_date.raw_value">
-                                        Merged <field name="merge_date" />
-                                    </span>
-                                </div>
-                                <div class="oe_kanban_bottom_right">
-                                    <span t-if="record.deploy_date.raw_value">
-                                        Deployed <field name="deploy_date" />
-                                    </span>
-                                </div>
-                            </div>
+                    <t t-name="card">
+                        <div class="d-flex align-items-baseline gap-2">
+                            <field name="display_name" class="fw-bolder text-break" />
+                            <field
+                                name="state"
+                                widget="badge"
+                                class="ms-auto flex-shrink-0"
+                                decoration-info="state == 'open'"
+                                decoration-success="state == 'merged'"
+                            />
                         </div>
+                        <field name="url" widget="url" class="text-break" />
+                        <footer class="text-muted">
+                            <span t-if="record.merge_date.raw_value">
+                                Merged <field name="merge_date" />
+                            </span>
+                            <span t-if="record.deploy_date.raw_value" class="ms-auto">
+                                Deployed <field name="deploy_date" />
+                            </span>
+                        </footer>
                     </t>
                 </templates>
             </kanban>
@@ -153,7 +130,7 @@
     <record id="project_pull_request_action" model="ir.actions.act_window">
         <field name="name">Pull Requests</field>
         <field name="res_model">project.pull.request</field>
-        <field name="view_mode">tree,kanban,form</field>
+        <field name="view_mode">list,kanban,form</field>
     </record>
 
     <menuitem

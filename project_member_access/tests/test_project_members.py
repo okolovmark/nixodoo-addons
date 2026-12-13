@@ -190,34 +190,30 @@ class TestProjectMembers(MemberAccessCommon):
         visibility = arch.xpath("//field[@name='privacy_visibility']")[0]
         self.assertIn("access_mode", [node.get("name") for node in visibility.itersiblings(preceding=True)])
         self.assertEqual(visibility.get("invisible"), "access_mode != 'standard'")
-        members_list = arch.xpath("//page[@name='members']/field[@name='member_ids']/tree")[0]
+        members_list = arch.xpath("//page[@name='members']/field[@name='member_ids']/list")[0]
         self.assertEqual(members_list.get("editable"), "bottom")
         self.assertEqual([field.get("name") for field in members_list.iter("field")], ["user_id", "role"])
         for member_user in arch.xpath(
-            "//page[@name='members']/field[@name='member_ids']/*[self::tree or self::form]//field[@name='user_id']"
+            "//page[@name='members']/field[@name='member_ids']/*[self::list or self::form]//field[@name='user_id']"
         ):
             self.assertEqual(member_user.get("readonly"), "id")
-        self.assertTrue(arch.xpath("//page[@name='members']/field[@name='member_ids']/kanban"), "cards on a phone")
+        card_user = arch.xpath("//page[@name='members']/field[@name='member_ids']/kanban//field[@name='user_id']")
+        self.assertTrue(card_user, "cards on a phone")
+        self.assertEqual(card_user[0].get("options"), "{'display_avatar_name': True}", "the card names the user")
 
     def test_sharing_is_hidden_inside(self):
         shown_on_portal_outside = "privacy_visibility != 'portal' or access_mode != 'standard'"
         form_arch = self._arch_with_this_module(
             "project.edit_project", "project_project_view_form_inherit_member_access"
         )
-        share_buttons = form_arch.xpath(
-            "//header/button[@name='%s']" % self.env.ref("project.project_share_wizard_action").id
-        )
-        collaborators_buttons = form_arch.xpath(
-            "//div[@name='button_box']/button[@name='%s']" % self.env.ref("project.project_collaborator_action").id
-        )
-        self.assertEqual(len(share_buttons), 2)
-        self.assertEqual(len(collaborators_buttons), 1)
-        for button in share_buttons + collaborators_buttons:
-            self.assertEqual(button.get("invisible"), shown_on_portal_outside)
+        # Odoo 18 shares a project from one button, which opens the wizard that lists its collaborators
+        share_buttons = form_arch.xpath("//header/button[@name='action_open_share_project_wizard']")
+        self.assertEqual(len(share_buttons), 1)
+        self.assertEqual(share_buttons[0].get("invisible"), shown_on_portal_outside)
         kanban_arch = self._arch_with_this_module(
             "project.view_project_kanban", "project_project_view_kanban_inherit_member_access"
         )
-        share_item = kanban_arch.xpath("//a[@name='%s']" % self.env.ref("project.project_share_wizard_action").id)[0]
+        share_item = kanban_arch.xpath("//a[@name='action_open_share_project_wizard']")[0]
         self.assertIn("record.access_mode.raw_value == 'standard'", share_item.get("t-if"))
         self.assertTrue(kanban_arch.xpath("./field[@name='access_mode']"))
 
@@ -233,5 +229,5 @@ class TestProjectMembers(MemberAccessCommon):
 
     def test_the_form_loads_with_its_members(self):
         views = self.env["project.project"].get_views([(self.env.ref("project.edit_project").id, "form")])
-        self.assertIn("access_mode", views["models"]["project.project"])
-        self.assertTrue({"user_id", "role"} <= set(views["models"]["project.member"]))
+        self.assertIn("access_mode", views["models"]["project.project"]["fields"])
+        self.assertTrue({"user_id", "role"} <= set(views["models"]["project.member"]["fields"]))

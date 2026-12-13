@@ -1,5 +1,3 @@
-/** @odoo-module **/
-
 import { useHotkey } from "@web/core/hotkeys/hotkey_hook";
 import { registry } from "@web/core/registry";
 import { useActiveElement } from "@web/core/ui/ui_service";

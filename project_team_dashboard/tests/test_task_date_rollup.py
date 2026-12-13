@@ -5,7 +5,7 @@ from psycopg2 import sql
 
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 
 from ..hooks import roll_up_planned_dates
 from ..models.project_task import PLANNED_DATE_FIELDS
@@ -288,7 +288,7 @@ class TestTaskDateRollup(TeamDashboardCommon):
         self._assert_planned_dates(leaf, self._day(3), self._day(7))
 
     def test_list_planned_dates_are_read_only_on_a_rolled_up_parent(self):
-        arch = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_tree2").id, "tree")["arch"])
+        arch = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_tree2").id, "list")["arch"])
         for field_name in PLANNED_DATE_FIELDS:
             nodes = arch.xpath("//field[@name='%s']" % field_name)
             self.assertEqual(len(nodes), 1)
@@ -320,7 +320,7 @@ class TestTaskDateRollup(TeamDashboardCommon):
 
         form = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_form2").id, "form")["arch"])
         self._assert_planned_dates_next_to_the_deadline(form)
-        tree = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_tree2").id, "tree")["arch"])
+        tree = etree.fromstring(self.Task.get_view(self.env.ref("project.view_task_tree2").id, "list")["arch"])
         for field_name in PLANNED_DATE_FIELDS:
             tree_nodes = tree.xpath("//field[@name='%s']" % field_name)
             self.assertEqual(len(tree_nodes), 1, field_name)

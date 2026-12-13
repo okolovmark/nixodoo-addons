@@ -1,4 +1,4 @@
-from odoo import _, fields, http
+from odoo import fields, http
 from odoo.http import request
 
 CARD_DESCRIPTION_MAX_LENGTH = 200
@@ -21,9 +21,10 @@ def _project_label(project):
 
 
 def _parse_company_ids(company_ids):
-    """`company_ids`, a list or the comma-separated `cids` cookie, as integers; none where malformed."""
+    """`company_ids`, a list or the `cids` cookie, its ids joined by "-" as Odoo 18's company service writes it,
+    as integers; none where malformed."""
     if isinstance(company_ids, str):
-        company_ids = company_ids.split(",")
+        company_ids = company_ids.split("-")
     try:
         return [int(company_id) for company_id in company_ids or []]
     except (TypeError, ValueError):
@@ -32,7 +33,7 @@ def _parse_company_ids(company_ids):
 
 def _web_client_company_ids(tab_company_ids=None):
     """The companies a web client tab opens a form with: `tab_company_ids`, which the Timelog sends
-    from the tab, else the `cids` cookie's, shared by the browser's tabs; read as the 16.0 company
+    from the tab, else the `cids` cookie's, shared by the browser's tabs; read as the company
     service reads them, the user's current company where they name none or one the user may not use.
     """
     user = request.env.user
@@ -91,7 +92,7 @@ class TimesheetSystrayController(http.Controller):
                 "timesheet": False,
                 "tasks": [],
                 "total_tasks": 0,
-                "message": _("No tasks in progress"),
+                "message": request.env._("No tasks in progress"),
             }
 
         timelog_groups = TimesheetLine.read_group(
@@ -146,25 +147,25 @@ class TimesheetSystrayController(http.Controller):
 
         task = request.env["project.task"].browse(task_id)
         if not task.exists():
-            return {"error": _("Task not found")}
+            return {"error": request.env._("Task not found")}
         # The read of the task's company refuses a task the user cannot read. Sudo then: a follower of a
-        # task of a followers-only project reads the task, and Odoo 17 checks its project on the reads
+        # task of a followers-only project reads the task, and Odoo 18 checks its project on the reads
         # through it.
-        task.check_access_rights("read")
-        task.check_access_rule("read")
+        task.browse().check_access("read")
+        task.check_access("read")
         task_sudo = task.sudo()
-        # Odoo 17 leaves a task of a project without a company without one: the user's current company then
+        # Odoo 18 leaves a task of a project without a company without one: the user's current company then
         task_company = task_sudo.company_id or task_sudo.project_id.company_id or request.env.company
         # The task list leaves such a task out; one loaded before Timesheets went off still offers it.
         if not task_sudo.allow_timesheets:
-            return {"error": _("Timesheets are turned off in the project of this task")}
+            return {"error": request.env._("Timesheets are turned off in the project of this task")}
         employee = (
             request.env["hr.employee"]
             .sudo()
             .search([("user_id", "=", user.id), ("company_id", "=", task_company.id)], limit=1)
         )
         if not employee:
-            return {"error": _("No employee linked to your user")}
+            return {"error": request.env._("No employee linked to your user")}
 
         line_vals = {
             "task_id": task.id,
@@ -195,7 +196,7 @@ class TimesheetSystrayController(http.Controller):
             request.env["account.analytic.line"]._get_own_running_lines().filtered(lambda line: line.id == timesheet_id)
         )
         if not running_line:
-            return {"error": _("Timer is not running")}
+            return {"error": request.env._("Timer is not running")}
         running_line.button_end_work()
         return self.get_systray_timesheet(company_ids=company_ids)
 
@@ -205,9 +206,7 @@ class TimesheetSystrayController(http.Controller):
         task_sudo = line.task_id.sudo()
         project_sudo = task_sudo.project_id or line.project_id.sudo()
         task = line.task_id.sudo(False).with_context(allowed_company_ids=_web_client_company_ids(company_ids))
-        is_task_readable = task.check_access_rights("read", raise_exception=False) and bool(
-            task._filter_access_rules("read")
-        )
+        is_task_readable = task.browse().has_access("read") and bool(task._filtered_access("read"))
         elapsed = 0
         if line.date_time:
             elapsed = (fields.Datetime.now() - line.date_time).total_seconds()

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <t t-name="project_support_request.SupportRequestSystray" owl="1">
+    <t t-name="project_support_request.SupportRequestSystray">
         <div class="o_odoo_requests_systray d-flex align-items-center"
              t-att-class="state.configured ? '' : 'd-none'">
             <div class="o_odoo_requests_icon d-flex align-items-center px-1"

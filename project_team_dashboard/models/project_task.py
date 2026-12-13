@@ -10,7 +10,6 @@ PLANNED_DATE_FIELDS = ("planned_date_start", "planned_date_end")
 # The fields of the plan the Deadline follows, and the field each records.
 DEADLINE_PLAN_SOURCES = {"date_deadline_planned_end": "planned_date_end", "date_deadline_project_id": "project_id"}
 DEADLINE_PLAN_FIELDS = tuple(DEADLINE_PLAN_SOURCES)
-# The fields whose write this module acts on, on each task of the recurrence the write reaches too.
 
 
 def local_datetime(utc_datetime, tz_name):
@@ -133,14 +132,15 @@ class Task(models.Model):
         tasks_given_a_deadline._record_deadline_plan()
         return result
 
-    @api.returns("self", lambda value: value.id)
     def copy(self, default=None):
-        if self.allow_task_dependencies and "task_mapping" not in self.env.context:
-            self = self.with_context(task_mapping={})
-        task_copy = super().copy(default)
-        if self.allow_task_dependencies:
-            self._copy_dependency_lags(task_copy, self.env.context["task_mapping"])
-        return task_copy
+        copies = super().copy(default)
+        # Odoo 18 copies a project's tasks in one batch, their sub-tasks with them, and maps each to its copy itself
+        task_mapping, _dependencies = self._create_task_mapping(copies)
+        id_mapping = {task_id: task_copy.id for task_id, task_copy in task_mapping.items()}
+        sources = self.browse(list(task_mapping)).with_context(active_test=False)
+        for source in sources.filtered("allow_task_dependencies"):
+            source._copy_dependency_lags(task_mapping[source.id], id_mapping)
+        return copies
 
     @api.model
     def action_open_backlog(self):
@@ -162,7 +162,7 @@ class Task(models.Model):
         predecessor = self.browse(predecessor_id).exists()
         if not predecessor:
             raise UserError(_("The selected predecessor task does not exist."))
-        predecessor.check_access_rule("read")
+        predecessor.check_access("read")
         if not self.project_id or not predecessor.project_id:
             raise UserError(_("Only tasks that belong to a project can depend on each other."))
         if not (self.project_id.allow_task_dependencies and predecessor.project_id.allow_task_dependencies):
@@ -177,11 +177,11 @@ class Task(models.Model):
 
     def gantt_set_dependency_lag(self, predecessor_id, lag_days):
         self.ensure_one()
-        self.check_access_rights("write")
-        self.check_access_rule("write")
+        self.browse().check_access("write")
+        self.check_access("write")
         if predecessor_id not in self.depend_on_ids.ids:
             raise UserError(_("Task '%(task)s' does not depend on the selected task.", task=self.display_name))
-        self.env["project.task"].browse(predecessor_id).check_access_rule("read")
+        self.env["project.task"].browse(predecessor_id).check_access("read")
         lag = (
             self.env["project.task.dependency.lag"]
             .sudo()
@@ -246,8 +246,8 @@ class Task(models.Model):
     def _init_deadline_plan_columns(self):
         """Create a missing column of the plan the Deadline follows in SQL, filled with the current
         plan of every task: added by the ORM, it would be computed on every task and align the
-        Deadlines of closed ones. The install hook and the update migration record the plan again
-        after the roll-up, then align the open tasks."""
+        Deadlines of closed ones. The install hook records the plan again after the roll-up, then
+        aligns the open tasks."""
         for field_name, source_name in DEADLINE_PLAN_SOURCES.items():
             if not column_exists(self.env.cr, self._table, field_name):
                 create_column(self.env.cr, self._table, field_name, self._fields[field_name].column_type[1])

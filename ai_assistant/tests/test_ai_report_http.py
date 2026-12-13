@@ -291,8 +291,8 @@ class TestAiReportRenderer(HttpCase):
 
     def _open_page_document(self, report):
         self.page_document = lxml_html.fromstring(report._frame_html()).xpath("//iframe")[0].get("srcdoc")
-        # Odoo 17 starts a browser per browser_js call: this test drives one of its own
-        self.browser = ChromeBrowser(type(self))
+        # Odoo 18 starts a browser per browser_js call, for the test it runs: this test drives one of its own
+        self.browser = ChromeBrowser(self)
         self.addCleanup(self.browser.stop)
         self.browser.navigate_to(PAGE_URL, wait_stop=True)
         deadline = time.time() + 20

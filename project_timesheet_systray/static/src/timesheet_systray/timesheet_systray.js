@@ -1,14 +1,14 @@
-/** @odoo-module **/
-
+import { Component, onMounted, onWillStart, onWillUnmount, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
+import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 
-const { Component, useState, onWillStart, onWillUnmount, onMounted } = owl;
-
 export class TimesheetSystray extends Component {
+    static template = "project_timesheet_systray.TimesheetSystray";
+    static props = {};
+
     setup() {
-        this.rpc = useService("rpc");
         this.company = useService("company");
         this.actionService = useService("action");
         this.notification = useService("notification");
@@ -64,7 +64,7 @@ export class TimesheetSystray extends Component {
 
     _callRoute(route, params = {}) {
         // The tab's companies (its URL first), not the cookie's: they decide whether the task opens.
-        return this.rpc(route, { ...params, company_ids: this.company.activeCompanyIds });
+        return rpc(route, { ...params, company_ids: this.company.activeCompanyIds });
     }
 
     async _fetchData() {
@@ -242,8 +242,6 @@ export class TimesheetSystray extends Component {
     }
 
 }
-
-TimesheetSystray.template = "project_timesheet_systray.TimesheetSystray";
 
 registry.category("systray").add("project_timesheet_systray.TimesheetSystray", {
     Component: TimesheetSystray,

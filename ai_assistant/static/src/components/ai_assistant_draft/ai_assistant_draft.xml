@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <t t-name="ai_assistant.AiAssistantDraft" owl="1">
+    <t t-name="ai_assistant.AiAssistantDraft">
         <div t-ref="root" class="o_ai_assistant_draft_form d-flex flex-column flex-grow-1 min-w-0">
             <div t-if="isDraftWaiting" class="o_ai_assistant_draft_waiting alert alert-info d-flex align-items-center gap-2 m-2 mb-0 py-2" role="status">
                 <span class="flex-grow-1">The assistant may have changed this draft.</span>
@@ -16,6 +16,14 @@
                                   onLoaded="form.onLoaded"
                                   onLoadFailed="form.onLoadFailed"/>
         </div>
+    </t>
+
+    <!-- On a phone, Odoo 18 shows an action's breadcrumbs in the navbar: the draft pane's form keeps its own, those of
+         the record, in its control panel, the navbar showing the app's. -->
+    <t t-inherit="web.ControlPanel" t-inherit-mode="extension">
+        <xpath expr="//Breadcrumbs[@t-portal]" position="attributes">
+            <attribute name="t-portal">env.aiAssistantDraftControllers ? '.o_ai_assistant_draft .o_fallback_breadcrumbs' : '.o_navbar_breadcrumbs, .o_fallback_breadcrumbs'</attribute>
+        </xpath>
     </t>
 
 </templates>

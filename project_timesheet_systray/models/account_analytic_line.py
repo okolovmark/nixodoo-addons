@@ -39,7 +39,7 @@ class AccountAnalyticLine(models.Model):
         The read access right is checked; callers that end these lines write them in sudo, the
         user's own lines only.
         """
-        self.check_access_rights("read")
+        self.browse().check_access("read")
         own_time_line_domain = [
             ("user_id", "=", self.env.uid),
             # A project marks a time line: OCA gives every analytic line a start time.

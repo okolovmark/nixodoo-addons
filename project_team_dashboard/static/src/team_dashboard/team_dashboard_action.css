@@ -15,7 +15,7 @@
     overflow-y: auto;
 }
 
-/* Odoo 17's Bootstrap 5.1 sets a bar's height directly, without a variable. */
+/* A thin bar, read at a glance. */
 .o_team_dashboard .o_team_dashboard_member .progress {
     height: 0.375rem;
 }

@@ -30,7 +30,7 @@ as it is.
   even a project the user has no access to. *Start timer* on one stops
   every timer of the user and starts a timesheet line on the task, for the
   user's employee in the task's company, or in their *Default Company* for
-  a task without a company, which Odoo 17 leaves on a task of a project
+  a task without a company, which Odoo 18 leaves on a task of a project
   without one. A task whose project had *Timesheets* turned off since the
   list was loaded is refused.
 

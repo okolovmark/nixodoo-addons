@@ -501,7 +501,7 @@ class TestDashboardModeHours(TeamDashboardCommon):
                     {"project_id": cls.project.id, "task_id": task.id, "unit_amount": 2.0, "date": date(2026, 6, 3)},
                     {"project_id": cls.project.id, "task_id": task.id, "unit_amount": 1.0, "date": date(2026, 6, 2)},
                     {"project_id": cls.project_b.id, "unit_amount": 3.0, "date": date(2026, 6, 3)},
-                    {"account_id": cls.project.analytic_account_id.id, "unit_amount": 5.0, "date": date(2026, 6, 3)},
+                    {"account_id": cls.project.account_id.id, "unit_amount": 5.0, "date": date(2026, 6, 3)},
                 )
             ]
         )
@@ -659,7 +659,7 @@ class TestDashboardModeAccessControl(TeamDashboardCommon):
         and ensure full field access.
         """
         HrEmployee = self.env["hr.employee"].with_user(self.user_project_only)
-        has_access = HrEmployee.check_access_rights("read", raise_exception=False)
+        has_access = HrEmployee.browse().has_access("read")
         self.assertFalse(
             has_access,
             "Project user should not have direct hr.employee model access",

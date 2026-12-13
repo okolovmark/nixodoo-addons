@@ -167,7 +167,12 @@ class TestMemberChecks(MemberAccessCommon):
     def test_a_sub_task_follows_its_parent_in_only_as_the_role_allows(self):
         parent = self._create_task(self.standard_project, self.contributor)
         sub_task = self.env["project.task"].create(
-            {"name": "Sub-task", "parent_id": parent.id, "user_ids": [Command.set(self.outsider.ids)]}
+            {
+                "name": "Sub-task",
+                "parent_id": parent.id,
+                "project_id": parent.project_id.id,
+                "user_ids": [Command.set(self.outsider.ids)],
+            }
         )
         self.assertEqual(sub_task.project_id, self.standard_project)
         with self.assertRefused(ValidationError, "Not members: Outsider"):
@@ -184,20 +189,19 @@ class TestMemberChecks(MemberAccessCommon):
         self.assertEqual((parent | sub_task).project_id, self.private_project)
 
     def _create_sub_task(self, user):
-        """A sub-task of a Standard task, without a project of its own: it follows its parent's."""
+        """A sub-task of a Standard task, shown under its parent: it follows its parent's project."""
         parent = self._create_task(self.standard_project, user)
         sub_task = self._create_task(self.standard_project, user, parent_id=parent.id)
         self.assertFalse(sub_task.display_in_project)
         return sub_task
 
-    def test_a_new_parent_alone_leaves_a_sub_task_in_its_project(self):
-        """Odoo 17 moves a sub-task by its project alone: a parent in a Private project, given
-        by a user with no role there, brings the sub-task nowhere the checks would have to see.
-        """
+    def test_a_new_parent_moves_a_sub_task_in_only_as_the_role_allows(self):
         sub_task = self._create_sub_task(self.reader)
-        sub_task.with_user(self.reader).write({"parent_id": self.private_reader_task.id})
-        self.assertEqual(sub_task.project_id, self.standard_project)
-        self.assertNotIn(sub_task, self.private_project.with_context(active_test=False).task_ids)
+        with self.assertRefused(AccessError, "Only a Contributor, Editor or Admin of Private"):
+            sub_task.with_user(self.reader).write({"parent_id": self.private_reader_task.id})
+        sub_task = self._create_sub_task(self.contributor)
+        sub_task.with_user(self.contributor).write({"parent_id": self.private_task.id})
+        self.assertEqual(sub_task.project_id, self.private_project)
 
     def test_a_display_project_moves_a_sub_task_in_only_as_the_role_allows(self):
         sub_task = self._create_sub_task(self.reader)
@@ -228,8 +232,8 @@ class TestMemberChecks(MemberAccessCommon):
         )
         for project in self.standard_project | project_of_the_reader:
             with self.subTest(project=project.name):
-                # Odoo 17 writes the sub-tasks it carries as the user: its access check refuses first
-                with self.assertRefused(AccessError):
+                # Odoo 18 recomputes the project of the sub-tasks it carries, as superuser: the module refuses them
+                with self.assertRefused(AccessError, "Sub-tasks you may not edit would leave Private", "Carried"):
                     parent.with_user(self.reader).write({"project_id": project.id})
 
     def _create_own_sub_task(self):
@@ -242,8 +246,7 @@ class TestMemberChecks(MemberAccessCommon):
 
     def test_a_task_given_a_display_project_outside_does_not_carry_sub_tasks_one_may_not_edit(self):
         own_sub_task = self._create_own_sub_task()
-        # Odoo 17 writes the sub-tasks it carries as the user: its access check refuses first
-        with self.assertRefused(AccessError):
+        with self.assertRefused(AccessError, "Sub-tasks you may not edit would leave Private", "Carried"):
             own_sub_task.with_user(self.reader).write({"project_id": self.standard_project.id})
 
     def test_a_parent_moved_out_carries_the_sub_tasks_one_edits(self):
@@ -268,7 +271,7 @@ class TestMemberChecks(MemberAccessCommon):
 
     def test_a_project_the_user_does_not_read_is_not_named(self):
         sub_task = self._create_sub_task(self.outsider)
-        # Odoo 17 refuses the move first, as the project is one the user does not read
+        # Odoo 18 refuses the move first, as the project is one the user does not read
         with self.assertRaises(AccessError) as refusal:
             sub_task.with_user(self.outsider).write({"project_id": self.private_project.id})
         self.assertNotIn(self.private_project.name, str(refusal.exception))
@@ -402,7 +405,7 @@ class TestMemberChecks(MemberAccessCommon):
         grant_pull_request_unlink(self.env)
         self.standard_project.privacy_visibility = "followers"
         self.assertFalse(
-            self.standard_task.with_user(self.outsider)._filter_access_rules("write"), "a task the user cannot edit"
+            self.standard_task.with_user(self.outsider)._filtered_access("write"), "a task the user cannot edit"
         )
         pull_request = self.env["project.pull.request"].create(
             {"url": PULL_REQUEST_URL, "task_ids": [Command.set(self.standard_task.ids)]}
@@ -495,7 +498,7 @@ class TestRefusalsNameNothingUnread(MemberAccessCommon):
         followers_project = self.env["project.project"].create(
             {"name": "Secret Followers", "privacy_visibility": "followers"}
         )
-        self.assertFalse(followers_project.with_user(self.outsider)._filter_access_rules("read"))
+        self.assertFalse(followers_project.with_user(self.outsider)._filtered_access("read"))
         Member = self.env["project.member"].with_user(self.outsider)
         for project in self.secret_project | followers_project:
             with self.subTest(project=project.name):

@@ -47,10 +47,10 @@ class TestTaskDeadline(TeamDashboardCommon):
                         <field name="date_deadline_planned_end" invisible="1"/>
                         <field name="date_deadline_project_id" invisible="1"/>
                         <field name="child_ids">
-                            <tree editable="bottom">
+                            <list editable="bottom">
                                 <field name="name"/>
                                 <field name="date_deadline"/>
-                            </tree>
+                            </list>
                         </field>
                     </form>
                 """,
@@ -239,7 +239,7 @@ class TestTaskDeadline(TeamDashboardCommon):
         for lines_field_name in ("child_ids", "depend_on_ids"):
             with self.subTest(lines=lines_field_name):
                 hidden_columns = task_form_arch.xpath(
-                    "//field[@name='%s']/tree/field[@column_invisible='True']/@name" % lines_field_name
+                    "//field[@name='%s']/list/field[@column_invisible='True']/@name" % lines_field_name
                 )
                 self.assertLessEqual(set(DEADLINE_PLAN_FIELDS), set(hidden_columns))
 
@@ -442,8 +442,8 @@ class TestTaskDeadline(TeamDashboardCommon):
             "Set by hand", planned_date_end=MIDDAY_UTC, date_deadline=TYPED_DEADLINE
         )
 
-        # Odoo 17 copies the Deadline, and one record at a time
-        copies = tasks[0].copy() | tasks[1].copy()
+        # Odoo 18 copies the Deadline, of several records at once
+        copies = tasks.copy()
 
         self.assertEqual(copies.mapped("planned_date_end"), [MIDDAY_UTC] * 2)
         self.assertEqual(copies.mapped("date_deadline"), [MIDDAY_UTC, TYPED_DEADLINE])

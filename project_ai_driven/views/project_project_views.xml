@@ -40,7 +40,7 @@
         <field name="model">project.project</field>
         <field name="inherit_id" ref="project.view_project" />
         <field name="arch" type="xml">
-            <xpath expr="//tree/field[@name='name'][1]" position="after">
+            <xpath expr="//list/field[@name='name'][1]" position="after">
                 <field name="key" readonly="1" />
             </xpath>
         </field>
@@ -60,10 +60,10 @@
         <field name="model">project.project</field>
         <field name="inherit_id" ref="project.view_project_kanban" />
         <field name="arch" type="xml">
-            <xpath expr="//kanban/field[@name='display_name']" position="after">
+            <xpath expr="//kanban" position="inside">
                 <field name="key" />
             </xpath>
-            <xpath expr="//t[@t-esc='record.display_name.value']" position="before">
+            <xpath expr="//t[@t-name='card']//field[@name='display_name']" position="before">
                 <t t-if="record.key.raw_value"><t t-esc="record.key.value" /> - </t>
             </xpath>
         </field>

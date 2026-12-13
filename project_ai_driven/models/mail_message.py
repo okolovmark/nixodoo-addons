@@ -91,9 +91,9 @@ class MailMessage(models.Model):
     @api.depends("task_id")
     def _compute_is_task_readable(self):
         tasks = self.task_id
-        if not tasks.check_access_rights("read", raise_exception=False):
+        if not tasks.browse().has_access("read"):
             tasks = tasks.browse()
-        readable_tasks = tasks._filter_access_rules("read")
+        readable_tasks = tasks._filtered_access("read")
         for message in self:
             message.is_task_readable = message.task_id in readable_tasks
 
@@ -105,7 +105,7 @@ class MailMessage(models.Model):
         if operator not in ("=", "!=") or not isinstance(value, int) or value not in (0, 1):
             raise UserError(_("Whether the task of a message is readable is searched as true or false only."))
         tasks = self.env[NOTE_MODEL].with_context(active_test=False)
-        readable_tasks = tasks._search([]) if tasks.check_access_rights("read", raise_exception=False) else []
+        readable_tasks = tasks._search([]) if tasks.browse().has_access("read") else []
         if (operator == "=") == bool(value):
             return [("task_id", "in", readable_tasks)]
         return ["|", ("task_id", "=", False), ("task_id", "not in", readable_tasks)]
@@ -133,7 +133,7 @@ class MailMessage(models.Model):
             message.note_category = get_note_category(body)
 
     @api.model
-    def _group_expand_note_category(self, categories, domain, order):
+    def _group_expand_note_category(self, categories, domain):
         return [category for category in NOTE_CATEGORIES if category in categories]
 
     @api.model

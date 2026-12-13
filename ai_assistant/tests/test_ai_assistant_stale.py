@@ -264,9 +264,9 @@ class TestStaleAnswers(AppCase):
         self.assertEqual(job_record.state, "failed")
         self.assertEqual(exchange.state, "pending", "left for the stale cron")
 
-    def test_the_stale_cron_runs_every_five_minutes_without_a_call_limit(self):
+    def test_the_stale_cron_runs_every_five_minutes(self):
         cron = self.env.ref("ai_assistant.cron_close_stale_answers").with_context(active_test=False)
         self.assertEqual(
-            (cron.model_id.model, cron.code, cron.interval_number, cron.interval_type, cron.numbercall),
-            ("ai.assistant.exchange", "model._cron_close_stale()", 5, "minutes", -1),
+            (cron.model_id.model, cron.code, cron.interval_number, cron.interval_type),
+            ("ai.assistant.exchange", "model._cron_close_stale()", 5, "minutes"),
         )

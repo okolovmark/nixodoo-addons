@@ -1,4 +1,4 @@
-from odoo import Command, _, http
+from odoo import Command, http
 from odoo.http import request
 
 # The English text of the route's own `_()` literal, kept for the tests of dependent modules.
@@ -74,7 +74,7 @@ class SupportRequestController(http.Controller):
         task_types = [
             {"value": value, "label": label} for value, label in task_type_field._description_selection(request.env)
         ]
-        # Odoo 17's task list groups by stage: the closed requests open in the flat list it extends
+        # Odoo 18's task list groups by stage: the closed requests open in the flat list it extends
         closed_list_view = request.env.ref("project.project_task_view_tree_base", raise_if_not_found=False)
         return {
             "project_id": project_id or False,
@@ -90,11 +90,11 @@ class SupportRequestController(http.Controller):
         project rights or not.
         """
         if not request.env.user._is_internal():
-            return {"error": _("Only internal users file support requests.")}
+            return {"error": request.env._("Only internal users file support requests.")}
         project_id = self._get_support_project_id()
         if not project_id:
             return {
-                "error": _(
+                "error": request.env._(
                     "No active project develops this Odoo: a Settings administrator ticks Develops This Odoo"
                     " on the AI-driven project that develops it, or restores the archived one that carries it."
                 )
@@ -102,10 +102,10 @@ class SupportRequestController(http.Controller):
 
         name = (name or "").strip()
         if not name:
-            return {"error": _("Support request title is required.")}
+            return {"error": request.env._("Support request title is required.")}
 
         if task_type not in request.env["project.task"]._fields["task_type"].get_values(request.env):
-            return {"error": _("Invalid task type: %s", task_type)}
+            return {"error": request.env._("Invalid task type: %s", task_type)}
 
         first_stage = (
             request.env["project.task.type"]

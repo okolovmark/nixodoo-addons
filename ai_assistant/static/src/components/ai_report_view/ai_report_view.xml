@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <t t-name="ai_assistant.AiReportView" owl="1">
+    <t t-name="ai_assistant.AiReportView">
         <div class="o_ai_report_view d-flex flex-column flex-grow-1 min-w-0">
             <t t-if="state.report">
                 <t t-set="report" t-value="state.report"/>

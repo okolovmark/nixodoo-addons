@@ -1,18 +1,16 @@
-/** @odoo-module */
-
 import { registry } from "@web/core/registry";
 
 import {
     catchConsoleError,
+    deliverBusNotification,
     holdMethodCall,
     isConnectionLostRejected,
     noticeSteps,
 } from "@ai_assistant/../tests/tours/ai_assistant_mode_tour";
 
-// The tour manager of 16 misses a removed `disabled` attribute, so Send is not
-// awaited as a button; Enter sends from the state, whatever the DOM shows.
+// Enter sends from the state, whatever the DOM shows of Send.
 function pressEnter() {
-    this.$anchor[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    this.anchor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 }
 
 // The test answers as soon as the question is asked, faster than a step is checked: an observer
@@ -39,7 +37,7 @@ function checkPendingWasReplaced() {
 // Brings each question's answer over the bus, client side, before the app_ask response reaches the
 // thread: the order a fast answer job may take. Set before the thread takes the orm service.
 function answerEachQuestionBeforeItsResponse(actions) {
-    const { orm, bus_service: bus } = odoo.__WOWL_DEBUG__.root.env.services;
+    const { orm } = odoo.__WOWL_DEBUG__.root.env.services;
     const call = orm.call;
     let answerCount = 0;
     orm.call = async function (model, method, ...args) {
@@ -47,16 +45,11 @@ function answerEachQuestionBeforeItsResponse(actions) {
         if (method === "app_ask") {
             answerCount += 1;
             const answer_html = `<p>Early answer ${answerCount}.</p>`;
-            bus.trigger("notification", [
-                {
-                    type: "ai_assistant/app_answer",
-                    payload: {
-                        conversation_id: result.conversation.id,
-                        exchange_id: result.message.id,
-                        message: { ...result.message, state: "answered", answer_html },
-                    },
-                },
-            ]);
+            deliverBusNotification("ai_assistant/app_answer", {
+                conversation_id: result.conversation.id,
+                exchange_id: result.message.id,
+                message: { ...result.message, state: "answered", answer_html },
+            });
         }
         return result;
     };
@@ -72,22 +65,28 @@ function checkNothingPending() {
 function askInANewChat(question, openAppsMenu = undefined) {
     return [
         {
+            content: "The page the tour starts on is loaded: its load would close web_responsive's apps menu",
+            trigger: ".o_action_manager > div",
+        },
+        {
             content: "Open the apps menu",
             trigger: ".o_navbar_apps_menu button",
-            run: openAppsMenu,
+            run: openAppsMenu || "click",
         },
         {
             content: "Open the AI Assistant app",
-            trigger: '.o_app[data-menu-xmlid="ai_assistant.ai_assistant_app_menu"]',
+            trigger: '[data-menu-xmlid="ai_assistant.ai_assistant_app_menu"]',
+            run: "click",
         },
         {
             content: "Start a new chat",
             trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+            run: "click",
         },
         {
             content: "Write the question",
             trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-            run: `text ${question}`,
+            run: `edit ${question}`,
         },
         {
             content: "Send it with Enter, watching for its pending message",
@@ -98,27 +97,26 @@ function askInANewChat(question, openAppsMenu = undefined) {
 }
 
 registry.category("web_tour.tours").add("ai_assistant_app_tour", {
-    test: true,
     steps: () => [
     ...askInANewChat("How many contacts do we have in Belgium?"),
     {
         content: "The question shows, waiting for its answer",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
+    },
+    {
+        content: "The question shows, waiting for its answer",
         trigger:
             '.o_ai_assistant_app .o_ai_assistant_question:contains("How many contacts do we have in Belgium?")',
-        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_pending",
-        run: () => {},
     },
     {
         content: "The conversation is listed under its first question",
         trigger:
             '.o_ai_assistant_conversation.active:contains("How many contacts do we have in Belgium?")',
-        run: () => {},
     },
 ],
 });
 
 registry.category("web_tour.tours").add("ai_assistant_app_answer_tour", {
-    test: true,
     steps: () => [
     ...askInANewChat("Which country is AI Assistant Tour Acme in?"),
     {
@@ -129,7 +127,7 @@ registry.category("web_tour.tours").add("ai_assistant_app_answer_tour", {
     {
         content: "The composer takes the next question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: "text And its capital?",
+        run: "edit And its capital?",
     },
     {
         content: "Send it with Enter",
@@ -139,25 +137,26 @@ registry.category("web_tour.tours").add("ai_assistant_app_answer_tour", {
     {
         content: "The next question was sent",
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("And its capital?")',
-        run: () => {},
     },
 ],
 });
 
 registry.category("web_tour.tours").add("ai_assistant_app_early_answer_tour", {
-    test: true,
     steps: () => [
     ...askInANewChat("Which country is AI Assistant Tour Acme in?", answerEachQuestionBeforeItsResponse),
     {
         content: "A new chat keeps the answer that came first, once its conversation has loaded",
+        trigger: ".o_ai_assistant_conversation.active",
+    },
+    {
+        content: "A new chat keeps the answer that came first, once its conversation has loaded",
         trigger: '.o_ai_assistant_app .o_ai_assistant_answer_body:contains("Early answer 1.")',
-        extra_trigger: ".o_ai_assistant_conversation.active",
         run: checkNothingPending,
     },
     {
         content: "Write the next question",
         trigger: ".o_ai_assistant_app .o_ai_assistant_question_input",
-        run: "text And its capital?",
+        run: "edit And its capital?",
     },
     {
         content: "Send it with Enter: the composer waits for nothing",
@@ -166,8 +165,11 @@ registry.category("web_tour.tours").add("ai_assistant_app_early_answer_tour", {
     },
     {
         content: "The conversation keeps the answer that came first, once",
+        trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("And its capital?")',
+    },
+    {
+        content: "The conversation keeps the answer that came first, once",
         trigger: '.o_ai_assistant_app .o_ai_assistant_answer_body:contains("Early answer 2.")',
-        extra_trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("And its capital?")',
         run: () => {
             checkNothingPending();
             if (document.querySelectorAll(".o_ai_assistant_app .o_ai_assistant_question").length !== 2) {
@@ -179,7 +181,6 @@ registry.category("web_tour.tours").add("ai_assistant_app_early_answer_tour", {
 });
 
 registry.category("web_tour.tours").add("ai_assistant_app_refused_tour", {
-    test: true,
     steps: () => [
     ...askInANewChat("Which country is AI Assistant Tour Acme in?"),
     {
@@ -192,6 +193,7 @@ registry.category("web_tour.tours").add("ai_assistant_app_refused_tour", {
         // A step's trigger is looked for in an open dialog: an error dialog would hide this button.
         content: "No error dialog: start a new chat",
         trigger: ".o_ai_assistant_app .o_ai_assistant_new_chat",
+        run: "click",
     },
     {
         content: "The new chat is empty, with no dialog open",
@@ -210,7 +212,7 @@ function checkReplyIsAQuoteAboveItsAnswer() {
     if (questions.length !== 1) {
         throw new Error("The new answer shows its question as a new one.");
     }
-    const answerBody = this.$anchor[0]
+    const answerBody = this.anchor
         .closest(".o_ai_assistant_answer")
         .querySelector(".o_ai_assistant_answer_body");
     if (!answerBody.textContent.includes("The right answer.")) {
@@ -219,13 +221,14 @@ function checkReplyIsAQuoteAboveItsAnswer() {
 }
 
 registry.category("web_tour.tours").add("ai_assistant_app_reply_tour", {
-    test: true,
     steps: () => [
     {
         content: "The notification's link opens the app, by its name, on the conversation",
+        trigger: '.o_control_panel .o_last_breadcrumb_item.active:contains("AI Assistant")',
+    },
+    {
+        content: "The notification's link opens the app, by its name, on the conversation",
         trigger: '.o_ai_assistant_conversation.active:contains("Which country is AI Assistant Tour Acme in?")',
-        extra_trigger: '.o_control_panel .o_last_breadcrumb_item.active:contains("AI Assistant")',
-        run: () => {},
     },
     {
         content: "The new answer quotes the question it answers again, with its date",
@@ -237,16 +240,19 @@ registry.category("web_tour.tours").add("ai_assistant_app_reply_tour", {
 });
 
 registry.category("web_tour.tours").add("ai_assistant_inbox_tour", {
-    test: true,
     steps: () => [
     {
         content: "Open the conversation the new answer was posted on, from the Inbox",
-        trigger: '.o-mail-Message:contains("has a new answer to your question") a[href*="model=ai.conversation"]',
+        trigger: '.o-mail-Message:contains("has a new answer to your question") .o-mail-Message-header a[href*="ai.conversation"]',
+        run: "click",
+    },
+    {
+        content: "The app opens on the conversation, with the new answer, and not its form",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_reply_quote",
     },
     {
         content: "The app opens on the conversation, with the new answer, and not its form",
         trigger: '.o_ai_assistant_conversation.active:contains("Which country is AI Assistant Tour Acme in?")',
-        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_reply_quote",
         run: () => {
             if (document.querySelector(".o_form_view, .o_dialog")) {
                 throw new Error("The conversation's form or a dialog opened.");
@@ -272,12 +278,14 @@ function checkTheAppsOwnEmptyChat() {
 }
 
 registry.category("web_tour.tours").add("ai_assistant_app_gone_tour", {
-    test: true,
     steps: () => [
     {
         content: "A link to a deleted conversation opens the app on its list, a new chat, and no error",
+        trigger: ".o_ai_assistant_app .o_ai_assistant_sidebar",
+    },
+    {
+        content: "A link to a deleted conversation opens the app on its list, a new chat, and no error",
         trigger: ".o_ai_assistant_app .o_ai_assistant_empty",
-        extra_trigger: ".o_ai_assistant_app .o_ai_assistant_sidebar",
         run: () => {
             if (document.querySelector(".o_dialog, .o_ai_assistant_conversation.active")) {
                 throw new Error("A dialog opened, or a conversation shows as open.");
@@ -289,18 +297,18 @@ registry.category("web_tour.tours").add("ai_assistant_app_gone_tour", {
 });
 
 registry.category("web_tour.tours").add("ai_assistant_app_older_tour", {
-    test: true,
     steps: () => [
     {
         content: "A link to a conversation older than the list holds opens it, listed and named",
+        trigger: '.o_ai_assistant_conversation.active:contains("Older question?")',
+    },
+    {
+        content: "A link to a conversation older than the list holds opens it, listed and named",
         trigger: '.o_ai_assistant_app .o_ai_assistant_title:contains("Older question?")',
-        extra_trigger: '.o_ai_assistant_conversation.active:contains("Older question?")',
-        run: () => {},
     },
     {
         content: "Its questions and answers show",
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("Older question?")',
-        run: () => {},
     },
 ],
 });
@@ -330,17 +338,19 @@ function checkPanelTitle() {
 }
 
 registry.category("web_tour.tours").add("ai_assistant_panel_tour", {
-    test: true,
     steps: () => [
     {
         content: "Open the quick panel from the systray",
+        trigger: ".o_form_view",
+    },
+    {
+        content: "Open the quick panel from the systray",
         trigger: ".o_ai_assistant_systray a",
-        extra_trigger: ".o_form_view",
+        run: "click",
     },
     {
         content: "The panel names the record on screen",
         trigger: '.o_ai_assistant_panel .o_ai_assistant_screen:contains("AI Assistant Tour Partner")',
-        run: () => {},
     },
     {
         content: "The panel is a dialog labelled by its title, one heading level under the form's",
@@ -350,7 +360,7 @@ registry.category("web_tour.tours").add("ai_assistant_panel_tour", {
     {
         content: "Write the question",
         trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
-        run: "text Where is this company?",
+        run: "edit Where is this company?",
     },
     {
         content: "Send it with Enter",
@@ -359,9 +369,11 @@ registry.category("web_tour.tours").add("ai_assistant_panel_tour", {
     },
     {
         content: "The question shows, waiting for its answer",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_pending",
+    },
+    {
+        content: "The question shows, waiting for its answer",
         trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
-        extra_trigger: ".o_ai_assistant_panel .o_ai_assistant_pending",
-        run: () => {},
     },
 ],
 });
@@ -382,13 +394,14 @@ function shownQuestions(selector) {
 
 // The owner's two conversations, each with one question: "First question?" and "Second question?".
 registry.category("web_tour.tours").add("ai_assistant_app_back_and_forth_tour", {
-    test: true,
     steps: () => [
     {
         content: "The app opens on the first conversation",
+        trigger: '.o_ai_assistant_conversation.active:contains("First question?")',
+    },
+    {
+        content: "The app opens on the first conversation",
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("First question?")',
-        extra_trigger: '.o_ai_assistant_conversation.active:contains("First question?")',
-        run: () => {},
     },
     {
         content: "Open the second, its messages held",
@@ -400,8 +413,12 @@ registry.category("web_tour.tours").add("ai_assistant_app_back_and_forth_tour", 
     },
     {
         content: "While they load, open the first again",
+        trigger: "body.o_ai_assistant_tour_messages_held",
+    },
+    {
+        content: "While they load, open the first again",
         trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("First question?")',
-        extra_trigger: "body.o_ai_assistant_tour_messages_held",
+        run: "click",
     },
     {
         content: "Once the app has had time to show it, the second's messages come",
@@ -429,22 +446,24 @@ registry.category("web_tour.tours").add("ai_assistant_app_back_and_forth_tour", 
 
 // The owner's latest conversation was asked from the partner on screen: "Where is this company?".
 registry.category("web_tour.tours").add("ai_assistant_panel_new_chat_tour", {
-    test: true,
     steps: () => [
     {
         content: "Open the quick panel from the systray",
+        trigger: ".o_form_view",
+    },
+    {
+        content: "Open the quick panel from the systray",
         trigger: ".o_ai_assistant_systray a",
-        extra_trigger: ".o_form_view",
+        run: "click",
     },
     {
         content: "It continues the conversation of this screen",
         trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
-        run: () => {},
     },
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
-        run: "text Who owns it?",
+        run: "edit Who owns it?",
     },
     {
         content: "Send it with Enter, the request held",
@@ -456,8 +475,12 @@ registry.category("web_tour.tours").add("ai_assistant_panel_new_chat_tour", {
     },
     {
         content: "While it is sent, start a new chat",
+        trigger: "body.o_ai_assistant_tour_ask_held",
+    },
+    {
+        content: "While it is sent, start a new chat",
         trigger: ".o_ai_assistant_panel .o_ai_assistant_panel_new_chat",
-        extra_trigger: "body.o_ai_assistant_tour_ask_held",
+        run: "click",
     },
     {
         content: "Once it shows, the question is sent",
@@ -482,7 +505,7 @@ registry.category("web_tour.tours").add("ai_assistant_panel_new_chat_tour", {
     {
         content: "Write the new chat's question",
         trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
-        run: "text And since when?",
+        run: "edit And since when?",
     },
     {
         content: "Send it with Enter",
@@ -491,8 +514,11 @@ registry.category("web_tour.tours").add("ai_assistant_panel_new_chat_tour", {
     },
     {
         content: "It shows alone, waiting for its answer",
+        trigger: ".o_ai_assistant_panel .o_ai_assistant_pending",
+    },
+    {
+        content: "It shows alone, waiting for its answer",
         trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("And since when?")',
-        extra_trigger: ".o_ai_assistant_panel .o_ai_assistant_pending",
         run: () => {
             const questions = shownQuestions(".o_ai_assistant_panel");
             if (questions.join() !== "And since when?") {
@@ -506,22 +532,24 @@ registry.category("web_tour.tours").add("ai_assistant_panel_new_chat_tour", {
 // The owner's conversation of the contact on screen, "Where is this company?"; every question fails with
 // "The AI Assistant is away."
 registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
-    test: true,
     steps: () => [
     {
         content: "Open the quick panel from the systray",
+        trigger: ".o_form_view",
+    },
+    {
+        content: "Open the quick panel from the systray",
         trigger: ".o_ai_assistant_systray a",
-        extra_trigger: ".o_form_view",
+        run: "click",
     },
     {
         content: "It continues the conversation of this screen",
         trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
-        run: () => {},
     },
     {
         content: "Write a question",
         trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
-        run: "text Who owns it?",
+        run: "edit Who owns it?",
     },
     {
         content: "Send it with Enter, the request held",
@@ -533,8 +561,12 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
     },
     {
         content: "While it is sent, start a new chat",
+        trigger: "body.o_ai_assistant_tour_ask_held",
+    },
+    {
+        content: "While it is sent, start a new chat",
         trigger: ".o_ai_assistant_panel .o_ai_assistant_panel_new_chat",
-        extra_trigger: "body.o_ai_assistant_tour_ask_held",
+        run: "click",
     },
     {
         content: "Once it shows, the question fails",
@@ -544,8 +576,12 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
     ...noticeSteps('The question for "Where is this company?" was not sent', "Who owns it?"),
     {
         content: "Close the panel, the question still in its composer",
+        trigger: '.o_ai_assistant_panel .o_ai_assistant_question_input:value("Who owns it?")',
+    },
+    {
+        content: "Close the panel, the question still in its composer",
         trigger: ".o_ai_assistant_panel .btn-close",
-        extra_trigger: '.o_ai_assistant_panel .o_ai_assistant_question_input:propValue("Who owns it?")',
+        run: "click",
     },
     ...noticeSteps('The question for "Where is this company?" was not sent', "Who owns it?", {
         hasDialog: false,
@@ -554,12 +590,16 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
     {
         content: "Open the quick panel again",
         trigger: ".o_ai_assistant_systray a",
+        run: "click",
+    },
+    {
+        content: "Write the question in the conversation of this screen",
+        trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
     },
     {
         content: "Write the question in the conversation of this screen",
         trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
-        extra_trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
-        run: "text Who owns it?",
+        run: "edit Who owns it?",
     },
     {
         content: "Send it with Enter, the request held",
@@ -571,8 +611,12 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
     },
     {
         content: "While it is sent, close the panel",
+        trigger: "body.o_ai_assistant_tour_gone_ask_held",
+    },
+    {
+        content: "While it is sent, close the panel",
         trigger: ".o_ai_assistant_panel .btn-close",
-        extra_trigger: "body.o_ai_assistant_tour_gone_ask_held",
+        run: "click",
     },
     {
         content: "Once the panel is gone, the question fails",
@@ -583,12 +627,16 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
     {
         content: "Open the quick panel again",
         trigger: ".o_ai_assistant_systray a",
+        run: "click",
+    },
+    {
+        content: "Write the question in the conversation of this screen",
+        trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
     },
     {
         content: "Write the question in the conversation of this screen",
         trigger: ".o_ai_assistant_panel .o_ai_assistant_question_input",
-        extra_trigger: '.o_ai_assistant_panel .o_ai_assistant_question:contains("Where is this company?")',
-        run: "text Who owns it?",
+        run: "edit Who owns it?",
     },
     {
         content: "Send it with Enter",
@@ -597,8 +645,11 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
     },
     {
         content: "Odoo shows the failure; the panel says no more, the employee still there; close it",
+        trigger: '.o_error_dialog:contains("The AI Assistant is away.")',
+    },
+    {
+        content: "Odoo shows the failure; the panel says no more, the employee still there; close it",
         trigger: ".o-default-button",
-        extra_trigger: '.o_error_dialog:contains("The AI Assistant is away.")',
         run: (actions) => {
             if (document.querySelector(".o_notification")) {
                 throw new Error("A question that failed where it was asked is said not sent.");
@@ -608,9 +659,12 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
     },
     {
         content: "Close the panel, the question in its composer",
+        trigger: 'body:not(:has(.modal)) .o_ai_assistant_panel .o_ai_assistant_question_input:value("Who owns it?")',
+    },
+    {
+        content: "Close the panel, the question in its composer",
         trigger: ".o_ai_assistant_panel .btn-close",
-        extra_trigger:
-            'body:not(:has(.modal)) .o_ai_assistant_panel .o_ai_assistant_question_input:propValue("Who owns it?")',
+        run: "click",
     },
     ...noticeSteps('The question for "Where is this company?" was not sent', "Who owns it?", {
         hasDialog: false,
@@ -622,12 +676,10 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_ask_tour", {
 // The owner's two conversations, each with one question: "First question?" and "Second question?"; the app opened on
 // the first.
 registry.category("web_tour.tours").add("ai_assistant_app_failed_load_tour", {
-    test: true,
     steps: () => [
     {
         content: "The app shows the first conversation",
         trigger: '.o_ai_assistant_app .o_ai_assistant_question:contains("First question?")',
-        run: () => {},
     },
     {
         content: "Open the second, its messages held",
@@ -647,9 +699,12 @@ registry.category("web_tour.tours").add("ai_assistant_app_failed_load_tour", {
     },
     {
         content: "Odoo says so, and the thread that its messages could not be loaded; open it again",
+        trigger: 'body:has(.o_notification:contains("Connection lost")) .o_ai_assistant_app .o_ai_assistant_load_failed:contains("These messages could not be loaded.")',
+    },
+    {
+        content: "Odoo says so, and the thread that its messages could not be loaded; open it again",
         trigger: '.o_ai_assistant_app .o_ai_assistant_conversation button:contains("Second question?")',
-        extra_trigger:
-            'body:has(.o_notification:contains("Connection lost")) .o_ai_assistant_app .o_ai_assistant_load_failed:contains("These messages could not be loaded.")',
+        run: "click",
     },
     {
         content: "Its messages are loaded again and show",
@@ -666,12 +721,14 @@ registry.category("web_tour.tours").add("ai_assistant_app_failed_load_tour", {
 
 // The owner's conversation of the contact on screen, "Where is this company?".
 registry.category("web_tour.tours").add("ai_assistant_panel_failed_load_tour", {
-    test: true,
     steps: () => [
     {
         content: "Open the quick panel from the systray, its messages held",
+        trigger: ".o_form_view",
+    },
+    {
+        content: "Open the quick panel from the systray, its messages held",
         trigger: ".o_ai_assistant_systray a",
-        extra_trigger: ".o_form_view",
         run: (actions) => {
             releaseRequest = holdMethodCall("app_messages", "messages");
             actions.click();
@@ -687,10 +744,11 @@ registry.category("web_tour.tours").add("ai_assistant_panel_failed_load_tour", {
     },
     {
         content: "Odoo says so; the panel stays, saying its messages could not be loaded",
+        trigger: 'body.o_ai_assistant_tour_lost_logged:has(.o_notification:contains("Connection lost")) .o_ai_assistant_panel .o_ai_assistant_question_input',
+    },
+    {
+        content: "Odoo says so; the panel stays, saying its messages could not be loaded",
         trigger: '.o_ai_assistant_panel .o_ai_assistant_load_failed:contains("These messages could not be loaded.")',
-        extra_trigger:
-            'body.o_ai_assistant_tour_lost_logged:has(.o_notification:contains("Connection lost")) .o_ai_assistant_panel .o_ai_assistant_question_input',
-        run: () => {},
     },
 ],
 });

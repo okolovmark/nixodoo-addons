@@ -1,20 +1,10 @@
-/** @odoo-module **/
 /** The tasks, answers and helpers of the Gantt suites, on a desktop and on a phone. */
 import { Component, useState, xml } from "@odoo/owl";
 import { localization } from "@web/core/l10n/localization";
 import { DAY_MS, dateToUtc, utcToDate } from "@project_team_dashboard/gantt/gantt_model";
 import { GanttView, makeGanttSettings } from "@project_team_dashboard/gantt/gantt_view";
-import {
-    advanceTime,
-    animationFrame,
-    drag,
-    expect,
-    mountWithCleanup,
-    onRpc,
-    queryAllTexts,
-    queryOne,
-    waitFor,
-} from "@project_team_dashboard/../tests/helpers";
+import { advanceTime, animationFrame, drag, expect, queryAllTexts, queryOne, waitFor } from "@odoo/hoot";
+import { mountWithCleanup, onRpc } from "@web/../tests/web_test_helpers";
 
 const { DateTime } = luxon;
 
@@ -318,6 +308,7 @@ export function elementAt({ x, y }) {
 /** Shows and hides the chart and keeps its settings meanwhile, as the dashboard does. */
 export class GanttKeeper extends Component {
     static components = { GanttView };
+    static props = {};
     static template = xml`
         <GanttView t-if="this.state.isShown" projectId="1" projects="this.projects" settings="this.settings"/>`;
 

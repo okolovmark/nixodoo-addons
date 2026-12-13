@@ -1,23 +1,7 @@
-/** @odoo-module **/
 import { sidebarMaxWidth } from "@project_team_dashboard/gantt/gantt_model";
 import { visTimeline } from "@project_team_dashboard/gantt/vis_timeline";
-import {
-    animationFrame,
-    before,
-    click,
-    describe,
-    expect,
-    mockDate,
-    mockTouch,
-    onRpc,
-    pointerDown,
-    pointerUp,
-    queryAll,
-    queryAllTexts,
-    queryOne,
-    resize,
-    test,
-} from "@project_team_dashboard/../tests/helpers";
+import { animationFrame, before, click, describe, expect, mockDate, mockTouch, pointerDown, pointerUp, queryAll, queryAllTexts, queryOne, resize, test } from "@odoo/hoot";
+import { onRpc } from "@web/../tests/web_test_helpers";
 import {
     centreOf,
     dragBarByDays,
@@ -29,6 +13,10 @@ import {
     serveGanttData,
     showChart,
 } from "@project_team_dashboard/../tests/gantt_fixtures";
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
+
+defineMailModels();
+describe.current.tags("mobile");
 
 describe("project_team_dashboard: gantt view on a phone", () => {
     before(() => visTimeline.load());

@@ -56,7 +56,7 @@ class TeamBoardCase(TeamDashboardCommon):
                 ("group_id", "in", user.groups_id.ids),
             ]
         ).active = False
-        self.assertFalse(self.env[model_name].with_user(user).check_access_rights("read", raise_exception=False))
+        self.assertFalse(self.env[model_name].with_user(user).browse().has_access("read"))
 
     def _boards(self, user, domain=()):
         return self.env["project.team.board"].with_user(user).search(list(domain))
@@ -318,7 +318,7 @@ class TestTeamBoardAccess(TeamBoardCase):
         self.assertIn(("project", self.project_private.id), self._found_subjects(self.user_member))
 
     def test_a_card_names_the_project_of_a_task_whose_project_its_viewer_cannot_read(self):
-        self.assertFalse(self.project_private.with_user(self.user_dev1)._filter_access_rules("read"))
+        self.assertFalse(self.project_private.with_user(self.user_dev1)._filtered_access("read"))
         # end to end: the board and the screen show the project's name to the viewer
         self.env.invalidate_all()
         board = self._board(self.user_dev1, self.department_managed, "department")
@@ -355,7 +355,7 @@ class TestTeamBoardAccess(TeamBoardCase):
                 "user_ids": [Command.set(self.user_member.ids)],
             }
         )
-        self.assertFalse(parent_task.with_user(self.user_member)._filter_access_rules("read"))
+        self.assertFalse(parent_task.with_user(self.user_member)._filtered_access("read"))
         self.env.invalidate_all()
         screen_data = self._screen_data(self.user_member, "department", self.department_own.id, None, None)
         card_member = next(member for member in screen_data["members"] if member["user_id"] == self.user_member.id)
@@ -400,7 +400,7 @@ class TestTeamBoardAccess(TeamBoardCase):
                 with self.assertRaises(AccessError):
                     board.read(["name"])
                 with self.assertRaises(AccessError):
-                    board.check_access_rule("read")
+                    board.check_access("read")
 
     def test_a_user_who_cannot_read_timesheets_finds_no_project_row(self):
         self._forbid_reading("account.analytic.line", self.user_no_timesheets)

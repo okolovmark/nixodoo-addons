@@ -1,4 +1,3 @@
-/** @odoo-module **/
 import { Component, useState } from "@odoo/owl";
 
 /** Lag and removal of one dependency, opened from its arrow. */

@@ -17,7 +17,8 @@ On the task form:
 * *Checklist* tab: the assignee or the reviewer converts an item into a
   sub-task with the level-down icon of its row, after a confirmation, if
   they may create a task in the project; in a project of invited internal
-  users, only if they follow the project or are a Project / Administrator.
+  users, only the item's assignee, a follower of the project or a Project /
+  Administrator.
   The item is deleted and the task gets a note linking the sub-task.
 * *Test Cases* tab: add ordered cases with steps and expected results, then
   give each case its result with the icons of its row; a row offers the
@@ -56,9 +57,8 @@ On the task form:
   **Module**, with a technical name or a title.
 * **Task Type** and **Estimate** (AI-driven projects): set both before
   moving the task to a stage that requires them. The refusal names what is
-  missing. Changing the Estimate, in any project and also as *Allocated
-  Time*, which Timesheets shows before the deadline, empties the task's
-  Estimate Coefficient.
+  missing. Changing the Estimate, in any project and also as Timesheets'
+  *Allocated Time*, empties the task's Estimate Coefficient.
 * **Actual Hours** (AI-driven projects), after the Estimate: the focused
   hours the task took to done, in hours and minutes, waits on other people
   left out. Fill them before moving the task to a stage that requires them;

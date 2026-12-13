@@ -1,6 +1,6 @@
 from odoo import Command
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 
 from .common import NO_ESTIMATE, NO_PULL_REQUEST, NO_RESOLUTION, NO_TYPE, ProjectAiDrivenCommon
 
@@ -363,10 +363,10 @@ class TestEstimateRule(ProjectAiDrivenCommon):
         self.project.privacy_visibility = "followers"
         self.task.user_ids = self.user_dev
         task = self.task.with_user(self.user_dev)
-        task.check_access_rights("write")
-        task.check_access_rule("write")
+        task.browse().check_access("write")
+        task.check_access("write")
         with self.assertRaises(AccessError):
-            task.project_id.check_access_rule("read")
+            task.project_id.check_access("read")
 
         # read again as the user: what the test itself read is in a cache he shares
         self.env.invalidate_all()

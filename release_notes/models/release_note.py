@@ -94,8 +94,7 @@ class ReleaseNote(models.Model):
         url_template = params.get_param(TICKET_URL_PARAM)
         ticket_model = params.get_param(TICKET_MODEL_PARAM)
         can_open = bool(url_template) and (
-            not ticket_model
-            or (ticket_model in self.env and self.env[ticket_model].check_access_rights("read", raise_exception=False))
+            not ticket_model or (ticket_model in self.env and self.env[ticket_model].has_access("read"))
         )
         for note in self:
             note.ticket_url = (
@@ -152,8 +151,7 @@ class ReleaseNote(models.Model):
         one installed model: the models decide who is announced the note. Its
         pending models installed by now are added to its models first.
         """
-        self.check_access_rights("write")
-        self.check_access_rule("write")
+        self.check_access("write")
         for note in self:
             if not note.deployer_id:
                 raise UserError(_("No deployer is set on release note %s, so nobody can publish it yet.") % note.name)
@@ -176,8 +174,7 @@ class ReleaseNote(models.Model):
 
     def action_unpublish(self):
         """Hide the notes from internal users and from the main menu announcement."""
-        self.check_access_rights("write")
-        self.check_access_rule("write")
+        self.check_access("write")
         self.sudo().write({"is_published": False})
         self._send_announcement_update()
 
@@ -197,8 +194,7 @@ class ReleaseNote(models.Model):
         The main menu's View marks the note it opens, Skip the notes its panel
         shows: never a note published since the panel was drawn.
         """
-        self.check_access_rights("read")
-        self.check_access_rule("read")
+        self.check_access("read")
         self.filtered("is_published")._mark_seen_by(self.env.user)
         return True
 
@@ -243,7 +239,7 @@ class ReleaseNote(models.Model):
     def _is_about_a_model_of(self, user):
         self.ensure_one()
         return any(
-            self.env[name].with_user(user).check_access_rights("read", raise_exception=False)
+            self.env[name].with_user(user).has_access("read")
             for name in self.sudo().model_ids.mapped("model")
             if name in self.env
         )
@@ -254,7 +250,8 @@ class ReleaseNote(models.Model):
             users = self.env["res.users"]
             for note in self:
                 users |= note._get_notification_recipients()
-        self.env["bus.bus"]._sendmany([(user.partner_id, ANNOUNCEMENT_NOTIFICATION, {}) for user in users])
+        for user in users:
+            user._bus_send(ANNOUNCEMENT_NOTIFICATION, {})
 
     def _publish_fields_changed(self, vals):
         for field_name in (name for name in PUBLISH_FIELDS if name in vals):

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <t t-name="ai_assistant.AiAssistantThread" owl="1">
+    <t t-name="ai_assistant.AiAssistantThread">
         <div class="o_ai_assistant_thread d-flex flex-column flex-grow-1 min-w-0">
             <!-- Positioned, so a visually hidden text scrolls with the messages, not the chat around them. -->
             <div t-ref="messages" class="o_ai_assistant_messages position-relative flex-grow-1 flex-basis-0 overflow-auto p-3">

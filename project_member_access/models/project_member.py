@@ -36,7 +36,7 @@ class ProjectMember(models.Model):
         readable_projects = (
             self.env["project.project"]
             .browse({vals["project_id"] for vals in vals_list if vals.get("project_id")})
-            ._filter_access_rules("read")
+            ._filtered_access("read")
         )
         members = super().create(vals_list)
         members._ensure_added_by_an_admin(readable_projects)
@@ -44,8 +44,8 @@ class ProjectMember(models.Model):
 
     def write(self, vals):
         # before the checks in sudo, whose messages name the project
-        self.check_access_rights("write")
-        self.check_access_rule("write")
+        self.browse().check_access("write")
+        self.check_access("write")
         self._ensure_project_and_user_kept(vals)
         if vals.get("role", "admin") != "admin":
             self._ensure_other_admin(

@@ -17,7 +17,7 @@ class ProjectProject(models.Model):
         """The records the reader reads: the button opens them as the reader."""
         DecisionRecord = self.env["project.decision.record"]
         counts = {}
-        if DecisionRecord.check_access_rights("read", raise_exception=False):
+        if DecisionRecord.browse().has_access("read"):
             groups = DecisionRecord._read_group([("project_id", "in", self.ids)], ["project_id"], ["__count"])
             counts = {project.id: count for project, count in groups}
         for project in self:

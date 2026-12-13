@@ -72,14 +72,14 @@ RELATED_TASK_FIELDS = (
 BRIEF_NOTE_LIMIT = 10
 TEXT_HEADING_LEVEL = 3
 ROW_TEXT_HEADING_LEVEL = 4
-TASK_FORM_LINK = "%s/web#id=%d&model=project.task&view_type=form"
+TASK_FORM_LINK = "%s/odoo/project.task/%d"
 
 
 def filter_readable(records):
     """The records the user of their environment may read: none of a model they may not read."""
-    if not records.check_access_rights("read", raise_exception=False):
+    if not records.browse().has_access("read"):
         return records.browse()
-    return records._filter_access_rules("read")
+    return records._filtered_access("read")
 
 
 def format_value(record, fname):
@@ -147,8 +147,8 @@ class ProjectTask(models.Model):
     @api.depends_context("uid", "allowed_company_ids", "lang")
     def _compute_brief(self):
         # a read checks this already, an attribute read from the cache does not
-        self.check_access_rights("read")
-        self.filtered("id").check_access_rule("read")
+        self.browse().check_access("read")
+        self.filtered("id").check_access("read")
         readable_fnames = self._get_brief_readable_fnames()
         for record in self:
             record.brief = record._get_brief(readable_fnames) if record.id else False
@@ -180,7 +180,7 @@ class ProjectTask(models.Model):
         return {
             field.name
             for field in brief_fields
-            if self.env.su or not field.groups or self.user_has_groups(field.groups)
+            if self.env.su or not field.groups or self.env.user.has_groups(field.groups)
         }
 
     def _get_brief(self, readable_fnames):

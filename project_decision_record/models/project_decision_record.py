@@ -1,4 +1,5 @@
 import difflib
+import functools
 
 from markupsafe import Markup
 
@@ -124,11 +125,11 @@ class ProjectDecisionRecord(models.Model):
         right and its project's _may_create_decision_records: another module may shape that hook by
         role. The form computes a saved record as a new record with that one as its origin.
         """
-        may_create = self.check_access_rights("create", raise_exception=False)
+        may_create = self.browse().has_access("create")
         saved_drafts = self.filtered(lambda record: record._origin and record.state == "draft")._origin
         writable_drafts = saved_drafts.browse()
-        if saved_drafts and self.check_access_rights("write", raise_exception=False):
-            writable_drafts = saved_drafts._filter_access_rules_python("write")
+        if saved_drafts and self.browse().has_access("write"):
+            writable_drafts = saved_drafts._filtered_access("write")
         for record in self:
             if record.state in FINAL_STATES:
                 record.is_editable = False
@@ -209,7 +210,7 @@ class ProjectDecisionRecord(models.Model):
                         "state": state_labels[replacement.state],
                     }
                 )
-        if not self._check_recursion(parent="superseded_by_id"):
+        if self._has_cycle("superseded_by_id"):
             raise ValidationError(
                 _("Decision records cannot supersede each other in a loop. Choose a replacement outside the loop.")
             )
@@ -223,7 +224,7 @@ class ProjectDecisionRecord(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         # before _add_numbers: a number drawn is never given back, by a refused create neither
-        self.check_access_rights("create")
+        self.browse().check_access("create")
         # core create adds the defaults (context, ir.default) after this override
         amended_by_default = self.default_get(["amended_by_ids"])
         for vals in vals_list:
@@ -286,7 +287,7 @@ class ProjectDecisionRecord(models.Model):
         self.write({"state": "retired"})
 
     def _apply_ir_rules(self, query, mode="read"):
-        """check_access_rule does not come through here: see _filter_access_rules_python."""
+        """check_access does not come through here: see _check_access."""
         super()._apply_ir_rules(query, mode)
         if self.env.su:
             return
@@ -296,16 +297,28 @@ class ProjectDecisionRecord(models.Model):
         # Sudo, as core parses a rule: the domain of a rule is not filtered by the reader's rules again.
         expression.expression([("project_id", "in", readable_projects)], self.sudo(), self._table, query)
 
-    def _filter_access_rules_python(self, operation):
+    def _check_access(self, operation):
         if self.env.su:
-            return super()._filter_access_rules_python(operation)
+            return super()._check_access(operation)
+        refusal = super(ProjectDecisionRecord, self.browse())._check_access(operation)
+        if refusal:
+            # the access rights of the model refuse them all
+            return self, refusal[1]
         # a record deleted meanwhile cannot be read, by a rule or for its project: core lets it through
         existing_records = self.exists()
-        allowed_records = super(ProjectDecisionRecord, existing_records)._filter_access_rules_python(operation)
+        result = super(ProjectDecisionRecord, existing_records)._check_access(operation)
+        forbidden = result[0] if result else self.browse()
+        # sudo: reading the project of a record as the user would check this access again
+        allowed_records = (existing_records - forbidden).sudo()
         projects = self.env["project.project"].browse(allowed_records.project_id.ids)
-        readable_project_ids = set(projects._filter_access_rules_python("read").ids)
-        readable_records = allowed_records.filtered(lambda record: record.project_id.id in readable_project_ids)
-        return readable_records | (self - existing_records)
+        readable_project_ids = set(projects._filtered_access("read").ids)
+        hidden_records = self.browse(
+            allowed_records.filtered(lambda record: record.project_id.id not in readable_project_ids).ids
+        )
+        if not hidden_records:
+            return result
+        forbidden |= hidden_records
+        return forbidden, functools.partial(self.env["ir.rule"]._make_access_error, operation, forbidden)
 
     @api.model
     def _add_numbers(self, vals_list):

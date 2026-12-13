@@ -40,8 +40,8 @@ Task Type, Priority Level, Size, Assignees, Deadline (the planned end),
 Estimate (h) and Tags (Project, Stage and Start among the optional
 columns), filters *My Tasks*, *Unassigned*, *Blocked*, *Overdue* and
 groupings by Assignee, Start Date, Project and Type. *Blocked* lists the
-tasks in Odoo 17's *Waiting* state, the one Odoo gives a task of a project
-with Task Dependencies while a task it is blocked by is neither done nor
+tasks in the *Waiting* state, the one Odoo gives a task of a project with
+Task Dependencies while a task it is blocked by is neither done nor
 cancelled; the list greys their rows. Project users also search it by
 **Module**, a module's technical name or title, as in the task search of
 ``project_ai_driven``. It opens filtered on unassigned tasks and on the

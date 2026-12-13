@@ -1,4 +1,3 @@
-/** @odoo-module **/
 import {
     Component,
     markRaw,
@@ -15,11 +14,12 @@ import { Dropdown } from "@web/core/dropdown/dropdown";
 import { localization } from "@web/core/l10n/localization";
 import { _t } from "@web/core/l10n/translation";
 import { downloadFile } from "@web/core/network/download";
-import { RPCError } from "@web/core/network/rpc_service";
+import { RPCError } from "@web/core/network/rpc";
 import { usePopover } from "@web/core/popover/popover_hook";
 import { Mutex } from "@web/core/utils/concurrency";
 import { useService } from "@web/core/utils/hooks";
 import { renderToElement } from "@web/core/utils/render";
+import { user } from "@web/core/user";
 
 import { GanttDependencyPopover } from "./gantt_dependency_popover";
 import {
@@ -93,7 +93,6 @@ export class GanttView extends Component {
         // without settings of the dashboard's, the chart keeps its own
         this.ownSettings = this.props.settings ? null : useState(makeGanttSettings());
         this.orm = useService("orm");
-        this.user = useService("user");
         this.actionService = useService("action");
         this.notification = useService("notification");
         this.dialog = useService("dialog");
@@ -460,7 +459,7 @@ export class GanttView extends Component {
     /** A save the server refuses puts back the columns stored, unless a later toggle is yet to be saved. */
     async saveColumns(columns, toggle) {
         try {
-            await this.orm.write("res.users", [this.user.userId], { gantt_columns: columns.join(",") });
+            await this.orm.write("res.users", [user.userId], { gantt_columns: columns.join(",") });
             this.savedColumns = columns;
         } catch (error) {
             if (toggle === this.columnToggles && status(this) !== "destroyed") {

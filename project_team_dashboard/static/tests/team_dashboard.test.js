@@ -1,34 +1,16 @@
-/** @odoo-module **/
 import { Component, toRaw, xml } from "@odoo/owl";
-import { getActionManagerServerData, createWebClient } from "@web/../tests/webclient/helpers";
+import { WebClient } from "@web/webclient/webclient";
 import { localization } from "@web/core/l10n/localization";
 import { registry } from "@web/core/registry";
 import { pick } from "@web/core/utils/objects";
-import { CallbackRecorder } from "@web/webclient/actions/action_hook";
+import { CallbackRecorder } from "@web/search/action_hook";
 import { GanttView, makeGanttSettings } from "@project_team_dashboard/gantt/gantt_view";
 import {
     getPeriodDates,
     TeamDashboardAction,
 } from "@project_team_dashboard/team_dashboard/team_dashboard_action";
-import {
-    animationFrame,
-    answerRpcIfHandled,
-    contains,
-    defineParams,
-    describe,
-    expect,
-    makeServerError,
-    mockDate,
-    mockService,
-    mountWithCleanup,
-    onRpc,
-    patchTranslations,
-    patchWithCleanup,
-    queryAll,
-    queryAllTexts,
-    queryOne,
-    test,
-} from "@project_team_dashboard/../tests/helpers";
+import { animationFrame, describe, expect, mockDate, queryAll, queryAllTexts, queryOne, test } from "@odoo/hoot";
+import { contains, defineParams, getService, makeServerError, mockService, mountWithCleanup, onRpc, patchTranslations, patchWithCleanup } from "@web/../tests/web_test_helpers";
 import {
     PROJECTS,
     USERS,
@@ -49,6 +31,10 @@ import {
     UNASSIGNED,
     startWeeksOnMonday,
 } from "@project_team_dashboard/../tests/team_dashboard_fixtures";
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
+
+defineMailModels();
+describe.current.tags("desktop");
 
 const { DateTime } = luxon;
 
@@ -213,23 +199,21 @@ describe("project_team_dashboard: team dashboard", () => {
 
     test("each sentence of the cards and the period is translated whole", async () => {
         patchTranslations({
-            project_team_dashboard: {
-                "%(count)s tasks": "tâches : %(count)s",
-                "1 task": "une tâche",
-                "%(hours)sh remaining": "reste %(hours)s h",
-                "%(hours)sh over estimate": "%(hours)s h de dépassement",
-                "Today: %(hours)sh": "aujourd'hui %(hours)s h",
-                "%(remaining)sh remaining / %(planned)sh estimated": "reste %(remaining)s h sur %(planned)s h",
-                "Deadline: %(date)s (OVERDUE)": "en retard, échéance le %(date)s",
-                "Deadline: %(date)s": "échéance le %(date)s",
-                "%(hours)sh estimated": "%(hours)s h estimées",
-                "ETA: %(date)s": "fin vers le %(date)s",
-                "%(start)s to %(end)s": "du %(start)s au %(end)s",
-                "Subordinates of %(manager)s": "équipe de %(manager)s",
-                "%(count)s projects": "projets : %(count)s",
-                "sub-task of %(parent)s": "sous-tâche de %(parent)s",
-            },
-        });
+            "%(count)s tasks": "tâches : %(count)s",
+            "1 task": "une tâche",
+            "%(hours)sh remaining": "reste %(hours)s h",
+            "%(hours)sh over estimate": "%(hours)s h de dépassement",
+            "Today: %(hours)sh": "aujourd'hui %(hours)s h",
+            "%(remaining)sh remaining / %(planned)sh estimated": "reste %(remaining)s h sur %(planned)s h",
+            "Deadline: %(date)s (OVERDUE)": "en retard, échéance le %(date)s",
+            "Deadline: %(date)s": "échéance le %(date)s",
+            "%(hours)sh estimated": "%(hours)s h estimées",
+            "ETA: %(date)s": "fin vers le %(date)s",
+            "%(start)s to %(end)s": "du %(start)s au %(end)s",
+            "Subordinates of %(manager)s": "équipe de %(manager)s",
+            "%(count)s projects": "projets : %(count)s",
+            "sub-task of %(parent)s": "sous-tâche de %(parent)s",
+            });
         serveDirectory();
         serveDashboard(({ user_id }) => {
             const payload = makePayload();
@@ -587,13 +571,8 @@ describe("project_team_dashboard: team dashboard", () => {
         serveDirectory();
         serveDashboard();
         mockDate("2026-11-19 10:00:00");
-        const webClient = await createWebClient({
-            serverData: getActionManagerServerData(),
-            mockRPC: (route, args) => answerRpcIfHandled(route, args),
-        });
-        // the web client's own localization service starts weeks on Sunday
-        patchWithCleanup(localization, { weekStart: 1 });
-        const action = webClient.env.services.action;
+        await mountWithCleanup(WebClient);
+        const action = getService("action");
         await action.doAction({
             type: "ir.actions.client",
             tag: "project_team_dashboard",

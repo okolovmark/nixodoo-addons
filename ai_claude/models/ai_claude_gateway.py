@@ -15,7 +15,7 @@ from psycopg2.pool import PoolError
 from werkzeug import urls
 
 from odoo import _, _lt, api, models
-from odoo.tools import create_link, html2plaintext, html_keep_url
+from odoo.tools.mail import create_link, html2plaintext, html_keep_url
 
 _logger = logging.getLogger(__name__)
 

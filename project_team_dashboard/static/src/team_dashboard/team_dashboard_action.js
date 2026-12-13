@@ -1,4 +1,3 @@
-/** @odoo-module **/
 import { Component, onWillStart, toRaw, useState } from "@odoo/owl";
 import { AutoComplete } from "@web/core/autocomplete/autocomplete";
 import { DateTimeInput } from "@web/core/datetime/datetime_input";
@@ -9,8 +8,9 @@ import { registry } from "@web/core/registry";
 import { KeepLast } from "@web/core/utils/concurrency";
 import { useService } from "@web/core/utils/hooks";
 import { pick } from "@web/core/utils/objects";
-import { useSetupAction } from "@web/webclient/actions/action_hook";
+import { useSetupAction } from "@web/search/action_hook";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { user } from "@web/core/user";
 import { GanttView, makeGanttSettings } from "@project_team_dashboard/gantt/gantt_view";
 import { formatDay, TeamDashboardMemberCard } from "./member_card";
 
@@ -82,7 +82,6 @@ export class TeamDashboardAction extends Component {
 
     setup() {
         this.orm = useService("orm");
-        this.user = useService("user");
         this.action = useService("action");
         this.keepLast = new KeepLast();
         this.formatDay = formatDay;
@@ -96,7 +95,7 @@ export class TeamDashboardAction extends Component {
             viewMode: "cards",
             data: null,
             projectId: this.props.action.context?.default_project_id || false,
-            managerId: this.user.userId,
+            managerId: user.userId,
             maxDepth: 0,
             departmentId: false,
             period: "this_week",
@@ -146,7 +145,7 @@ export class TeamDashboardAction extends Component {
             }),
             this.orm.searchRead("hr.department", [], ["name", "complete_name"]),
             // hr.employee is HR-only on this version: the user's department is read off the user.
-            this.orm.read("res.users", [this.user.userId], ["department_id", "dashboard_default_project_id"]),
+            this.orm.read("res.users", [user.userId], ["department_id", "dashboard_default_project_id"]),
         ]);
         this.projects = projects;
         this.managerUsers = managerUsers;

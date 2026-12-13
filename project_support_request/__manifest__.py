@@ -1,7 +1,7 @@
 {
     "name": "Project Support Request",
     "summary": "A Support button in the header that files requests in the project that develops this Odoo",
-    "version": "17.0.1.1.3",
+    "version": "18.0.1.1.3",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -17,10 +17,10 @@
         "web.assets_tests": [
             "project_support_request/static/tests/tours/*.js",
         ],
-        "web.qunit_suite_tests": [
-            "project_support_request/static/tests/*_tests.js",
+        "web.assets_unit_tests": [
+            "project_support_request/static/tests/**/*.test.js",
         ],
     },
     "uninstall_hook": "uninstall_hook",
-    "installable": False,
+    "installable": True,
 }

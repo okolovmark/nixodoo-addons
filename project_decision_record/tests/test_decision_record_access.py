@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 
 from ..models.project_project import ProjectProject
 from .common import DecisionRecordCommon
@@ -128,7 +128,7 @@ class TestDecisionRecordAccess(DecisionRecordCommon):
     def test_portal_user_reads_nothing(self):
         record = self._create_record()
         DecisionRecord = self.DecisionRecord.with_user(self.portal_user)
-        self.assertFalse(DecisionRecord.check_access_rights("read", raise_exception=False))
+        self.assertFalse(DecisionRecord.browse().has_access("read"))
         with self.assertRaises(AccessError):
             record.with_user(self.portal_user).read(["name"])
 
@@ -151,11 +151,24 @@ class TestDecisionRecordAccess(DecisionRecordCommon):
         record = self._create_record(project=self.hidden_project)
         as_dev = record.with_user(self.user_dev)
         with self.assertRaises(AccessError):
-            as_dev.check_access_rule("write")
+            as_dev.check_access("write")
         with self.assertRaises(AccessError):
             as_dev.write({"name": "Changed"})
         with self.assertRaises(AccessError):
             as_dev.unlink()
+
+    def test_a_record_deleted_meanwhile_is_let_through_as_core_lets_a_missing_record(self):
+        deleted_record = self._create_record("Deleted")
+        kept_record = self._create_record("Kept")
+        hidden_record = self._create_record("Hidden", project=self.hidden_project)
+        self.env.flush_all()
+        self.env.cr.execute("DELETE FROM project_decision_record WHERE id = %s", [deleted_record.id])
+        self.env.invalidate_all()
+        as_dev = (deleted_record | kept_record | hidden_record).with_user(self.user_dev)
+        for operation in ("read", "write"):
+            self.assertEqual(
+                as_dev._filtered_access(operation), (deleted_record | kept_record).with_user(self.user_dev), operation
+            )
 
     def test_project_counts_the_records_its_reader_reads(self):
         self._create_record(user=self.user_dev)
@@ -176,7 +189,7 @@ class TestDecisionRecordAccess(DecisionRecordCommon):
         employee = self._create_user(
             "Decision Employee", "project_decision_record_employee", "decision.employee@example.com"
         )
-        self.assertFalse(self.DecisionRecord.with_user(employee).check_access_rights("create", raise_exception=False))
+        self.assertFalse(self.DecisionRecord.with_user(employee).browse().has_access("create"))
         self._create_record(user=self.user_dev)
         with self.assertRaises(AccessError):
             self._create_record(user=employee)

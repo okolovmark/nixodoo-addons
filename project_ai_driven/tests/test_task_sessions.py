@@ -6,7 +6,7 @@ from psycopg2 import IntegrityError
 
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 from odoo.tools import mute_logger
 from odoo.tools.safe_eval import safe_eval
 
@@ -186,8 +186,8 @@ class TestTaskSessions(ProjectAiDrivenCommon):
             (sessions_page.get("name"), sessions_page.get("groups")), ("sessions", "project.group_project_user")
         )
         (session_list,) = sessions_page.xpath("./field[@name='session_ids']")
-        self.assertEqual(session_list.get("mode"), "tree,kanban", "a phone gets cards")
-        self.assertEqual(session_list.xpath("./tree/field/@name"), SESSION_LIST_COLUMNS)
+        self.assertEqual(session_list.get("mode"), "list,kanban", "a phone gets cards")
+        self.assertEqual(session_list.xpath("./list/field/@name"), SESSION_LIST_COLUMNS)
         self.assertNotIn("task_id", session_list.xpath("./form//field/@name"))
 
     def test_the_sessions_page_shows_on_tasks_of_ai_driven_projects_only(self):

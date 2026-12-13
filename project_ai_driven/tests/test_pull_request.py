@@ -6,7 +6,7 @@ from psycopg2 import IntegrityError
 
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 from odoo.tools import mute_logger
 
 from ..models.project_pull_request import parse_pull_request_links, parse_single_pull_request_link
@@ -284,8 +284,9 @@ class TestPullRequest(ProjectAiDrivenCommon):
                 self.assertEqual(
                     PullRequest.name_search(names, args=created_here, operator="not in"), found_with_not_in
                 )
+                # Odoo 18 searches a name as the display name
                 self.assertEqual(
-                    list(PullRequest._name_search(names, domain=created_here, operator="in")),
+                    PullRequest.search([*created_here, ("display_name", "in", names)]).ids,
                     [pull_request_id for pull_request_id, __ in found_with_in],
                 )
 
@@ -502,18 +503,18 @@ class TestPullRequest(ProjectAiDrivenCommon):
         """
         PullRequest = self.env["project.pull.request"]
         kanban_view = self.env.ref("project_ai_driven.project_pull_request_view_kanban")
-        self.assertEqual(self.env.ref("project_ai_driven.project_pull_request_action").view_mode, "tree,kanban,form")
+        self.assertEqual(self.env.ref("project_ai_driven.project_pull_request_action").view_mode, "list,kanban,form")
         self.assertEqual(PullRequest.get_view(view_type="kanban")["id"], kanban_view.id)
 
         form_arch = etree.fromstring(PullRequest.get_view(view_type="form")["arch"])
         self.assertEqual(len(form_arch.xpath("//field[@name='task_ids']/kanban")), 1)
-        self.assertEqual(len(form_arch.xpath("//field[@name='task_ids']/tree")), 1)
+        self.assertEqual(len(form_arch.xpath("//field[@name='task_ids']/list")), 1)
         task_form_arch = etree.fromstring(self.env["project.task"].get_view(view_type="form")["arch"])
         # no kanban of its own: the mode is what makes the phone take the one of the model
         pull_requests_field = task_form_arch.xpath("//field[@name='pull_request_ids']")[0]
         self.assertEqual(
             (pull_requests_field.get("mode"), len(pull_requests_field.xpath("kanban"))),
-            ("tree,kanban", 0),
+            ("list,kanban", 0),
         )
         self.assertEqual(task_form_arch.xpath("//field[@name='pr_legacy']/@class"), ["text-break"])
 

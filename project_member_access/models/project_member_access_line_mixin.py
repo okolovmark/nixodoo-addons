@@ -12,11 +12,17 @@ class ProjectMemberAccessLineMixin(models.AbstractModel):
             self._check_project_is_task_project()
         return result
 
-    def _filter_access_rules_python(self, operation):
-        # the rules read a line deleted meanwhile, which fails; core lets a missing record through
+    def _check_access(self, operation):
+        """The rules read a line deleted meanwhile, which fails: core lets a missing
+        record through, past the access rights of the model.
+        """
         existing_lines = self.exists()
-        allowed_lines = super(ProjectMemberAccessLineMixin, existing_lines)._filter_access_rules_python(operation)
-        return allowed_lines | (self - existing_lines)
+        if existing_lines == self:
+            return super()._check_access(operation)
+        refusal = super(ProjectMemberAccessLineMixin, self.browse())._check_access(operation)
+        if refusal:
+            return self, refusal[1]
+        return super(ProjectMemberAccessLineMixin, existing_lines)._check_access(operation)
 
     def _apply_ir_rules(self, query, mode="read"):
         # the rules of other operations read the stored project of a line, which core flushes for read rules only

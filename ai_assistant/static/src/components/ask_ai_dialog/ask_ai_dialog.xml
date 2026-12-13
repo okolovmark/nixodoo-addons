@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <t t-name="ai_assistant.AskAiDialog" owl="1">
+    <t t-name="ai_assistant.AskAiDialog">
         <Dialog title="title" size="'md'">
             <textarea class="o_ask_ai_question form-control"
                 rows="5"

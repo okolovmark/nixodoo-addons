@@ -8,7 +8,7 @@ from freezegun import freeze_time
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import AccessError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 from odoo.tools.sql import column_exists, rename_column
 
 from ..hooks import MODULE, QUESTION_CASES, QUESTION_COLUMNS, convert_questions_to_rows
@@ -322,8 +322,8 @@ class TestQuestions(ProjectAiDrivenCommon):
         (page,) = form_arch.xpath("//page[@name='technical_solution']")
         self.assertEqual(page.xpath("./field/@name | ./group/field/@name"), ["question_ids", "solution"])
         (question_list,) = page.xpath("./field[@name='question_ids']")
-        self.assertEqual(question_list.get("mode"), "tree,kanban", "a phone gets cards")
-        self.assertEqual(question_list.xpath("./tree/field/@name"), QUESTION_LIST_COLUMNS)
+        self.assertEqual(question_list.get("mode"), "list,kanban", "a phone gets cards")
+        self.assertEqual(question_list.xpath("./list/field/@name"), QUESTION_LIST_COLUMNS)
         self.assertLessEqual({"question", "answer"}, set(question_list.xpath("./form//field/@name")))
         self.assertEqual(
             question_list.xpath("./form//field[@readonly='1']/@name"),

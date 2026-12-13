@@ -1,43 +1,9 @@
-/** @odoo-module **/
 import { Component, useState, xml } from "@odoo/owl";
 import { localization } from "@web/core/l10n/localization";
 import { downloadFile } from "@web/core/network/download";
-import {
-    advanceTime,
-    allowTranslations,
-    animationFrame,
-    before,
-    beforeEach,
-    click,
-    contains,
-    defineParams,
-    describe,
-    drag,
-    edit,
-    expect,
-    hover,
-    makeServerError,
-    manuallyDispatchProgrammaticEvent,
-    mockDate,
-    mockService,
-    mockTimeZone,
-    mountWithCleanup,
-    onRpc,
-    patchTranslations,
-    patchWithCleanup,
-    pointerDown,
-    pointerUp,
-    press,
-    queryAll,
-    queryAllTexts,
-    queryFirst,
-    queryOne,
-    reactive,
-    resize,
-    serverState,
-    test,
-    waitFor,
-} from "@project_team_dashboard/../tests/helpers";
+import { advanceTime, animationFrame, before, beforeEach, click, describe, drag, edit, expect, hover, manuallyDispatchProgrammaticEvent, mockDate, mockTimeZone, pointerDown, pointerUp, press, queryAll, queryAllTexts, queryFirst, queryOne, resize, test, waitFor } from "@odoo/hoot";
+import { contains, defineParams, makeServerError, mockService, mountWithCleanup, onRpc, patchTranslations, patchWithCleanup, serverState } from "@web/../tests/web_test_helpers";
+import { reactive } from "@odoo/owl";
 import {
     DAY_MS,
     activeColumns,
@@ -92,12 +58,17 @@ import {
     elementAt,
     GanttKeeper,
 } from "@project_team_dashboard/../tests/gantt_fixtures";
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
+
+defineMailModels();
+describe.current.tags("desktop");
 
 const { DateTime } = luxon;
 
 describe("project_team_dashboard: gantt model", () => {
     beforeEach(() => {
-        allowTranslations();
+        // translations loaded, as in the web client: _t of Odoo 18 otherwise answers a lazy string
+        patchTranslations();
         mockDate("2026-11-18 10:00:00", 1);
     });
 
@@ -462,13 +433,13 @@ describe("project_team_dashboard: gantt model", () => {
     }
 
     test("a sub-task outside its parent's group names it in one translated sentence", () => {
-        patchTranslations({ project_team_dashboard: { "sub-task of %(parent)s": "%(parent)s の子タスク" } });
+        patchTranslations({ "sub-task of %(parent)s": "%(parent)s の子タスク" });
         const model = buildGanttModel(makePayload({ unscheduled: [] }), { groupBy: "stage", facets: [], columns: [] });
         expect(model.groups.find((group) => group.id === "t_3").label.outsideParentText).toBe("PROJ-2 の子タスク");
     });
 
     test("an overlapping bar's tooltip ends with the tasks it overlaps, in one translated sentence", () => {
-        patchTranslations({ project_team_dashboard: { "Overlaps: %(tasks)s": "Chevauche : %(tasks)s" } });
+        patchTranslations({ "Overlaps: %(tasks)s": "Chevauche : %(tasks)s" });
         const payload = makePayload({ unscheduled: [] });
         // Alice's overdue design runs into her build; Bob's build covers its own sub-task
         payload.tasks[0].planned_date_end = "2026-11-20 17:00:00";
@@ -658,7 +629,7 @@ describe("project_team_dashboard: gantt view", () => {
     });
 
     test("every CSS variable the stylesheet names is one the web client defines", async () => {
-        // Odoo 17 sets --border-color in its dark theme alone, and reads it with a fallback, as this stylesheet does
+        // Odoo 18's Bootstrap sets --border-color, which the stylesheet reads with a fallback all the same
         const names = new Set();
         for (const rule of await styleRulesOf([GANTT_STYLESHEET])) {
             for (const [, name] of rule.style.cssText.matchAll(/var\((--[\w-]+)\)/g)) {
@@ -1240,7 +1211,7 @@ describe("project_team_dashboard: gantt view", () => {
         await drop();
         await animationFrame();
         expect(".o_notification_content").toHaveText("This task cannot be planned before its predecessor ends.");
-        expect(".o_notification").toHaveClass("border-danger");
+        expect(".o_notification .o_notification_bar").toHaveClass("bg-danger");
         expect(barLeft("ut_7_2")).toBeCloseTo(left, { margin: 1 });
     });
 
@@ -1410,6 +1381,7 @@ describe("project_team_dashboard: gantt view", () => {
         });
         class Dashboard extends Component {
             static components = { GanttView };
+            static props = {};
             static template = xml`
                 <GanttView projectId="1" projects="this.projects" reloadCount="this.state.reloadCount"/>`;
 
@@ -1699,4 +1671,3 @@ describe("project_team_dashboard: gantt view", () => {
     });
 });
 
-describe.tags("mobile");

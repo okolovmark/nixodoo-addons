@@ -1,9 +1,8 @@
-/** @odoo-module **/
-
 import { _t } from "@web/core/l10n/translation";
 import { deserializeDateTime, formatDate } from "@web/core/l10n/dates";
-import { ConnectionLostError } from "@web/core/network/rpc_service";
-import { useBus, useService } from "@web/core/utils/hooks";
+import { ConnectionLostError } from "@web/core/network/rpc";
+import { user } from "@web/core/user";
+import { useService } from "@web/core/utils/hooks";
 import { sprintf } from "@web/core/utils/strings";
 import { getDataURLFromFile } from "@web/core/utils/urls";
 
@@ -32,7 +31,6 @@ export const APP_DRAFT_NOTIFICATION = "ai_assistant/app_draft";
 export class AiAssistantThread extends Component {
     setup() {
         this.orm = useService("orm");
-        this.user = useService("user");
         this.notification = useService("notification");
         this.state = useState({ messages: [], draft: "", fileName: "", isSending: false, isLoadFailed: false });
         this.messagesRef = useRef("messages");
@@ -57,16 +55,15 @@ export class AiAssistantThread extends Component {
             }
             return this.loading.promise;
         });
-        useBus(this.env.services.bus_service, "notification", ({ detail: notifications }) => {
-            for (const { type, payload } of notifications) {
-                if (type === APP_ANSWER_NOTIFICATION) {
-                    this.answers.set(payload.message.id, payload.message);
-                    if (payload.conversation_id === this.props.conversationId) {
-                        this.showMessage(payload.message);
-                    }
-                }
+        const busService = this.env.services.bus_service;
+        const onAnswer = ({ conversation_id, message }) => {
+            this.answers.set(message.id, message);
+            if (conversation_id === this.props.conversationId) {
+                this.showMessage(message);
             }
-        });
+        };
+        busService.subscribe(APP_ANSWER_NOTIFICATION, onAnswer);
+        onWillDestroy(() => busService.unsubscribe(APP_ANSWER_NOTIFICATION, onAnswer));
         useEffect(
             () => {
                 if (this.messagesRef.el) {
@@ -250,7 +247,7 @@ export class AiAssistantThread extends Component {
         const kwargs = {
             conversation_id: this.props.conversationId || false,
             screen: this.props.screen,
-            allowed_company_ids: this.user.context.allowed_company_ids,
+            allowed_company_ids: user.context.allowed_company_ids,
         };
         if (this.modeKey) {
             kwargs.mode = this.modeKey;

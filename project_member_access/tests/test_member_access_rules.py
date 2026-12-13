@@ -122,6 +122,18 @@ class TestMemberAccessRules(MemberAccessCommon):
             {"member_access_manager": ALL, "member_access_outsider": ALL, "member_access_editor": READ_ONLY},
         )
 
+    def test_a_line_deleted_meanwhile_is_let_through_as_core_lets_a_missing_record(self):
+        item = self.env["project.task.checklist.item"].create({"name": "Gone", "task_id": self.private_task.id})
+        kept_item = self.env["project.task.checklist.item"].create({"name": "Kept", "task_id": self.private_task.id})
+        self.env.flush_all()
+        self.env.cr.execute("DELETE FROM project_task_checklist_item WHERE id = %s", [item.id])
+        self.env.invalidate_all()
+        for operation in ("read", "write", "unlink"):
+            as_editor = (item | kept_item).with_user(self.editor)
+            self.assertEqual(as_editor._filtered_access(operation), as_editor, operation)
+            as_outsider = (item | kept_item).with_user(self.outsider)
+            self.assertEqual(as_outsider._filtered_access(operation), item.with_user(self.outsider), operation)
+
     def test_lines_of_a_task_follow_its_access(self):
         lines = (
             self.env["project.task.checklist.item"].create(

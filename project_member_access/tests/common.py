@@ -1,6 +1,8 @@
 from contextlib import contextmanager
+from unittest.mock import patch
 
 from odoo import Command
+from odoo.osv import expression
 from odoo.tests.common import TransactionCase
 
 PROJECT_USER = "project.group_project_user"
@@ -76,11 +78,16 @@ class MemberAccessCommon(TransactionCase):
         """Whether user may apply operation to all of records, by the rules alone.
         Both evaluations of a rule's domain must agree: SQL and filtered_domain.
         """
-        as_user = records.with_user(user)
-        by_sql = as_user._filter_access_rules(operation) == as_user
-        by_python = as_user._filter_access_rules_python(operation) == as_user
+        domain = self.env["ir.rule"].with_user(user)._compute_domain(records._name, operation) or []
+        as_rule_user = records.with_user(user).sudo().with_context(active_test=False)
+        by_sql = len(as_rule_user.search(expression.AND([[("id", "in", records.ids)], domain]))) == len(records)
+        by_python = as_rule_user.filtered_domain(domain) == as_rule_user
         self.assertEqual(by_sql, by_python, "%s %s %s" % (user.login, operation, records))
-        return by_sql
+        # the rules and what the model adds to them, as a line its task's access, without the access
+        # rights of the model, which Odoo 18's _filtered_access checks first
+        as_user = records.with_user(user)
+        with patch.object(type(self.env["ir.model.access"]), "check", lambda *args, **kwargs: True):
+            return as_user._filtered_access(operation) == as_user
 
     def _allowed_matrix(self, records, users, operations=("read", "write", "create", "unlink")):
         return {

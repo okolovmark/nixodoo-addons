@@ -2,7 +2,7 @@ from unittest import SkipTest
 
 from odoo import Command
 from odoo.exceptions import AccessError
-from odoo.tests.common import Form, tagged
+from odoo.tests import Form, tagged
 
 from .common import PULL_REQUEST_MODULE, ProjectAiDrivenCommon
 
@@ -247,6 +247,28 @@ class TestClosingRule(ProjectAiDrivenCommon):
 
         self.assertRecordValues(subtask, [{"project_id": self.project.id, "stage_id": self.stage_done.id}])
 
+    def test_subtasks_that_follow_their_parent_to_another_project_are_not_checked(self):
+        # ADR 0002: Odoo recomputes their project, and their stage with it; it writes neither
+        plain_project = self._create_project("Plain Project")
+        parent = self._create_task(name="Parent Task", project_id=plain_project.id)
+        subtask = self._create_task(
+            name="Subtask", parent_id=parent.id, project_id=plain_project.id, stage_id=self.stage_done.id
+        )
+        nested = self._create_task(
+            name="Nested Subtask", parent_id=subtask.id, project_id=plain_project.id, stage_id=self.stage_done.id
+        )
+        self.assertEqual((subtask | nested).mapped("display_in_project"), [False, False])
+
+        parent.project_id = self.project
+
+        self.assertRecordValues(
+            subtask | nested,
+            [
+                {"project_id": self.project.id, "stage_id": self.stage_done.id, "resolution": False},
+                {"project_id": self.project.id, "stage_id": self.stage_done.id, "resolution": False},
+            ],
+        )
+
     def test_task_without_a_project_skips_the_rule(self):
         private_task = self.env["project.task"].create(
             {"name": "Private Task", "user_ids": [Command.link(self.user_dev.id)]},
@@ -338,10 +360,10 @@ class TestClosingRule(ProjectAiDrivenCommon):
         self.project.write({"pr_required_states": self.stage_done.ids, "privacy_visibility": "followers"})
         self.task.user_ids = self.user_dev
         task = self.task.with_user(self.user_dev)
-        task.check_access_rights("write")
-        task.check_access_rule("write")
+        task.browse().check_access("write")
+        task.check_access("write")
         with self.assertRaises(AccessError):
-            task.project_id.check_access_rule("read")
+            task.project_id.check_access("read")
 
         # read again as the user: what the test itself read is in a cache he shares
         self.env.invalidate_all()
@@ -397,7 +419,7 @@ class TestClosingRule(ProjectAiDrivenCommon):
         tracking_value = self.task.message_ids.tracking_value_ids.filtered(
             lambda value: value.field_id.name == "resolution"
         )
-        self.assertRecordValues(tracking_value, [{"old_value_char": False, "new_value_char": "Code"}])
+        self.assertRecordValues(tracking_value, [{"old_value_char": "", "new_value_char": "Code"}])
 
     def test_task_form_shows_the_resolution_on_flagged_projects_only(self):
         with Form(self.task) as task_form:

@@ -999,7 +999,7 @@ class TestAiReport(ReportCase):
 
     def test_administrators_review_reports_as_cards_on_a_phone_and_a_list_on_a_desktop(self):
         action = self.env.ref("ai_assistant.ai_report_action")
-        self.assertEqual(action.view_mode, "tree,kanban,form", "the web client opens the first kanban on a phone")
+        self.assertEqual(action.view_mode, "list,kanban,form", "the web client opens the first kanban on a phone")
         views = self.env["ai.report"].get_views([(False, "kanban"), (False, "list"), (False, "form")])
         self.assertIn('name="data_date"', views["views"]["kanban"]["arch"])
         self.assertIn('name="action_open"', views["views"]["form"]["arch"])
@@ -1036,7 +1036,7 @@ class TestAiReportFrame(ReportCase):
         data_script, chart_script, renderer_script = page.xpath("//script")
         self.assertEqual((data_script.get("type"), data_script.get("id")), ("application/json", REPORT_DATA_ID))
         self.assertFalse(chart_script.get("src") or renderer_script.get("src"), "nothing loads from outside")
-        self.assertIn("Chart.js v4.3.0", chart_script.text)
+        self.assertIn("Chart.js v4.4.1", chart_script.text)
         self.assertIn("data-report-rendered", renderer_script.text)
         script_policy = next(part.strip() for part in csp.split(";") if part.strip().startswith("script-src"))
         self.assertEqual(
@@ -1087,7 +1087,7 @@ class TestAiReportFrame(ReportCase):
 
     def test_chart_js_source_is_odoo_s_chart_js_minified(self):
         source = chart_js_source()
-        self.assertTrue(source.startswith("/*!\n * Chart.js v4.3.0"), "the licence header stays")
+        self.assertTrue(source.startswith("/*!\n * Chart.js v4.4.1"), "the licence header stays")
         self.assertNotIn("</script", source)
         self.assertIn("Chart", source)
         with file_open(CHART_JS_PATH) as chart_file:

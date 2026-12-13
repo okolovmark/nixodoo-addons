@@ -19,8 +19,10 @@
 * Deleting a module from the module list, which Odoo refuses for a module
   installed or about to be, takes it off every task that held it.
 * The three stage rules are checked on the tasks of a write that names
-  their stage or their project. A stage recomputed for another reason is not
-  checked, nor is a sub-task that a write gives a new parent together with
+  their stage or their project. A stage or a project recomputed for another
+  reason is not checked: a sub-task that follows its parent enters the stage
+  Odoo gives it in the project of its parent, or of a new parent, unchecked.
+  Nor is a sub-task checked that a write gives a new parent together with
   that parent's project and the stage Odoo gives it there.
 * A module that writes a task's new project on its own, before the other
   values of the same write, runs the rules before the Resolution, the task
@@ -29,14 +31,10 @@
 * No rule is run when a stage gets marked or a project gets flagged, nor on
   the creation of the next task of a recurrence, in the first stage of its
   project or, when the project lists none, in the stage of the task it
-  repeats, so a task can sit in a marked stage without what the stage
-  requires: a Resolution, a pull request, a task type, an estimate or Actual
-  Hours. Such a task stops the duplication of its project until it gets it.
-* A duplicated project copies its closed tasks without a parent closed,
-  with their Actual Hours in a stage that requires them, and each copy gets
-  the time of the copy as its last stage update: such copies count again in
-  ``get_estimate_coefficient``, as the most recently closed tasks of their
-  assignees, while they are among the newest 30.
+  repeats, nor on the sub-tasks Odoo moves with their parent, so a task can
+  sit in a marked stage without what the stage requires: a Resolution, a
+  pull request, a task type, an estimate or Actual Hours. Such a task stops
+  the duplication of its project until it gets it.
 * The creation of the next task of a recurrence is told by a marker in the
   context of that creation: a task that an automated action creates inside
   it, on the creation of the next task, enters its stage unchecked too, and

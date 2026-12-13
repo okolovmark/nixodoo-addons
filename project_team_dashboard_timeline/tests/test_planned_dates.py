@@ -46,7 +46,7 @@ class TestPlannedDates(TransactionCase):
         self.assertEqual(len(arch.xpath("//field[@name='is_planned_from_subtasks'][not(ancestor::field)]")), 1)
 
     def _assert_list_shows_the_planned_dates_of_project_timeline_once(self):
-        arch = self._arch("project.view_task_tree2", "tree")
+        arch = self._arch("project.view_task_tree2", "list")
         for field_name in PLANNED_DATE_FIELDS:
             nodes = arch.xpath("//field[@name='%s']" % field_name)
             self.assertEqual(len(nodes), 1, field_name)

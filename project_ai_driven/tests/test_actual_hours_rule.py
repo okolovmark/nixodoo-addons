@@ -344,7 +344,7 @@ class TestActualHoursRule(ProjectAiDrivenCommon):
         self.task.user_ids = self.user_dev
         task = self.task.with_user(self.user_dev)
         with self.assertRaises(AccessError):
-            task.project_id.check_access_rule("read")
+            task.project_id.check_access("read")
 
         # read again as the user: what the test itself read is in a cache he shares
         self.env.invalidate_all()

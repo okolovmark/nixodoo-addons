@@ -94,8 +94,10 @@ class AiClaudeCase(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        # A key in the developer's environment must never reach Anthropic from a test.
-        cls.startClassPatcher(patch.dict(os.environ))
+        # A key in the developer's environment must never reach Anthropic from a test. Saved and put back by
+        # hand: Odoo 18's check of the model classes reads every active patch as an object's, a dict's breaks it.
+        environ = dict(os.environ)
+        cls.addClassCleanup(lambda: (os.environ.clear(), os.environ.update(environ)))
         os.environ.pop(KEY_ENV, None)
         icp = cls.env["ir.config_parameter"].sudo()
         icp.set_param(f"{PREFIX}.claude_models", "claude-haiku-5-5")

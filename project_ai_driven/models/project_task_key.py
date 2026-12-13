@@ -4,7 +4,8 @@ from odoo import api, fields, models
 
 _logger = logging.getLogger(__name__)
 
-TASK_URL = "/web#id=%s&view_type=form&model=project.task&action=%s"
+# the address of a task in Odoo 18's web client, in the tasks action
+TASK_URL = "/odoo/action-%s/%s"
 # A sub-task's project is computed from its parent and its displayed project.
 PROJECT_MOVING_FIELDS = ("project_id", "parent_id")
 # The context key under which a write leaves the keys of the tasks it moves to itself: core moves
@@ -52,7 +53,7 @@ class ProjectTask(models.Model):
     def _compute_url(self):
         action_id = self.env.ref("project.action_view_task").id
         for task in self:
-            task.url = TASK_URL % (task.id, action_id)
+            task.url = TASK_URL % (action_id, task.id)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -65,8 +66,8 @@ class ProjectTask(models.Model):
 
     def write(self, vals):
         """A task that changes project gets the next key of its new project, or loses its key
-        outside a project, and so does each sub-task that moves with it, as Odoo 17 moves the
-        sub-tasks that show no project of their own; a task written with its own project keeps its
+        outside a project, and so does each sub-task that moves with it, as Odoo 18 moves the
+        sub-tasks that follow their parent, archived ones too; a task written with its own project keeps its
         key, or gets one if it has none. Core moves those sub-tasks in a write of its own, nested
         in this one: their keys are left to this write, which numbers every moved task in id order.
         """
@@ -78,7 +79,7 @@ class ProjectTask(models.Model):
         # Sudo: core moves sub-tasks the writing user may not read.
         written_tasks = self.sudo()
         keyless_tasks = written_tasks.filtered(lambda record: not record.key) if "project_id" in vals else self.browse()
-        moving_tasks = written_tasks | written_tasks._get_all_subtasks()
+        moving_tasks = written_tasks | written_tasks.with_context(active_test=False)._get_all_subtasks()
         former_projects = {task: task.project_id for task in moving_tasks}
         keyed_here = self.with_context(**{KEYED_BY_OUTER_WRITE_KEY: KeyedByOuterWriteTaskIds(moving_tasks.ids)})
         result = super(ProjectTask, keyed_here).write(vals)

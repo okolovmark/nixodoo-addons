@@ -1,8 +1,10 @@
+import functools
 from datetime import timedelta
 
 from odoo import api, fields, models, tools
 from odoo.osv import expression
-from odoo.tools import date_utils
+from odoo.tools import SQL, date_utils
+from odoo.tools.query import Query
 
 MODES = [("project", "Project"), ("manager", "Manager"), ("department", "Department")]
 PERIODS = [("this_week", "This Week"), ("last_week", "Last Week"), ("this_month", "This Month")]
@@ -111,9 +113,26 @@ class ProjectTeamBoard(models.Model):
         # not an ir.rule: an ir.rule traverses project_id as superuser, past the project's own rules
         expression.expression(self._get_openable_domain(), self.sudo(), self._table, query)
 
-    def _filter_access_rules_python(self, operation):
-        # check_access_rule evaluates the ir.rules in Python, which do not hold the openable rows
-        return self._filter_access_rules(operation)
+    def _check_access(self, operation):
+        """The rules apply by SQL here, as a search applies them: filtered_domain, which Odoo 18 checks the
+        access of records with, does not hold the openable rows."""
+        if self.env.su or not any(self._ids):
+            return super()._check_access(operation)
+        refusal = super(ProjectTeamBoard, self.browse())._check_access(operation)
+        if refusal:
+            # the access rights of the model refuse them all
+            return self, refusal[1]
+        query = Query(self.env, self._table, self._table_sql)
+        self._apply_ir_rules(query, operation)
+        if not query.where_clause:
+            return None
+        record_ids = tuple(record_id for record_id in self._ids if record_id)
+        query.add_where(SQL("%s IN %s", SQL.identifier(self._table, "id"), record_ids))
+        allowed_ids = {row[0] for row in self.env.execute_query(query.select())}
+        forbidden = self.browse([record_id for record_id in record_ids if record_id not in allowed_ids])
+        if not forbidden:
+            return None
+        return forbidden, functools.partial(self.env["ir.rule"]._make_access_error, operation, forbidden)
 
     def _get_query(self):
         period_values = ", ".join(
@@ -148,9 +167,7 @@ class ProjectTeamBoard(models.Model):
             [
                 expression.AND([[("mode", "=", mode)], get_subject_domain()])
                 for mode, get_subject_domain in subject_domain_getters.items()
-                if all(
-                    self.env[model].check_access_rights("read", raise_exception=False) for model in SCREEN_MODELS[mode]
-                )
+                if all(self.env[model].browse().has_access("read") for model in SCREEN_MODELS[mode])
             ]
         )
 

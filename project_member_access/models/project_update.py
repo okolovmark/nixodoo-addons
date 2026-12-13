@@ -8,7 +8,7 @@ class ProjectUpdate(models.Model):
         result = super().write(vals)
         if "project_id" in vals:
             # the write rules were checked on the project the update leaves
-            self.check_access_rule("write")
+            self.check_access("write")
         return result
 
     def _notify_get_recipients(self, message, msg_vals, **kwargs):

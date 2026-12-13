@@ -65,7 +65,7 @@ PASSED_SUB_VIEW_ARCH = (
 OTHER_SUB_VIEW_ARCH = (
     "<data>"
     '<xpath expr="//page[1]" position="before">'
-    '<page string="Checklist"><field name="checklist_item_ids"><tree><field name="passed"/></tree></field></page>'
+    '<page string="Checklist"><field name="checklist_item_ids"><list><field name="passed"/></list></field></page>'
     "</xpath>"
     "</data>"
 )
@@ -85,7 +85,7 @@ KEPT_QUESTION_PAGE_FIELDS = ["solution"]
 SUB_VIEW_ARCH = (
     "<data>"
     '<xpath expr="//page[2]" position="after">'
-    '<page string="Test Cases"><field name="testcase_ids"><tree><field name="tester_id"/></tree></field></page>'
+    '<page string="Test Cases"><field name="testcase_ids"><list><field name="tester_id"/></list></field></page>'
     "</xpath>"
     "</data>"
 )
@@ -98,15 +98,15 @@ OLD_BUTTONS = "".join(
 OLD_BUTTONS_ARCH = (
     "<data>"
     '<xpath expr="//page[2]" position="after">'
-    '<page string="%(cases)s"><field name="testcase_ids"><tree><field name="name"/>'
+    '<page string="%(cases)s"><field name="testcase_ids"><list><field name="name"/>'
     + OLD_BUTTONS
     + '<button name="action_set_passed" type="object" icon="fa-check" title="Passed"/>'
-    "</tree></field></page>"
+    "</list></field></page>"
     "</xpath>"
     '<xpath expr="//page[1]" position="before">'
-    '<page string="%(checklist)s"><field name="checklist_item_ids"><tree><field name="name"/>'
+    '<page string="%(checklist)s"><field name="checklist_item_ids"><list><field name="name"/>'
     + OLD_BUTTONS
-    + "</tree></field></page>"
+    + "</list></field></page>"
     "</xpath>"
     "</data>"
 )
@@ -129,7 +129,7 @@ NESTED_BUTTONS_ARCH = (
     '<xpath expr="//page[2]" position="after">'
     '<field name="testcase_ids"><form>'
     '<button name="change_state_done" type="object"/>'
-    '<field name="attachment_ids"><tree><button name="change_state_todo" type="object"/></tree></field>'
+    '<field name="attachment_ids"><list><button name="change_state_todo" type="object"/></list></field>'
     "</form></field>"
     "</xpath>"
     "</data>"
@@ -1144,7 +1144,7 @@ class TestRenameExternalIds(TransactionCase):
     @classmethod
     def _create_view(cls, module_name):
         return cls.env["ir.ui.view"].create(
-            {"name": "%s.view" % module_name, "model": "project.task", "arch": "<tree><field name='name'/></tree>"},
+            {"name": "%s.view" % module_name, "model": "project.task", "arch": "<list><field name='name'/></list>"},
         )
 
     def _rows(self, record_ids):
