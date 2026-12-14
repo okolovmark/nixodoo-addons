@@ -198,10 +198,13 @@ Steps to execute, Expected results and a **Kind**:
 A scenario names only an installed module (installed, to upgrade or to
 remove); a module uninstalled later stays on it, and a module that a
 scenario names, archived ones included, cannot be deleted. A scenario
-retires by archiving.
+retires by archiving. Deleting a scenario, or its task or project,
+deletes its results too, and is refused while one of them is on a task
+the user cannot change: archive instead.
 
 Each run of a scenario on a task leaves one result, one per scenario and
-task: a later run updates it. A result has:
+task: a later run updates it. A result names only a scenario its writer
+can read. A result has:
 
 * **Status**: Not run (the default), Passed, Failed, Waiting or Disputed,
   meaning what they mean on a test case. Passed, Failed and Disputed stamp

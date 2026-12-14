@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from markupsafe import escape
 
 from odoo import Command, _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.osv import expression
 from odoo.tools.misc import clean_context
 
@@ -434,6 +434,30 @@ class ProjectTask(models.Model):
         moved_tasks._apply_estimate_rule()
         moved_tasks._apply_actual_hours_rule()
         return result
+
+    # at_uninstall: a client can send the uninstall flag in its context; a real uninstall runs as superuser,
+    # which the check lets through
+    @api.ondelete(at_uninstall=True)
+    def _unlink_except_undeletable_holdout_results(self):
+        """A task's scenarios go with it, and with them their results on other tasks."""
+        if self.env.su:
+            return
+        # every scenario the database deletes with the tasks, whatever the caller's reads left in the cache
+        scenarios = (
+            self.env["project.holdout.scenario"]
+            .sudo()
+            .with_context(active_test=False)
+            .search([("task_id", "in", self.ids)])
+        )
+        blocking = scenarios.with_env(self.env)._filter_undeletable_results()
+        if blocking:
+            raise AccessError(
+                _(
+                    "Tasks whose holdout scenarios have results on tasks you cannot change cannot be deleted:"
+                    " archive them instead. Tasks: %s"
+                )
+                % ", ".join(blocking.task_id.mapped("display_name"))
+            )
 
     def copy(self, default=None):
         task = super().copy(self._with_closing_values(default))

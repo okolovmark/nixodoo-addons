@@ -11,6 +11,8 @@ from odoo.modules.neutralize import get_neutralization_queries
 from odoo.tests.common import tagged
 from odoo.tools import mute_logger
 
+from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
+
 from .common import ProjectAiDrivenCommon
 
 MODULE = "project_ai_driven"
@@ -360,6 +362,129 @@ class TestHoldoutAccess(HoldoutCommon):
                 with self.assertRaises(AccessError):
                     hidden_record.with_user(self.user_dev).unlink()
                 self.assertTrue(hidden_record.exists())
+
+    def test_a_scenario_with_results_the_user_cannot_delete_is_archived_not_deleted(self):
+        library_scenario = self._new_scenario(
+            name="Library of the visible bug task", kind="library", module_id=self.module.id
+        )
+        own_result = self._new_result(library_scenario)
+        hidden_result = self.Result.create({"scenario_id": library_scenario.id, "task_id": self.hidden_task.id})
+        scenario_as_dev = library_scenario.with_user(self.user_dev)
+        # a cold cache: the 16.0 cache is shared across users, and a result_ids read as the user holds only what it sees
+        self.env.invalidate_all()
+        with self.assertRaisesRegex(
+            AccessError, "Holdout scenarios with results .* Scenarios: Library of the visible bug task$"
+        ):
+            scenario_as_dev.unlink()
+        self.assertTrue(library_scenario.exists())
+        self.assertEqual((own_result | hidden_result).exists(), own_result | hidden_result)
+        with self.assertRaisesRegex(AccessError, "Holdout scenarios with results"):
+            scenario_as_dev.with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        scenario_as_dev.write({"active": False})
+        self.assertFalse(library_scenario.active)
+        # a warm cache: the user's read of the results holds only the ones it sees
+        self.assertEqual(scenario_as_dev.result_ids, own_result)
+        with self.assertRaisesRegex(
+            AccessError, "Holdout scenarios with results .* Scenarios: Library of the visible bug task$"
+        ):
+            scenario_as_dev.unlink()
+        library_scenario.unlink()
+        self.assertFalse(library_scenario.exists())
+        self.assertFalse((own_result | hidden_result).exists())
+
+    def test_a_scenario_whose_results_the_user_can_delete_goes_with_them(self):
+        self.visible_scenario.with_user(self.user_dev).unlink()
+        self.assertFalse(self.visible_scenario.exists())
+        self.assertFalse(self.visible_result.exists())
+        other_task = self.env["project.task"].create({"name": "Other Task", "project_id": self.project.id})
+        library_scenario = self._new_scenario(name="Library of the task", kind="library", module_id=self.module.id)
+        other_result = self.Result.create({"scenario_id": library_scenario.id, "task_id": other_task.id})
+        self.env.invalidate_all()
+        library_scenario.with_user(self.user_dev).unlink()
+        self.assertFalse(library_scenario.exists())
+        self.assertFalse(other_result.exists())
+
+    def test_a_user_who_cannot_delete_a_task_or_scenario_learns_nothing_of_its_scenarios(self):
+        for record in (self.hidden_task, self.hidden_scenario):
+            with self.subTest(model=record._name):
+                self.env.invalidate_all()
+                with self.assertRaises(AccessError) as caught:
+                    record.with_user(self.user_dev).unlink()
+                self.assertNotIn(self.hidden_scenario.name, str(caught.exception))
+                self.assertNotIn("archive", str(caught.exception))
+
+    def test_a_bug_task_whose_library_scenario_ran_on_a_task_the_user_cannot_read_is_not_deleted(self):
+        bug_task = self.env["project.task"].create({"name": "Bug Task", "project_id": self.project.id})
+        library_scenario = self.Scenario.create(
+            {"name": "Library of the bug task", "task_id": bug_task.id, "kind": "library", "module_id": self.module.id}
+        )
+        hidden_result = self.Result.create({"scenario_id": library_scenario.id, "task_id": self.hidden_task.id})
+        # archived, it still goes with its task
+        library_scenario.active = False
+        self.env.invalidate_all()
+        with self.assertRaisesRegex(AccessError, "Tasks whose holdout scenarios"):
+            bug_task.with_user(self.user_dev).with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        with self.assertRaisesRegex(AccessError, "Tasks whose holdout scenarios .* Tasks: .*Bug Task$"):
+            bug_task.with_user(self.user_dev).unlink()
+        self.assertTrue(bug_task.exists())
+        self.assertTrue(library_scenario.exists())
+        self.assertTrue(hidden_result.exists())
+        hidden_result.unlink()
+        bug_task.with_user(self.user_dev).unlink()
+        self.assertFalse(bug_task.exists())
+        self.assertFalse(library_scenario.exists())
+
+    def test_a_result_names_only_a_scenario_its_writer_can_read(self):
+        Result = self.Result.with_user(self.user_dev)
+        with self.assertRaises(AccessError):
+            Result.create({"scenario_id": self.hidden_scenario.id, "task_id": self.task.id})
+        with self.assertRaises(AccessError):
+            Result.with_context(default_scenario_id=self.hidden_scenario.id).create({"task_id": self.task.id})
+        with self.assertRaises(AccessError):
+            self.visible_result.with_user(self.user_dev).write({"scenario_id": self.hidden_scenario.id})
+        other_scenario = self._new_scenario(name="Another visible scenario")
+        self.visible_result.with_user(self.user_dev).write({"scenario_id": other_scenario.id})
+        self.assertEqual(self.visible_result.scenario_id, other_scenario)
+
+    def test_a_refused_result_names_no_scenario_its_writer_cannot_read(self):
+        case_elsewhere = self.Testcase.create({"name": "Elsewhere", "task_id": self.hidden_task.id})
+        Result = self.Result.with_user(self.user_dev)
+        for label, refused in (
+            (
+                "create",
+                lambda: Result.create(
+                    {"scenario_id": self.hidden_scenario.id, "task_id": self.task.id, "testcase_id": case_elsewhere.id}
+                ),
+            ),
+            (
+                "create with a default",
+                lambda: Result.with_context(default_scenario_id=self.hidden_scenario.id).create(
+                    {"task_id": self.task.id, "testcase_id": case_elsewhere.id}
+                ),
+            ),
+            (
+                "write",
+                lambda: self.visible_result.with_user(self.user_dev).write(
+                    {"scenario_id": self.hidden_scenario.id, "testcase_id": case_elsewhere.id}
+                ),
+            ),
+        ):
+            with self.subTest(label), self.assertRaises(AccessError) as caught:
+                refused()
+            self.assertNotIn(self.hidden_scenario.name, str(caught.exception))
+
+    def test_a_result_of_a_scenario_its_writer_cannot_read_is_written_if_it_stays_on_it(self):
+        library_scenario = self.Scenario.create(
+            {
+                "name": "Library of the hidden bug task",
+                "task_id": self.hidden_task.id,
+                "kind": "library",
+                "module_id": self.module.id,
+            }
+        )
+        result = self._new_result(library_scenario, state="failed")
+        result.with_user(self.user_dev).write({"label": "real_bug", "scenario_id": library_scenario.id})
+        self.assertEqual(result.label, "real_bug")
 
     def test_the_result_of_a_library_scenario_is_named_for_a_reader_of_its_task_only(self):
         library_scenario = self.Scenario.create(
