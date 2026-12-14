@@ -35,6 +35,7 @@ Rejected: encrypting the scenarios. The agents share one system user and one Odo
 **Consequences.**
 
 - In Odoo, a user who can read a task reads its scenarios; keeping them from the developing session rests on the agent tooling's gate.
+  - 2026-12-14: from 16.0.2.34.1 deleting a scenario, or its task, needs the right to delete each of its results, those on tasks the user cannot read included: the database would delete them with it. Archiving keeps them.
 - A copy of the database has no scenario and no result: a test on it creates its own.
 - A test case that a result names stays on the task of that result, and a module that a scenario names stays in the module list.
 - A task copy takes no scenario and no result, and its copied test cases are not From holdout.
