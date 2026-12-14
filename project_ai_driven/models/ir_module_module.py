@@ -1,4 +1,6 @@
-from odoo import api, models
+from odoo import _, api, models
+from odoo.exceptions import UserError
+from odoo.tools import table_exists
 
 
 class IrModuleModule(models.Model):
@@ -7,6 +9,21 @@ class IrModuleModule(models.Model):
     @api.depends_context("module_technical_name")
     def _compute_display_name(self):
         return super()._compute_display_name()
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_holdout_module(self):
+        """A module that holdout scenarios name, archived ones included, is not deleted."""
+        Scenario = self.env["project.holdout.scenario"]
+        # base_import_module deletes modules uninstalled with this one after their tables are dropped.
+        if not table_exists(self.env.cr, Scenario._table):
+            return
+        # Sudo: a deleter of modules need not read the tasks of the scenarios.
+        scenarios = Scenario.sudo().with_context(active_test=False).search([("module_id", "in", self.ids)])
+        if scenarios:
+            raise UserError(
+                _("Holdout scenarios name these modules, which cannot be deleted: %s")
+                % ", ".join(sorted(scenarios.module_id.mapped("name")))
+            )
 
     def name_get(self):
         """The technical name under the context key module_technical_name: a task names its modules by it."""
