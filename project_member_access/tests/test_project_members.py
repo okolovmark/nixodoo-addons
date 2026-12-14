@@ -8,6 +8,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests.common import tagged
 from odoo.tools import mute_logger
 
+from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
+
 from ..models.project_project import ROLE_USER_FIELDS
 from .common import PROJECT_USER, MemberAccessCommon
 
@@ -32,9 +34,17 @@ class TestProjectMembers(MemberAccessCommon):
         with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before removing them"):
             self.admin_row.unlink()
         with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before removing them"):
+            self.admin_row.with_user(self.admin).with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before removing them"):
+            self.admin_row.with_user(self.admin).sudo().with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before removing them"):
             self.private_project.write({"member_ids": [Command.delete(self.admin_row.id)]})
         with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before lowering theirs"):
             self.admin_row.role = "editor"
+
+    def test_an_uninstall_removes_the_last_admin(self):
+        self.admin_row.with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        self.assertFalse(self.admin_row.exists())
 
     def test_an_archived_admin_is_not_another_admin(self):
         archived_user = self._create_user("archived", PROJECT_USER)

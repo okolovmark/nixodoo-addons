@@ -2,6 +2,8 @@ from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests.common import Form, tagged
 
+from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
+
 from .common import DecisionRecordCommon
 
 SUPERSEDED_READ_ONLY = "A superseded decision record cannot be changed. Create a new record instead."
@@ -188,6 +190,20 @@ class TestDecisionRecordStates(DecisionRecordCommon):
             with self.subTest(state=record.state), self.assertRaises(UserError) as refusal:
                 record.with_user(self.manager).unlink()
             self.assertIn("only a Draft decision record can", refusal.exception.args[0])
+            with self.subTest(state=record.state, context="uninstall flag"), self.assertRaises(UserError) as refusal:
+                record.with_user(self.manager).with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+            self.assertIn("only a Draft decision record can", refusal.exception.args[0])
+            with (
+                self.subTest(state=record.state, context="uninstall flag in sudo"),
+                self.assertRaises(UserError) as refusal,
+            ):
+                record.with_user(self.manager).sudo().with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+            self.assertIn("only a Draft decision record can", refusal.exception.args[0])
+
+    def test_an_uninstall_deletes_an_accepted_record(self):
+        accepted = self._create_record(state="accepted")
+        accepted.with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        self.assertFalse(accepted.exists())
 
     def test_key_of_deleted_draft_never_reissued(self):
         draft = self._create_record(user=self.user_dev)

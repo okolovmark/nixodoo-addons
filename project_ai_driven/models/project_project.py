@@ -87,7 +87,9 @@ class ProjectProject(models.Model):
             self.filtered("active")._ensure_develops_this_odoo_project_kept()
         return super().write(vals)
 
-    @api.ondelete(at_uninstall=False)
+    # at_uninstall: a client can send the uninstall flag in its context; a real uninstall runs as superuser,
+    # which the check lets through
+    @api.ondelete(at_uninstall=True)
     def _unlink_except_develops_this_odoo(self):
         self._ensure_develops_this_odoo_project_kept()
 

@@ -1,5 +1,7 @@
-from odoo import _, api, fields, models
+from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
+
+from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
 
 ROLES = [("reader", "Reader"), ("contributor", "Contributor"), ("editor", "Editor"), ("admin", "Admin")]
 ROLE_RANKS = {role: rank for rank, (role, _label) in enumerate(ROLES)}
@@ -56,8 +58,12 @@ class ProjectMember(models.Model):
             )
         return super().write(vals)
 
-    @api.ondelete(at_uninstall=False)
+    # at_uninstall: a client can send the uninstall flag in its context; only a real uninstall, run as
+    # the superuser (not sudo, which keeps the caller's context), skips the check
+    @api.ondelete(at_uninstall=True)
     def _unlink_except_last_admin(self):
+        if self.env.uid == SUPERUSER_ID and self.env.context.get(MODULE_UNINSTALL_FLAG):
+            return
         self._ensure_other_admin(
             _("%(user)s is the last Admin of %(project)s: give another member the Admin role before removing them.")
         )
