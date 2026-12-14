@@ -5,6 +5,8 @@ from odoo import Command
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests.common import tagged
 
+from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
+
 from .common import ROLE_LOGINS, MemberAccessCommon
 
 PULL_REQUEST_URL = "https://example.com/org/repo/pull/1"
@@ -152,6 +154,8 @@ class TestMemberChecks(MemberAccessCommon):
             Stage.create({"name": "Review", "project_ids": [Command.link(self.private_project.id)]})
         with self.assertRefused(AccessError, "Only an Admin of"):
             self.stage_done.with_user(self.manager).unlink()
+        with self.assertRefused(AccessError, "Only an Admin of"):
+            self.stage_done.with_user(self.manager).with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
         self.env["project.member"].create(
             {"project_id": self.public_project.id, "user_id": self.manager.id, "role": "admin"}
         )
