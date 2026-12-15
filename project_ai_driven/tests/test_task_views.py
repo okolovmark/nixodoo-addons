@@ -41,6 +41,18 @@ class TestTaskViews(TransactionCase):
         """Return the view node belongs to: a list inside a form reads its own fields."""
         return next(node.iterancestors(*VIEW_TAGS))
 
+    def test_a_list_hides_the_column_of_a_field_it_never_shows(self):
+        """invisible on a field of a list hides only its cells from Odoo 17 on: column_invisible hides the column."""
+        view_data = self.env["ir.model.data"].search([("module", "=", MODULE), ("model", "=", "ir.ui.view")])
+        self.assertTrue(view_data)
+        shown_columns = [
+            "%s: %s" % (view.xml_id, field.get("name"))
+            for view in self.env["ir.ui.view"].browse(view_data.mapped("res_id"))
+            for field in etree.fromstring(view.arch_db).xpath("//tree//field | //list//field")
+            if field.get("invisible") in ("1", "True")
+        ]
+        self.assertEqual(shown_columns, [])
+
     def test_star_is_hidden_on_tasks_of_flagged_projects(self):
         for xmlid, star_count in STAR_COUNTS.items():
             arch = self._combined_arch(xmlid)

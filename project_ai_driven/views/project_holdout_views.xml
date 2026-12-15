@@ -221,7 +221,7 @@
                 <field name="module_id" />
                 <field name="task_id" />
                 <field name="project_id" optional="hide" />
-                <field name="active" invisible="1" />
+                <field name="active" column_invisible="True" />
             </tree>
         </field>
     </record>
