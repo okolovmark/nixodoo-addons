@@ -34,10 +34,21 @@
   in its stages. The duplicate of a project copies each task in its stage,
   with its Actual Hours where that stage requires them, so it is refused
   only where a task sits in such a stage without them.
-* Checklist items, question rows, session rows and test cases are managed
-  by **Project / User**, each only by a user who can read its task. The
-  Checklist, Test Cases, Technical Solution and Sessions tabs are hidden
-  from users without that group.
+* Checklist items, question rows, session rows, test cases, holdout
+  scenarios and holdout results are managed by **Project / User**, each
+  only by a user who can read its task. The Checklist, Test Cases, Holdout
+  Scenarios, Technical Solution and Sessions tabs are hidden from users
+  without that group.
+* Judge runs are read, created, changed and deleted by every
+  **Project / User**, whatever tasks they name.
+* Over a connector, which agents reach holdout scenarios and results is set
+  in the agent tooling, not in this module: in Odoo, every project user who
+  can read a task reads its scenarios.
+* The system parameter ``project_ai_driven.holdout_scenarios_block`` is read
+  by the agent tooling, not by this module. Set to ``True``, failed holdout
+  scenarios block a pipeline's QC gate; unset, they are advice.
+  ``blocking_bar_met`` of the acceptance metric tells when the labelled
+  failures reach the bar for it.
 * The completion and the card summaries a task takes from its checklist
   items and test cases are read by **Project / User** only, as the lines
   are: the task cards of a user without that group leave them out, and so
