@@ -68,11 +68,26 @@ class ProjectHoldoutResult(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        # before the constraints, whose messages name the scenarios; a default's too
+        missing = any("scenario_id" not in vals for vals in vals_list)
+        default = self.default_get(["scenario_id"]).get("scenario_id") if missing else False
+        self._check_scenarios_readable([vals.get("scenario_id", default) for vals in vals_list])
         return super().create([self._with_not_run_unstamped(vals) for vals in vals_list])
 
     def write(self, vals):
         check_task_line_move(self, vals)
+        # a result that stays on its scenario keeps it, whoever reads that scenario
+        if vals.get("scenario_id") and any(record.scenario_id.id != vals["scenario_id"] for record in self):
+            self._check_scenarios_readable([vals["scenario_id"]])
         return super().write(self._with_not_run_unstamped(vals))
+
+    @api.model
+    def _check_scenarios_readable(self, scenario_ids):
+        """A result names a scenario its writer can read: core checks no many2one's target, and the
+        result's name and its scenario's delete would reveal or follow a scenario its writer cannot read."""
+        self.env["project.holdout.scenario"].browse(
+            [scenario_id for scenario_id in scenario_ids if scenario_id]
+        ).check_access("read")
 
     def _with_not_run_unstamped(self, vals):
         """vals with a Not run given taking the verification back, whatever vals give, as on test cases."""

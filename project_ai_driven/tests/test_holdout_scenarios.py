@@ -426,6 +426,58 @@ class TestHoldoutAccess(HoldoutCommon):
         self.assertFalse(bug_task.exists())
         self.assertFalse(library_scenario.exists())
 
+    def test_a_result_names_only_a_scenario_its_writer_can_read(self):
+        Result = self.Result.with_user(self.user_dev)
+        with self.assertRaises(AccessError):
+            Result.create({"scenario_id": self.hidden_scenario.id, "task_id": self.task.id})
+        with self.assertRaises(AccessError):
+            Result.with_context(default_scenario_id=self.hidden_scenario.id).create({"task_id": self.task.id})
+        with self.assertRaises(AccessError):
+            self.visible_result.with_user(self.user_dev).write({"scenario_id": self.hidden_scenario.id})
+        other_scenario = self._new_scenario(name="Another visible scenario")
+        self.visible_result.with_user(self.user_dev).write({"scenario_id": other_scenario.id})
+        self.assertEqual(self.visible_result.scenario_id, other_scenario)
+
+    def test_a_refused_result_names_no_scenario_its_writer_cannot_read(self):
+        case_elsewhere = self.Testcase.create({"name": "Elsewhere", "task_id": self.hidden_task.id})
+        Result = self.Result.with_user(self.user_dev)
+        for label, refused in (
+            (
+                "create",
+                lambda: Result.create(
+                    {"scenario_id": self.hidden_scenario.id, "task_id": self.task.id, "testcase_id": case_elsewhere.id}
+                ),
+            ),
+            (
+                "create with a default",
+                lambda: Result.with_context(default_scenario_id=self.hidden_scenario.id).create(
+                    {"task_id": self.task.id, "testcase_id": case_elsewhere.id}
+                ),
+            ),
+            (
+                "write",
+                lambda: self.visible_result.with_user(self.user_dev).write(
+                    {"scenario_id": self.hidden_scenario.id, "testcase_id": case_elsewhere.id}
+                ),
+            ),
+        ):
+            with self.subTest(label), self.assertRaises(AccessError) as caught:
+                refused()
+            self.assertNotIn(self.hidden_scenario.name, str(caught.exception))
+
+    def test_a_result_of_a_scenario_its_writer_cannot_read_is_written_if_it_stays_on_it(self):
+        library_scenario = self.Scenario.create(
+            {
+                "name": "Library of the hidden bug task",
+                "task_id": self.hidden_task.id,
+                "kind": "library",
+                "module_id": self.module.id,
+            }
+        )
+        result = self._new_result(library_scenario, state="failed")
+        result.with_user(self.user_dev).write({"label": "real_bug", "scenario_id": library_scenario.id})
+        self.assertEqual(result.label, "real_bug")
+
     def test_the_result_of_a_library_scenario_is_named_for_a_reader_of_its_task_only(self):
         library_scenario = self.Scenario.create(
             {
