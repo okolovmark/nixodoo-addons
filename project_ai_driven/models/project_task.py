@@ -465,6 +465,28 @@ class ProjectTask(models.Model):
         return result
 
     @api.ondelete(at_uninstall=False)
+    def _unlink_except_undeletable_holdout_results(self):
+        """A task's scenarios go with it, and with them their results on other tasks."""
+        if self.env.su:
+            return
+        # every scenario the database deletes with the tasks, whatever the caller's reads left in the cache
+        scenarios = (
+            self.env["project.holdout.scenario"]
+            .sudo()
+            .with_context(active_test=False)
+            .search([("task_id", "in", self.ids)])
+        )
+        blocking = scenarios.with_env(self.env)._filter_undeletable_results()
+        if blocking:
+            raise AccessError(
+                self.env._(
+                    "Tasks whose holdout scenarios have results on tasks you cannot change cannot be deleted:"
+                    " archive them instead. Tasks: %s",
+                    ", ".join(blocking.task_id.mapped("display_name")),
+                )
+            )
+
+    @api.ondelete(at_uninstall=False)
     def _unlink_image_rows(self):
         """Delete the rows of the tasks through the ORM, which deletes the attachments of their images: the
         database cascade would leave them. It runs on the tasks core deletes, sub-tasks included, after its

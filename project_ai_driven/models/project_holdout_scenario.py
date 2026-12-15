@@ -1,5 +1,5 @@
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 from .project_module_mixin import INSTALLED_MODULE_STATES
 from .task_line import check_task_line_move
@@ -61,6 +61,32 @@ class ProjectHoldoutScenario(models.Model):
         result = super().write(vals)
         self._check_modules_installed(added_module)
         return result
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_undeletable_results(self):
+        """Core checks the caller's access to the scenarios first: the message names readable ones only."""
+        blocking = self._filter_undeletable_results()
+        if blocking:
+            raise AccessError(
+                self.env._(
+                    "Holdout scenarios with results on tasks you cannot change cannot be deleted:"
+                    " archive them instead. Scenarios: %s",
+                    ", ".join(blocking.mapped("name")),
+                )
+            )
+
+    def _filter_undeletable_results(self):
+        """The scenarios with a result the caller may not delete.
+
+        The database deletes a scenario's results with it, past their access rows: a library
+        scenario's results on tasks the caller cannot read included.
+        """
+        if self.env.su:
+            return self.browse()
+        # a search, not result_ids: the cache shares that list with the caller's reads, filtered by its access
+        results = self.env["project.holdout.result"].sudo().search([("scenario_id", "in", self.ids)]).with_env(self.env)
+        undeletable = results - results._filtered_access("unlink")
+        return self & undeletable.sudo().scenario_id
 
     def _get_added_module(self, vals):
         """The module vals give, where a scenario written does not name it yet."""
