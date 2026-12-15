@@ -181,6 +181,42 @@
         <field name="perm_create" eval="True" />
         <field name="perm_unlink" eval="True" />
     </record>
+    <record id="project_holdout_scenario_rule_member_access_read" model="ir.rule">
+        <field name="name">Holdout Scenario: member access, read (all users)</field>
+        <field name="model_id" ref="project_ai_driven.model_project_holdout_scenario" />
+        <field name="domain_force">user._project_member_access_domain('project.holdout.scenario', 'read')</field>
+        <field name="perm_read" eval="True" />
+        <field name="perm_write" eval="False" />
+        <field name="perm_create" eval="False" />
+        <field name="perm_unlink" eval="False" />
+    </record>
+    <record id="project_holdout_scenario_rule_member_access_write" model="ir.rule">
+        <field name="name">Holdout Scenario: member access, write, create, unlink (all users)</field>
+        <field name="model_id" ref="project_ai_driven.model_project_holdout_scenario" />
+        <field name="domain_force">user._project_member_access_domain('project.holdout.scenario', 'write')</field>
+        <field name="perm_read" eval="False" />
+        <field name="perm_write" eval="True" />
+        <field name="perm_create" eval="True" />
+        <field name="perm_unlink" eval="True" />
+    </record>
+    <record id="project_holdout_result_rule_member_access_read" model="ir.rule">
+        <field name="name">Holdout Result: member access, read (all users)</field>
+        <field name="model_id" ref="project_ai_driven.model_project_holdout_result" />
+        <field name="domain_force">user._project_member_access_domain('project.holdout.result', 'read')</field>
+        <field name="perm_read" eval="True" />
+        <field name="perm_write" eval="False" />
+        <field name="perm_create" eval="False" />
+        <field name="perm_unlink" eval="False" />
+    </record>
+    <record id="project_holdout_result_rule_member_access_write" model="ir.rule">
+        <field name="name">Holdout Result: member access, write, create, unlink (all users)</field>
+        <field name="model_id" ref="project_ai_driven.model_project_holdout_result" />
+        <field name="domain_force">user._project_member_access_domain('project.holdout.result', 'write')</field>
+        <field name="perm_read" eval="False" />
+        <field name="perm_write" eval="True" />
+        <field name="perm_create" eval="True" />
+        <field name="perm_unlink" eval="True" />
+    </record>
     <record id="project_pull_request_rule_member_access_read" model="ir.rule">
         <field name="name">Pull Request: member access, read (all users)</field>
         <field name="model_id" ref="project_ai_driven.model_project_pull_request" />
