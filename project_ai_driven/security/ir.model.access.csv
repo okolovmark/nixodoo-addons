@@ -7,3 +7,6 @@ access_project_pull_request_internal,project.pull.request.internal,model_project
 access_project_pull_request_user,project.pull.request.user,model_project_pull_request,project.group_project_user,1,1,1,0
 access_project_task_stage_log_system,project.task.stage.log.system,model_project_task_stage_log,base.group_system,1,0,0,0
 access_ir_module_module_project_user,ir.module.module.project.user,base.model_ir_module_module,project.group_project_user,1,0,0,0
+access_project_holdout_scenario,project.holdout.scenario,model_project_holdout_scenario,project.group_project_user,1,1,1,1
+access_project_holdout_result,project.holdout.result,model_project_holdout_result,project.group_project_user,1,1,1,1
+access_project_judge_run,project.judge.run,model_project_judge_run,project.group_project_user,1,1,1,1

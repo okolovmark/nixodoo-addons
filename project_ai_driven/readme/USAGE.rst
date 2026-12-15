@@ -25,9 +25,13 @@ On the task form:
   give each case its result with the icons of its row; a row offers the
   states other than its own (Passed, Failed, Not run, Waiting, Not
   applicable). **Verified by** and **Verified on** show who gave the last
-  Passed or Failed. On a phone the tab shows cards with the same buttons.
-  Set **Verification** to Automated test or Demo, and the **Automated test
-  reference**, on the form of the case.
+  Passed, Failed or Disputed. On a phone the tab shows cards with the same
+  buttons. Set **Verification** to Judge, Automated test or Demo, and the
+  **Automated test reference**, on the form of the case.
+* *Holdout Scenarios* tab (project users), after *Test Cases*: the task's
+  scenarios with their kind and module, archived ones greyed, and the
+  toggle that archives one; then the task's results with their status,
+  label, test case and Verified on. Cards on a phone.
 * *Technical Solution* tab (AI-driven projects): the **Questions** list,
   then the **Solution**. Add a row per question, with its round and the user
   it is addressed to, and drag the rows into order. Give a row its answer and
@@ -90,6 +94,23 @@ phone. Filter on Not run or Failed, group by project, task, status or
 verification. The header of a case's form
 gives it its result with the same buttons, next to its status bar: Not run,
 Passed and Failed, and the status of the case when it is another.
+
+**Project > Holdout Scenarios** lists the scenarios of the tasks you can
+read: a list, cards on a phone. Filter on Task scenarios, Module library or
+Archived, group by kind, module, project or task. A library scenario needs
+its **Module**, picked among the installed ones.
+
+**Project > Holdout Results** opens on the results Failed and not labelled.
+To label one, open it, read its scenario and its **Comments**, and set
+**Label**: Real bug when the scenario caught a defect, Invented requirement
+when it asks for what the task does not require. The label stays on the
+result in later runs. Filter on Failed or Disputed, group by status, label,
+kind, module or task. The status bar of a result sets Not run, Passed or
+Failed; its scenario and task are fixed once it is saved.
+
+**Project > Judge Runs** lists the runs of the acceptance judge, the newest
+first: a list, cards on a phone. Filter on First of its round, group by
+week.
 
 **Project > Pull Requests** lists the pull requests of all tasks, the newest
 first: a list, cards on a phone. Search by URL, repository or task, filter
@@ -206,14 +227,61 @@ error. It reads the sessions of a task from ``session_ids``.
 
 A tool that gives test case results over RPC writes ``state`` on
 ``project.task.testcase``, and reads the result from it: ``not_run``,
-``passed``, ``failed``, ``waiting`` or ``not_applicable``. A create or write
-of ``passed`` or ``failed``, a create that takes one from ``default_state``
-in the context included, fills ``verified_by_id`` and ``verified_on``
-unless it sends them. It sends ``verification_kind`` (``manual``,
-``automated`` or ``demo``) and ``test_reference`` with the result: only the
-buttons set ``manual`` by themselves. ``not_run`` clears ``verified_by_id``,
-``verified_on`` and ``verification_kind``, also when the call sends them: a
-case prepared with its ``verification_kind`` is created without ``state``.
+``passed``, ``failed``, ``waiting``, ``disputed`` or ``not_applicable``. A
+create or write of ``passed``, ``failed`` or ``disputed``, a create that
+takes one from ``default_state`` in the context included, fills
+``verified_by_id`` and ``verified_on`` unless it sends them. It sends
+``verification_kind`` (``judge``, ``manual``, ``automated`` or ``demo``) and
+``test_reference`` with the result: only the buttons set ``manual`` by
+themselves. ``not_run`` clears ``verified_by_id``, ``verified_on`` and
+``verification_kind``, also when the call sends them: a case prepared with
+its ``verification_kind`` is created without ``state``. A case made from a
+failed holdout scenario is created with ``is_from_holdout`` ``True``.
+
+A tool that writes holdout scenarios creates ``project.holdout.scenario``
+records with ``task_id``, ``name``, ``steps_to_execute`` and
+``expected_results``. A library scenario adds ``kind`` ``library`` and
+``module_id``, an installed module; its ``task_id`` is the bug task. The
+scenarios of a task, archived ones included, are its
+``holdout_scenario_ids``.
+
+A tool that runs them records each run on ``project.holdout.result``: the
+first run of a ``scenario_id`` on a ``task_id`` creates the result, a later
+run writes it, and a second create for the pair is refused. ``state`` takes
+``not_run``, ``passed``, ``failed``, ``waiting`` or ``disputed``, stamped as
+on a test case, and ``comments`` holds the evidence. For a failure it shows
+the developer, it creates the test case on the same task with
+``is_from_holdout`` and writes its id to the result's ``testcase_id``. The
+results of a task are its ``holdout_result_ids``. ``label`` (``real_bug`` or
+``invented``) is the maintainer's.
+
+A tool records a run of the acceptance judge by creating a
+``project.judge.run`` with ``task_ids``, ``session_id``, ``is_round_first``,
+the counts ``passed``, ``failed``, ``not_run``, ``waiting``, ``disputed``
+and ``from_holdout``, ``tokens`` and ``duration_seconds``; ``cases`` is the
+sum of the five result counts.
+
+A project user reads the acceptance metric of a window with
+``get_acceptance_metric("2026-11-01", "2026-12-01")`` on
+``project.judge.run``: from the first date up to, not including, the second,
+in UTC; both are required. Judge runs count by their creation, test cases
+and results by Verified on, holdout hits by the creation of their case. It
+returns a dictionary; a ratio of nothing is ``None``:
+
+* ``judge_runs``, ``judge_tokens_per_run``, ``judge_seconds_per_run``;
+* ``round_first_cases`` and ``round_first_failed``, the cases of the runs
+  First of its round and those failed, and ``judge_overturned_per_100``,
+  the failed per 100 of them;
+* ``judge_cases``, the test cases verified with Verification Judge;
+  ``disputed_cases``, the test cases verified Disputed, whatever their
+  Verification; ``holdout_hits``, the test cases created From holdout;
+* ``labeled_failures``, ``real_bugs``, ``invented`` and
+  ``unlabeled_failures``, the Failed results by label;
+  ``scenario_precision``, the real bugs over the labelled failures;
+  ``disputed_scenarios``, the Disputed results;
+* ``blocking_bar_met``, true at 10 labelled failures or more, two thirds of
+  them real bugs or more;
+* ``judged_task_ids``, the tasks of the runs, archived ones included.
 
 A tool reads the notes of one category of a task with ``search_read`` on
 ``mail.message``, the domain ``[("task_id", "=", <task id>),
