@@ -261,6 +261,10 @@ class TestHoldoutScenarios(HoldoutCommon):
             module.unlink()
         self.assertIn("Holdout scenarios name these modules", refusal.exception.args[0])
         self.assertIn(module.name, refusal.exception.args[0])
+        # a client can send the uninstall flag with its call: it skips no guard
+        with self.assertRaises(UserError) as refusal:
+            module.with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        self.assertIn("Holdout scenarios name these modules", refusal.exception.args[0])
         self.assertRecordValues(scenario.exists(), [{"name": "Renamed", "module_id": module.id}])
         other_module = self._new_module("project_ai_driven_holdout_unused", "uninstalled")
         other_module.unlink()
