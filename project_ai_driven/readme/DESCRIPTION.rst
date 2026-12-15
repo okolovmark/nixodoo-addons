@@ -199,7 +199,8 @@ deletes its results too, and is refused while one of them is on a task
 the user cannot change: archive instead.
 
 Each run of a scenario on a task leaves one result, one per scenario and
-task: a later run updates it. A result has:
+task: a later run updates it. A result names only a scenario its writer
+can read. A result has:
 
 * **Status**: Not run (the default), Passed, Failed, Waiting or Disputed,
   meaning what they mean on a test case. Passed, Failed and Disputed stamp
