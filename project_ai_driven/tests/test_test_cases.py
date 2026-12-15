@@ -31,7 +31,7 @@ STATE_DECORATIONS = {
     "decoration-danger": "state == 'failed'",
     "decoration-success": "state == 'passed'",
     "decoration-info": "state == 'waiting'",
-    "decoration-muted": "state == 'not_applicable'",
+    "decoration-muted": "state in ('not_applicable', 'disputed')",
 }
 COMPLETE_VERIFICATION = "record.verified_by_id.raw_value and record.verified_on.raw_value"
 

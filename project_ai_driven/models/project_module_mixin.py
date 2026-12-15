@@ -6,8 +6,9 @@ INSTALLED_MODULE_STATES = ("installed", "to upgrade", "to remove")
 
 
 class ProjectModuleMixin(models.AbstractModel):
-    """A record naming the installed modules it concerns. Its model declares module_ids and
-    module_names, and its create and write check the modules they add with _check_modules_installed.
+    """A record naming the installed modules it concerns: its create and write check the modules
+    they add with _check_modules_installed. A model naming them in module_ids also declares
+    module_names and finds what a write adds with _get_former_modules and _get_added_modules.
     """
 
     _name = "project.module.mixin"

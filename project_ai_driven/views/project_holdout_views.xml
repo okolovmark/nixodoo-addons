@@ -1,0 +1,522 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="view_task_form2_holdout" model="ir.ui.view">
+        <field name="name">project.task.form.holdout</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="project.view_task_form2" />
+        <!-- Above the common view (20), which adds Pull Requests and Sessions after Test Cases too:
+             this page goes right after Test Cases -->
+        <field name="priority">22</field>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='test_cases']" position="after">
+                <page string="Holdout Scenarios" name="holdout_scenarios" groups="project.group_project_user">
+                    <separator string="Scenarios" />
+                    <!-- archived scenarios show through the context of the model field -->
+                    <field
+                        name="holdout_scenario_ids"
+                        mode="list,kanban"
+                        context="{'module_technical_name': True}"
+                    >
+                        <list decoration-muted="not active">
+                            <field name="name" />
+                            <field name="kind" />
+                            <field name="module_id" />
+                            <field name="active" widget="boolean_toggle" />
+                        </list>
+                        <!-- the phone gets cards: the list does not fit its width -->
+                        <kanban class="o_kanban_mobile">
+                            <field name="active" />
+                            <templates>
+                                <t t-name="card">
+                                    <div class="d-flex align-items-baseline gap-2">
+                                        <field name="name" class="fw-bolder text-break" />
+                                        <span
+                                            t-if="!record.active.raw_value"
+                                            class="badge text-bg-secondary ms-auto flex-shrink-0"
+                                        >Archived</span>
+                                    </div>
+                                    <div class="text-muted small">
+                                        <field name="kind" />
+                                        <t t-if="record.module_id.raw_value"> - <field name="module_id" /></t>
+                                    </div>
+                                </t>
+                            </templates>
+                        </kanban>
+                    </field>
+                    <separator string="Results" />
+                    <field name="holdout_result_ids" mode="list,kanban">
+                        <list
+                            decoration-danger="state == 'failed'"
+                            decoration-success="state == 'passed'"
+                            decoration-info="state == 'waiting'"
+                            decoration-muted="state == 'disputed'"
+                        >
+                            <field name="scenario_id" />
+                            <field
+                                name="state"
+                                widget="badge"
+                                decoration-danger="state == 'failed'"
+                                decoration-success="state == 'passed'"
+                                decoration-info="state == 'waiting'"
+                                decoration-muted="state == 'disputed'"
+                            />
+                            <field name="label" />
+                            <field name="testcase_id" optional="show" />
+                            <field name="verified_on" optional="show" />
+                        </list>
+                        <kanban class="o_kanban_mobile">
+                            <templates>
+                                <t t-name="card">
+                                    <div class="d-flex align-items-baseline gap-2">
+                                        <field name="scenario_id" class="fw-bolder text-break" />
+                                        <field
+                                            name="state"
+                                            widget="badge"
+                                            class="ms-auto flex-shrink-0"
+                                            decoration-danger="state == 'failed'"
+                                            decoration-success="state == 'passed'"
+                                            decoration-info="state == 'waiting'"
+                                            decoration-muted="state == 'disputed'"
+                                        />
+                                    </div>
+                                    <field name="label" class="small" t-if="record.label.raw_value" />
+                                    <field
+                                        name="testcase_id"
+                                        class="text-muted small text-break"
+                                        t-if="record.testcase_id.raw_value"
+                                    />
+                                    <field
+                                        name="verified_on"
+                                        class="text-muted small"
+                                        t-if="record.verified_on.raw_value"
+                                    />
+                                </t>
+                            </templates>
+                        </kanban>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="project_holdout_scenario_view_form" model="ir.ui.view">
+        <field name="name">project.holdout.scenario.view.form</field>
+        <field name="model">project.holdout.scenario</field>
+        <field name="arch" type="xml">
+            <form string="Holdout Scenario">
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active" />
+                    <field name="active" invisible="1" />
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="What the scenario checks" /></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="kind" widget="radio" options="{'horizontal': true}" />
+                            <field
+                                name="module_id"
+                                required="kind == 'library'"
+                                options="{'no_create': True}"
+                                context="{
+                                    'module_technical_name': True,
+                                    'list_view_ref': 'project_ai_driven.ir_module_module_view_tree_task_picker',
+                                    'kanban_view_ref': 'project_ai_driven.ir_module_module_view_kanban_task_picker',
+                                }"
+                            />
+                        </group>
+                        <group>
+                            <field name="task_id" />
+                            <field name="project_id" />
+                        </group>
+                    </group>
+                    <group>
+                        <field
+                            name="steps_to_execute"
+                            placeholder="Add a description..."
+                            class="o_field_html_autogrow"
+                        />
+                        <field
+                            name="expected_results"
+                            placeholder="Add a description..."
+                            class="o_field_html_autogrow"
+                        />
+                    </group>
+                    <notebook>
+                        <page string="Results" name="results">
+                            <field name="result_ids" mode="list,kanban">
+                                <list
+                                    decoration-danger="state == 'failed'"
+                                    decoration-success="state == 'passed'"
+                                    decoration-info="state == 'waiting'"
+                                    decoration-muted="state == 'disputed'"
+                                >
+                                    <field name="task_id" />
+                                    <field name="state" />
+                                    <field name="label" />
+                                    <field name="verified_on" optional="show" />
+                                </list>
+                                <kanban class="o_kanban_mobile">
+                                    <templates>
+                                        <t t-name="card">
+                                            <div class="d-flex align-items-baseline gap-2">
+                                                <field name="task_id" class="fw-bolder text-break" />
+                                                <field
+                                                    name="state"
+                                                    widget="badge"
+                                                    class="ms-auto flex-shrink-0"
+                                                    decoration-danger="state == 'failed'"
+                                                    decoration-success="state == 'passed'"
+                                                    decoration-info="state == 'waiting'"
+                                                    decoration-muted="state == 'disputed'"
+                                                />
+                                            </div>
+                                            <div class="text-muted small">
+                                                <field name="label" />
+                                                <t t-if="record.verified_on.raw_value">
+                                                    - <field name="verified_on" />
+                                                </t>
+                                            </div>
+                                        </t>
+                                    </templates>
+                                </kanban>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="project_holdout_scenario_view_tree" model="ir.ui.view">
+        <field name="name">project.holdout.scenario.view.tree</field>
+        <field name="model">project.holdout.scenario</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="not active">
+                <field name="name" />
+                <field name="kind" />
+                <field name="module_id" />
+                <field name="task_id" />
+                <field name="project_id" optional="hide" />
+                <field name="active" column_invisible="1" />
+            </list>
+        </field>
+    </record>
+
+    <record id="project_holdout_scenario_view_kanban" model="ir.ui.view">
+        <field name="name">project.holdout.scenario.view.kanban</field>
+        <field name="model">project.holdout.scenario</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_mobile">
+                <field name="active" />
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex align-items-baseline gap-2">
+                            <field name="name" class="fw-bolder text-break" />
+                            <span
+                                t-if="!record.active.raw_value"
+                                class="badge text-bg-secondary ms-auto flex-shrink-0"
+                            >Archived</span>
+                        </div>
+                        <field name="task_id" class="text-muted text-break" />
+                        <div class="text-muted small">
+                            <field name="kind" />
+                            <t t-if="record.module_id.raw_value"> - <field name="module_id" /></t>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="project_holdout_scenario_view_search" model="ir.ui.view">
+        <field name="name">project.holdout.scenario.view.search</field>
+        <field name="model">project.holdout.scenario</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name" />
+                <field name="task_id" />
+                <field name="module_id" />
+                <separator />
+                <filter string="Task scenarios" name="task_scenarios" domain="[('kind', '=', 'task')]" />
+                <filter string="Module library" name="library_scenarios" domain="[('kind', '=', 'library')]" />
+                <separator />
+                <filter string="Archived" name="archived" domain="[('active', '=', False)]" />
+                <group>
+                    <filter string="Kind" name="group_kind" context="{'group_by': 'kind'}" />
+                    <filter string="Module" name="group_module" context="{'group_by': 'module_id'}" />
+                    <filter string="Project" name="group_project" context="{'group_by': 'project_id'}" />
+                    <filter string="Task" name="group_task" context="{'group_by': 'task_id'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="project_holdout_scenario_action" model="ir.actions.act_window">
+        <field name="name">Holdout Scenarios</field>
+        <field name="res_model">project.holdout.scenario</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="context">{'module_technical_name': True}</field>
+    </record>
+
+    <record id="project_holdout_result_view_form" model="ir.ui.view">
+        <field name="name">project.holdout.result.view.form</field>
+        <field name="model">project.holdout.result</field>
+        <field name="arch" type="xml">
+            <form string="Holdout Scenario Result">
+                <header>
+                    <field
+                        name="state"
+                        widget="statusbar"
+                        statusbar_visible="not_run,passed,failed"
+                        options="{'clickable': '1'}"
+                    />
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <!-- a saved result stays with its scenario and task: their pair is unique -->
+                            <field name="scenario_id" readonly="id" />
+                            <field name="task_id" readonly="id" />
+                            <field name="kind" />
+                            <field name="module_id" />
+                        </group>
+                        <group>
+                            <field name="label" />
+                            <field name="testcase_id" domain="[('task_id', '=', task_id)]" />
+                            <field name="verified_by_id" readonly="1" />
+                            <field name="verified_on" readonly="1" />
+                        </group>
+                    </group>
+                    <group>
+                        <field name="comments" placeholder="Add a description..." class="o_field_html_autogrow" />
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="project_holdout_result_view_tree" model="ir.ui.view">
+        <field name="name">project.holdout.result.view.tree</field>
+        <field name="model">project.holdout.result</field>
+        <field name="arch" type="xml">
+            <list
+                decoration-danger="state == 'failed'"
+                decoration-success="state == 'passed'"
+                decoration-info="state == 'waiting'"
+                decoration-muted="state == 'disputed'"
+            >
+                <field name="scenario_id" />
+                <field name="task_id" />
+                <field name="kind" optional="show" />
+                <field name="module_id" optional="show" />
+                <field name="state" />
+                <field name="label" />
+                <field name="testcase_id" optional="hide" />
+                <field name="verified_on" optional="show" />
+            </list>
+        </field>
+    </record>
+
+    <record id="project_holdout_result_view_kanban" model="ir.ui.view">
+        <field name="name">project.holdout.result.view.kanban</field>
+        <field name="model">project.holdout.result</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_mobile">
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex align-items-baseline gap-2">
+                            <field name="scenario_id" class="fw-bolder text-break" />
+                            <field
+                                name="state"
+                                widget="badge"
+                                class="ms-auto flex-shrink-0"
+                                decoration-danger="state == 'failed'"
+                                decoration-success="state == 'passed'"
+                                decoration-info="state == 'waiting'"
+                                decoration-muted="state == 'disputed'"
+                            />
+                        </div>
+                        <field name="task_id" class="text-muted text-break" />
+                        <div class="text-muted small">
+                            <t t-if="record.label.raw_value"><field name="label" /></t>
+                            <t t-else="">Not labelled</t>
+                            <t t-if="record.verified_on.raw_value"> - <field name="verified_on" /></t>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="project_holdout_result_view_search" model="ir.ui.view">
+        <field name="name">project.holdout.result.view.search</field>
+        <field name="model">project.holdout.result</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="scenario_id" />
+                <field name="task_id" />
+                <field name="module_id" />
+                <separator />
+                <filter
+                    string="Failed, not labelled"
+                    name="unlabeled_failures"
+                    domain="[('state', '=', 'failed'), ('label', '=', False)]"
+                />
+                <filter string="Failed" name="failed" domain="[('state', '=', 'failed')]" />
+                <filter string="Disputed" name="disputed" domain="[('state', '=', 'disputed')]" />
+                <group>
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}" />
+                    <filter string="Label" name="group_label" context="{'group_by': 'label'}" />
+                    <filter string="Kind" name="group_kind" context="{'group_by': 'kind'}" />
+                    <filter string="Module" name="group_module" context="{'group_by': 'module_id'}" />
+                    <filter string="Task" name="group_task" context="{'group_by': 'task_id'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="project_holdout_result_action" model="ir.actions.act_window">
+        <field name="name">Holdout Results</field>
+        <field name="res_model">project.holdout.result</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="context">{'search_default_unlabeled_failures': 1, 'module_technical_name': True}</field>
+    </record>
+
+    <record id="project_judge_run_view_form" model="ir.ui.view">
+        <field name="name">project.judge.run.view.form</field>
+        <field name="model">project.judge.run</field>
+        <field name="arch" type="xml">
+            <form string="Judge Run">
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="session_id" placeholder="Session" /></h1>
+                    </div>
+                    <group>
+                        <group string="Run" name="run">
+                            <field name="is_round_first" />
+                            <field name="create_date" string="Run on" />
+                            <field name="tokens" />
+                            <field name="duration_seconds" />
+                        </group>
+                        <group string="Results" name="results">
+                            <field name="cases" />
+                            <field name="passed" />
+                            <field name="failed" />
+                            <field name="not_run" />
+                            <field name="waiting" />
+                            <field name="disputed" />
+                            <field name="from_holdout" />
+                        </group>
+                    </group>
+                    <separator string="Tasks" />
+                    <!-- a list, not tags: a tag cuts a long task name short -->
+                    <field name="task_ids" mode="list,kanban">
+                        <list>
+                            <field name="key" />
+                            <field name="name" />
+                        </list>
+                        <kanban class="o_kanban_mobile">
+                            <templates>
+                                <t t-name="card">
+                                    <div class="text-break">
+                                        <field name="key" class="fw-bolder" /> <field name="name" />
+                                    </div>
+                                </t>
+                            </templates>
+                        </kanban>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="project_judge_run_view_tree" model="ir.ui.view">
+        <field name="name">project.judge.run.view.tree</field>
+        <field name="model">project.judge.run</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="create_date" string="Run on" />
+                <field name="session_id" />
+                <field name="task_ids" widget="many2many_tags" />
+                <field name="is_round_first" optional="show" />
+                <field name="cases" />
+                <field name="passed" />
+                <field name="failed" />
+                <field name="disputed" />
+                <field name="waiting" optional="hide" />
+                <field name="not_run" optional="hide" />
+                <field name="from_holdout" />
+                <field name="tokens" optional="show" />
+                <field name="duration_seconds" optional="show" />
+            </list>
+        </field>
+    </record>
+
+    <record id="project_judge_run_view_kanban" model="ir.ui.view">
+        <field name="name">project.judge.run.view.kanban</field>
+        <field name="model">project.judge.run</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_mobile">
+                <field name="is_round_first" />
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex align-items-baseline gap-2">
+                            <field name="create_date" class="fw-bolder" />
+                            <span
+                                t-if="record.is_round_first.raw_value"
+                                class="badge text-bg-info ms-auto flex-shrink-0"
+                            >First of its round</span>
+                        </div>
+                        <field name="session_id" class="text-muted text-break" />
+                        <field name="task_ids" widget="many2many_tags" />
+                        <div class="small">
+                            <field name="passed" /> passed, <field name="failed" /> failed,
+                            <field name="disputed" /> disputed of <field name="cases" />
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="project_judge_run_view_search" model="ir.ui.view">
+        <field name="name">project.judge.run.view.search</field>
+        <field name="model">project.judge.run</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="session_id" />
+                <field name="task_ids" />
+                <separator />
+                <filter string="First of its round" name="round_first" domain="[('is_round_first', '=', True)]" />
+                <group>
+                    <filter string="Week" name="group_week" context="{'group_by': 'create_date:week'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="project_judge_run_action" model="ir.actions.act_window">
+        <field name="name">Judge Runs</field>
+        <field name="res_model">project.judge.run</field>
+        <field name="view_mode">list,kanban,form</field>
+    </record>
+
+    <menuitem
+        name="Holdout Scenarios"
+        parent="project.menu_main_pm"
+        id="project_holdout_scenario_menu"
+        action="project_holdout_scenario_action"
+    />
+    <menuitem
+        name="Holdout Results"
+        parent="project.menu_main_pm"
+        id="project_holdout_result_menu"
+        action="project_holdout_result_action"
+    />
+    <menuitem
+        name="Judge Runs"
+        parent="project.menu_main_pm"
+        id="project_judge_run_menu"
+        action="project_judge_run_action"
+    />
+</odoo>

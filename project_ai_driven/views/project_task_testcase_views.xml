@@ -14,7 +14,7 @@
                             decoration-danger="state == 'failed'"
                             decoration-success="state == 'passed'"
                             decoration-info="state == 'waiting'"
-                            decoration-muted="state == 'not_applicable'"
+                            decoration-muted="state in ('not_applicable', 'disputed')"
                         >
                             <field name="sequence" widget="handle" />
                             <field name="name" />
@@ -22,6 +22,7 @@
                             <field name="verified_by_id" optional="show" />
                             <field name="verified_on" optional="show" />
                             <field name="verification_kind" optional="hide" />
+                            <field name="is_from_holdout" optional="hide" />
                             <button
                                 name="action_set_passed"
                                 title="Mark as Passed"
@@ -71,7 +72,7 @@
                                             decoration-danger="state == 'failed'"
                                             decoration-success="state == 'passed'"
                                             decoration-info="state == 'waiting'"
-                                            decoration-muted="state == 'not_applicable'"
+                                            decoration-muted="state in ('not_applicable', 'disputed')"
                                         />
                                     </div>
                                     <div
@@ -143,6 +144,7 @@
                                 <group>
                                     <field name="verification_kind" />
                                     <field name="test_reference" />
+                                    <field name="is_from_holdout" readonly="1" />
                                 </group>
                             </group>
                         </form>
@@ -241,6 +243,7 @@
                         <field name="verified_on" readonly="1" />
                         <field name="verification_kind" />
                         <field name="test_reference" />
+                        <field name="is_from_holdout" readonly="1" />
                         <field name="task_id" />
                         <field name="task_state" />
                         <field name="project_id" />
@@ -281,7 +284,7 @@
                 decoration-danger="state == 'failed'"
                 decoration-success="state == 'passed'"
                 decoration-info="state == 'waiting'"
-                decoration-muted="state == 'not_applicable'"
+                decoration-muted="state in ('not_applicable', 'disputed')"
             >
                 <field name="name" />
                 <field name="task_id" />
@@ -290,6 +293,7 @@
                 <field name="verified_by_id" optional="show" />
                 <field name="verified_on" optional="show" />
                 <field name="verification_kind" optional="hide" />
+                <field name="is_from_holdout" optional="hide" />
                 <field name="task_state" />
             </list>
         </field>
@@ -311,7 +315,7 @@
                                 decoration-danger="state == 'failed'"
                                 decoration-success="state == 'passed'"
                                 decoration-info="state == 'waiting'"
-                                decoration-muted="state == 'not_applicable'"
+                                decoration-muted="state in ('not_applicable', 'disputed')"
                             />
                         </div>
                         <field name="task_id" class="text-muted text-break" />

@@ -180,3 +180,8 @@ coefficient of 1.0, which counts in ``get_estimate_coefficient`` until a
 write changes its Estimate without one. A tool or a script that changes an
 Estimate priced from the anchors sends ``estimate_coefficient`` in the same
 write; without it the coefficient is emptied.
+
+The update to 20.0.2.31.0 has no migration and writes no existing record.
+It creates the tables of holdout scenarios, holdout results and judge runs,
+and the column ``is_from_holdout`` of test cases. No existing test case is
+From holdout, Disputed or verified by Judge.

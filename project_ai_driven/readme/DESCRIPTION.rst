@@ -1,6 +1,8 @@
 Additions to project tasks for AI-driven development: task attributes,
 clarifying questions as rows with their answers, the technical solution, a
-checklist and test cases per task, pull requests as records, the agent
+checklist and test cases per task, the holdout scenarios of a pipeline's
+acceptance judge with their results, its runs and an acceptance metric from
+them, pull requests as records, the agent
 sessions that worked on a task, the project that develops this Odoo and the
 installed modules its tasks touch, the internal notes of tasks by category,
 the Actual Hours of a task and the estimate coefficient they give, and three
@@ -193,27 +195,33 @@ its task (``action_convert_to_subtask``):
 
 Ordered test cases per task with Steps to execute, Expected results and
 Comments. The **Status** of a case is its result: Not run (the default),
-Passed, Failed, Waiting or Not applicable.
+Passed, Failed, Waiting, Disputed or Not applicable. Disputed is a case that
+contradicts a confirmed decision of the task, which outranks it; it has no
+button and shows greyed, as Not applicable does.
 
-* **Verified by** and **Verified on**: who gave the last Passed or Failed,
-  and when. A create or write that sets Passed or Failed fills them with the
-  user who makes it, also under ``sudo()``, and the current time; a value
-  the same call gives is kept. A case created Passed or Failed by a
-  default, of the context or of ``ir.default``, is filled the same way.
-  Passed or Failed given again is a new verification. A create or write
-  that gives Not run clears them and **Verification**, also a value the
-  same call gives; Waiting and Not applicable leave them.
-* **Verification**: Manual, Automated test or Demo. A result button other
-  than Not run sets it to Manual when it is empty. A case prepared for its
-  run keeps the Verification it is given: a case created without a Status,
-  or a Not run case given a Verification alone.
+* **Verified by** and **Verified on**: who gave the last Passed, Failed or
+  Disputed, and when. A create or write that sets one of them fills them
+  with the user who makes it, also under ``sudo()``, and the current time; a
+  value the same call gives is kept. A case created with one of them by a
+  default, of the context or of ``ir.default``, is filled the same way. The
+  same result given again is a new verification. A create or write that
+  gives Not run clears them and **Verification**, also a value the same
+  call gives; Waiting and Not applicable leave them.
+* **Verification**: Judge, Manual, Automated test or Demo. A result button
+  other than Not run sets it to Manual when it is empty. A case prepared for
+  its run keeps the Verification it is given: a case created without a
+  Status, or a Not run case given a Verification alone.
 * **Automated test reference**: the automated test that verifies the case,
   such as a test selector. Not run leaves it.
+* **From holdout**: the case was made from a failed holdout scenario
+  (*Holdout scenarios* below). Read-only on the forms of the case, an
+  optional column of its lists. A case that a holdout result names stays on
+  the task of that result: clear the result's **Test Case** to move it.
 
 A case follows the access of its task as a checklist item does, through two
 access rights with the same domains. The task carries general comments and
 a completion percentage: its Passed cases over all its cases but the Not
-applicable ones. Its kanban card shows it as *Test cases: N% Done*, the
+applicable and Disputed ones. Its kanban card shows it as *Test cases: N% Done*, the
 same figure for every reader, as a case has no assignee, and counts the
 cases Not run, Failed and Waiting. As for the checklist, only users with
 the **User** access of *Project* read the percentage and the counts, the
@@ -222,6 +230,73 @@ task fields
 ``kanban_testcases``, and see them on the card. The **Test Cases** menu
 opens filtered on the cases Not run; remove the *Not run* filter to see all
 those you can read.
+
+**Holdout scenarios** (``project.holdout.scenario``, ``project.holdout.result``)
+
+A holdout scenario is an acceptance check of a task kept from the session
+that develops it, for a pipeline's acceptance judge to run. It has a name,
+Steps to execute, Expected results and a **Kind**:
+
+* Task scenario: a check of its task.
+* Module library: a check kept in the library of the **Module** it names,
+  which it requires. Its task is the bug task whose run wrote it.
+
+A scenario names only an installed module (installed, to upgrade or to
+remove); a module uninstalled later stays on it, and a module that a
+scenario names, archived ones included, cannot be deleted. A scenario
+retires by archiving.
+
+Each run of a scenario on a task leaves one result, one per scenario and
+task: a later run updates it. A result has:
+
+* **Status**: Not run (the default), Passed, Failed, Waiting or Disputed,
+  meaning what they mean on a test case. Passed, Failed and Disputed stamp
+  **Verified by** and **Verified on** as on a test case; Not run clears
+  them, whatever values the call sends.
+* **Comments**: the evidence of each step.
+* **Test Case**: the visible test case the failure was copied to, From
+  holdout; it belongs to the task of the result.
+* **Label**: Real bug or Invented requirement, the maintainer's verdict on
+  a failure. It judges the requirement, not the run: it stays when the
+  result goes back to Not run or fails again, and writing it alone leaves
+  the stamp.
+
+A result takes the kind and module of its scenario and is named after the
+scenario, also for a reader of the result who cannot read the bug task of a
+library scenario. The **Holdout Scenarios** tab of the task form, after
+*Test Cases*, lists the task's scenarios, archived ones included, then its
+results.
+
+Scenarios and results have no chatter, writing them through the task posts
+nothing on it, and the task brief leaves them out. A task copy takes none of
+them. They follow the access of their task as a checklist item does,
+through two access rights with the same domains, for users with the
+**User** access of *Project*: who reaches them over a connector is the
+agent tooling's call, not this module's. Neutralizing a database
+(``data/neutralize.sql``) deletes every scenario and result with their
+attachments, also on a database that has no holdout tables yet; the test
+cases From holdout stay.
+
+**Judge runs** (``project.judge.run``)
+
+One row per run of the acceptance judge, written by the session that
+develops the task: the tasks judged, the **Session**,
+**First of its Round** (the first run of a QC round), the number of cases
+Passed, Failed, Not run, Waiting and Disputed and their total (**Cases**),
+the test cases made **From holdout**, the **Tokens** and the
+**Duration (seconds)**. Runs come newest first. Every user with the
+**User** access of *Project* reads and writes every run, whatever tasks it
+names.
+
+**The acceptance metric** (``get_acceptance_metric``)
+
+``project.judge.run`` gives the aggregates of a window of dates: the judge's
+cost per run, the cases failed per 100 in the first run of each QC round,
+the test cases it judged and disputed, the holdout hits, the labelled
+failures and their precision, the disputed results, whether the labels
+reach the bar of at least 10, two thirds of them real bugs, and the ids of
+the tasks judged. It counts every row, also of tasks the caller cannot
+read.
 
 **Questions** (``project.task.question``)
 
@@ -293,14 +368,15 @@ give its own. What a line keeps depends on the copy:
 
 * A plain duplicate of a task, a project or a template of either keeps every
   line as it is: an item with its state and deadline, a case with its
-  result, Verified by, Verified on, Verification and Comments, a row with
+  result, Verified by, Verified on, Verification and Comments but not From
+  holdout, a row with
   its answer, status, Answered by and Answered on. A case keeps them under
   any default Status the copy is made with, of the context or of
   ``ir.default``, and a Not run case keeps its Verification.
 * A task or a project created from a template, and a project template made
   from a project, start the lines from zero: items TODO without deadline,
-  cases Not run without Verified by, Verified on and comments, rows Open
-  without answer, Answered by and Answered on. An item keeps its
+  cases Not run without Verified by, Verified on, comments and From holdout,
+  rows Open without answer, Answered by and Answered on. An item keeps its
   description, assignee and reviewer, a case its steps, expected results
   and Automated test reference, a row its round, question and addressee. A
   case prepared Not run keeps its Verification too, which says how it is
@@ -773,7 +849,8 @@ A brief holds, in this order, each part only when it has something to show:
   cancelled; each item with its id, state, assignee, reviewer and deadline.
 * The test cases: the general comments, then each case in its order with
   its id, status, verification (who, when, how), automated test reference,
-  steps, expected results and comments.
+  steps, expected results and comments. Holdout scenarios and their results
+  are not in the brief.
 * The sessions, the newest first.
 * The last 10 internal notes with a body, of those the task's **Notes**
   button lists, oldest first, each with its date, author and category.
