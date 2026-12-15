@@ -187,6 +187,8 @@ class TestMemberChecks(MemberAccessCommon):
             Stage.create({"name": "Review", "project_ids": [Command.link(self.private_project.id)]})
         with self.assertRefused(AccessError, "Only an Admin of"):
             self.stage_done.with_user(self.manager).unlink()
+        with self.assertRefused(AccessError, "Only an Admin of"):
+            self.stage_done.with_user(self.manager).with_context(force_delete=True).unlink()
         self.env["project.member"].create(
             {"project_id": self.public_project.id, "user_id": self.manager.id, "role": "admin"}
         )

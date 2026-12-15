@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
@@ -190,6 +192,22 @@ class TestDecisionRecordStates(DecisionRecordCommon):
             with self.subTest(state=record.state), self.assertRaises(UserError) as refusal:
                 record.with_user(self.manager).unlink()
             self.assertIn("only a Draft decision record can", refusal.exception.args[0])
+            with self.subTest(state=record.state, context="uninstall flag"), self.assertRaises(UserError) as refusal:
+                record.with_user(self.manager).with_context(force_delete=True).unlink()
+            self.assertIn("only a Draft decision record can", refusal.exception.args[0])
+            with (
+                self.subTest(state=record.state, context="uninstall flag in sudo"),
+                self.assertRaises(UserError) as refusal,
+            ):
+                record.with_user(self.manager).sudo().with_context(force_delete=True).unlink()
+            self.assertIn("only a Draft decision record can", refusal.exception.args[0])
+
+    def test_an_uninstall_deletes_an_accepted_record(self):
+        accepted = self._create_record(state="accepted")
+        # Odoo 20 skips the guard while the registry uninstalls its module, whatever the context says
+        with patch.object(self.registry, "uninstalling_modules", {"project_decision_record"}):
+            accepted.with_context(force_delete=True).unlink()
+        self.assertFalse(accepted.exists())
 
     def test_key_of_deleted_draft_never_reissued(self):
         draft = self._create_record(user=self.user_dev)

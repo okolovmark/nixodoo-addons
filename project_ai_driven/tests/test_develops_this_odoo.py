@@ -152,6 +152,7 @@ class TestDevelopsThisOdoo(ProjectAiDrivenCommon):
             "archive": flagged_project.action_archive,
             "write": lambda: flagged_project.write({"active": False}),
             "unlink": flagged_project.unlink,
+            "unlink with the uninstall flag": flagged_project.with_context(force_delete=True).unlink,
         }
         for removal_name, remove in removals.items():
             with self.subTest(removal_name), self.assertRemovalRefused():
