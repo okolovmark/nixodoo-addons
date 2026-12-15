@@ -36,15 +36,26 @@
   in its stages. A copy that keeps the stage of its source takes its Actual
   Hours, so it is refused only where its source sits in such a stage
   without them.
-* Checklist items, question rows, session rows and test cases are managed
-  by users with the **User** access of *Project* (Settings > Users, the
-  *Access Rights* tab of a user). Such a user reads the lines of the tasks
-  they can read and creates, changes and deletes those of the tasks they can
-  change: core lets a project user read every task template without
-  project, and so its lines, but change them only where the template may be
-  changed. The Checklist, Test Cases, Technical Solution and Sessions tabs,
-  and the checklist and test case figures of the task's kanban card, are
-  hidden from users without that access.
+* Checklist items, question rows, session rows, test cases, holdout
+  scenarios and holdout results are managed by users with the **User**
+  access of *Project* (Settings > Users, the *Access Rights* tab of a user).
+  Such a user reads the lines of the tasks they can read and creates,
+  changes and deletes those of the tasks they can change: core lets a
+  project user read every task template without project, and so its lines,
+  but change them only where the template may be changed. The Checklist,
+  Test Cases, Holdout Scenarios, Technical Solution and Sessions tabs, and
+  the checklist and test case figures of the task's kanban card, are hidden
+  from users without that access.
+* Judge runs are read, created, changed and deleted by every user with the
+  **User** access of *Project*, whatever tasks they name.
+* Over a connector, which agents reach holdout scenarios and results is set
+  in the agent tooling, not in this module: in Odoo, every project user who
+  can read a task reads its scenarios.
+* The system parameter ``project_ai_driven.holdout_scenarios_block`` is read
+  by the agent tooling, not by this module. Set to ``True``, failed holdout
+  scenarios block a pipeline's QC gate; unset, they are advice.
+  ``blocking_bar_met`` of the acceptance metric tells when the labelled
+  failures reach the bar for it.
 * **Project > Task Notes** and the **Notes** button of the task form are
   shown to users with the **User** access of *Project*. They list the notes
   of the tasks the user can read; the menu leaves out those of templates.

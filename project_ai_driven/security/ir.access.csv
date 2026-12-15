@@ -11,3 +11,8 @@ access_project_pull_request_internal,project.pull.request.internal,project.pull.
 access_project_pull_request_user,project.pull.request.user,project.pull.request,project.group_project_user,cru,
 access_project_task_stage_log_system,project.task.stage.log.system,project.task.stage.log,base.group_system,r,
 access_ir_module_module_project_user,ir.module.module.project.user,ir.module.module,project.group_project_user,r,
+access_project_holdout_scenario_read,project.holdout.scenario.read,project.holdout.scenario,project.group_project_user,r,"[('task_id', 'access', 'read')]"
+access_project_holdout_scenario_write,project.holdout.scenario.write,project.holdout.scenario,project.group_project_user,cud,"[('task_id', 'access', 'write')]"
+access_project_holdout_result_read,project.holdout.result.read,project.holdout.result,project.group_project_user,r,"[('task_id', 'access', 'read')]"
+access_project_holdout_result_write,project.holdout.result.write,project.holdout.result,project.group_project_user,cud,"[('task_id', 'access', 'write')]"
+access_project_judge_run,project.judge.run,project.judge.run,project.group_project_user,crud,

@@ -13,6 +13,8 @@ from .project_task_image_mixin import ImageMover
 from .project_task_testcase import TESTCASE_STATES
 
 KANBAN_TESTCASE_STATES = ("not_run", "failed", "waiting")
+# A Disputed case contradicts a requirement that outranks it: it does not hold the task back.
+UNCOUNTED_TESTCASE_STATES = ("not_applicable", "disputed")
 LINE_FIELDS = ("checklist_item_ids", "testcase_ids", "question_ids")
 # A question row was asked and answered for the run before: the next occurrence takes none.
 OCCURRENCE_LINE_FIELDS = tuple(field_name for field_name in LINE_FIELDS if field_name != "question_ids")
@@ -131,6 +133,16 @@ class ProjectTask(models.Model):
     )
     session_ids = fields.One2many(
         "project.task.session", "task_id", string="Sessions", groups="project.group_project_user"
+    )
+    holdout_scenario_ids = fields.One2many(
+        "project.holdout.scenario",
+        "task_id",
+        string="Holdout Scenarios",
+        context={"active_test": False},
+        groups="project.group_project_user",
+    )
+    holdout_result_ids = fields.One2many(
+        "project.holdout.result", "task_id", string="Holdout Results", groups="project.group_project_user"
     )
     testcase_completion = fields.Integer(compute="_compute_testcase_completion", groups="project.group_project_user")
     testcase_completion_xml = fields.Html(compute="_compute_testcase_completion", groups="project.group_project_user")
@@ -269,7 +281,7 @@ class ProjectTask(models.Model):
     @api.depends("testcase_ids.state")
     def _compute_testcase_completion(self):
         for record in self:
-            applicable_cases = record.testcase_ids.filtered(lambda case: case.state != "not_applicable")
+            applicable_cases = record.testcase_ids.filtered(lambda case: case.state not in UNCOUNTED_TESTCASE_STATES)
             if not applicable_cases:
                 completion = 100
                 record.testcase_completion_xml = """
@@ -451,6 +463,28 @@ class ProjectTask(models.Model):
         moved_tasks._apply_estimate_rule()
         moved_tasks._apply_actual_hours_rule()
         return result
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_undeletable_holdout_results(self):
+        """A task's scenarios go with it, and with them their results on other tasks."""
+        if self.env.su:
+            return
+        # every scenario the database deletes with the tasks, whatever the caller's reads left in the cache
+        scenarios = (
+            self.env["project.holdout.scenario"]
+            .sudo()
+            .with_context(active_test=False)
+            .search([("task_id", "in", self.ids)])
+        )
+        blocking = scenarios.with_env(self.env)._filter_undeletable_results()
+        if blocking:
+            raise AccessError(
+                self.env._(
+                    "Tasks whose holdout scenarios have results on tasks you cannot change cannot be deleted:"
+                    " archive them instead. Tasks: %s",
+                    ", ".join(blocking.task_id.mapped("display_name")),
+                )
+            )
 
     @api.ondelete(at_uninstall=False)
     def _unlink_image_rows(self):

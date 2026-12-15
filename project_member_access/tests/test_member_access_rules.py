@@ -146,7 +146,12 @@ class TestMemberAccessRules(MemberAccessCommon):
             self.env["project.task.question"].create({"question": "Which?", "task_id": task.id}),
             self.env["project.task.testcase"].create({"name": "Case", "task_id": task.id}),
             self.env["project.task.session"].create({"session_id": "session-%s" % task.id, "task_id": task.id}),
+            *self._create_holdout_lines(task),
         )
+
+    def _create_holdout_lines(self, task):
+        scenario = self.env["project.holdout.scenario"].create({"name": "Scenario", "task_id": task.id})
+        return scenario, self.env["project.holdout.result"].create({"scenario_id": scenario.id, "task_id": task.id})
 
     def test_lines_of_a_task_follow_its_access(self):
         users = self.reader | self.contributor | self.editor | self.admin | self.manager | self.sysadmin | self.outsider
@@ -195,6 +200,79 @@ class TestMemberAccessRules(MemberAccessCommon):
         self.assertEqual(sub_task.project_id, self.private_project)
         for line in lines:
             self.assertFalse(self._allowed(line, self.outsider, "read"), line._name)
+
+    def test_holdout_scenarios_and_results_by_role(self):
+        users = self.reader | self.contributor | self.editor | self.admin | self.manager | self.sysadmin | self.outsider
+        expected_by_login = {
+            "member_access_reader": READ_ONLY,
+            "member_access_contributor": READ_ONLY,
+            "member_access_editor": ALL,
+            "member_access_admin": ALL,
+            "member_access_manager": READ_ONLY,
+            "member_access_sysadmin": ALL,
+        }
+        for task, outsider_access in ((self.private_task, NOTHING), (self.public_task, READ_ONLY)):
+            for line in self._create_holdout_lines(task):
+                self.assertEqual(
+                    self._allowed_matrix(line, users),
+                    {**expected_by_login, "member_access_outsider": outsider_access},
+                    "%s of %s" % (line._name, task.project_id.name),
+                )
+
+    def test_a_reader_changes_no_holdout_scenario_or_result(self):
+        Scenario = self.env["project.holdout.scenario"]
+        Result = self.env["project.holdout.result"]
+        for task in self.private_task | self.public_task:
+            scenario = Scenario.create({"name": "Scenario", "task_id": task.id})
+            result_vals = {"scenario_id": scenario.id, "task_id": task.id, "state": "failed"}
+            with self.assertRaises(AccessError, msg=task.project_id.name):
+                Scenario.with_user(self.reader).create({"name": "Reader's scenario", "task_id": task.id})
+            with self.assertRaises(AccessError, msg=task.project_id.name):
+                Result.with_user(self.reader).create(result_vals)
+            result = Result.create(result_vals)
+            changes = ((scenario, {"name": "Renamed"}), (result, {"label": "invented"}))
+            for record, vals in changes:
+                refusal_case = "%s of %s" % (record._name, task.project_id.name)
+                with self.assertRaises(AccessError, msg=refusal_case):
+                    record.with_user(self.reader).write(vals)
+                with self.assertRaises(AccessError, msg=refusal_case):
+                    record.with_user(self.reader).unlink()
+
+            editor_scenario = Scenario.with_user(self.editor).create({"name": "Editor's scenario", "task_id": task.id})
+            editor_result = Result.with_user(self.editor).create(dict(result_vals, scenario_id=editor_scenario.id))
+            for record, vals in changes:
+                record.with_user(self.editor).write(vals)
+            self.assertEqual(result.label, "invented")
+            for records in (result | editor_result, scenario | editor_scenario):
+                records.with_user(self.editor).unlink()
+                self.assertFalse(records.exists(), records._name)
+
+    def test_a_library_scenario_follows_its_bug_task(self):
+        """Not the task a result of it ran on: each result follows its own task."""
+        module = self.env["ir.module.module"].search([("name", "=", "project_ai_driven")])
+        users = self.reader | self.editor | self.outsider
+        for bug_task, run_task, scenario_access, result_access in (
+            (
+                self.private_task,
+                self.private_reader_task,
+                {"member_access_reader": READ_ONLY, "member_access_editor": ALL, "member_access_outsider": NOTHING},
+                {"member_access_reader": ALL, "member_access_editor": ALL, "member_access_outsider": NOTHING},
+            ),
+            (
+                self.standard_task,
+                self.private_task,
+                {"member_access_reader": ALL, "member_access_editor": ALL, "member_access_outsider": ALL},
+                {"member_access_reader": READ_ONLY, "member_access_editor": ALL, "member_access_outsider": NOTHING},
+            ),
+        ):
+            library_scenario = self.env["project.holdout.scenario"].create(
+                {"name": "Library", "kind": "library", "module_id": module.id, "task_id": bug_task.id}
+            )
+            result = self.env["project.holdout.result"].create(
+                {"scenario_id": library_scenario.id, "task_id": run_task.id}
+            )
+            self.assertEqual(self._allowed_matrix(library_scenario, users), scenario_access, bug_task.project_id.name)
+            self.assertEqual(self._allowed_matrix(result, users), result_access, run_task.project_id.name)
 
     def test_project_settings_by_role(self):
         records = (

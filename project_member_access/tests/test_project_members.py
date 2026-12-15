@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from lxml import etree
 from psycopg2 import IntegrityError
 
@@ -32,9 +34,19 @@ class TestProjectMembers(MemberAccessCommon):
         with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before removing them"):
             self.admin_row.unlink()
         with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before removing them"):
+            self.admin_row.with_user(self.admin).with_context(force_delete=True).unlink()
+        with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before removing them"):
+            self.admin_row.with_user(self.admin).sudo().with_context(force_delete=True).unlink()
+        with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before removing them"):
             self.private_project.write({"member_ids": [Command.delete(self.admin_row.id)]})
         with self.assertRefused(ValidationError, "Admin is the last Admin of Private", "before lowering theirs"):
             self.admin_row.role = "editor"
+
+    def test_an_uninstall_removes_the_last_admin(self):
+        # Odoo 20 skips the guard while the registry uninstalls its module, whatever the context says
+        with patch.object(self.registry, "uninstalling_modules", {MODULE}):
+            self.admin_row.with_context(force_delete=True).unlink()
+        self.assertFalse(self.admin_row.exists())
 
     def test_an_archived_admin_is_not_another_admin(self):
         archived_user = self._create_user("archived", PROJECT_USER)

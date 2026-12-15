@@ -31,7 +31,7 @@ class "project.task" as Task {
   uat_user_ids : UAT users
   state
 }
-class "checklist item / question row / test case / session" as Line {
+class "checklist item / question row / test case / session /\nholdout scenario / holdout result" as Line {
   task_id
 }
 class "project.pull.request" as PullRequest {

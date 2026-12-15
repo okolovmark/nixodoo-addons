@@ -1,6 +1,7 @@
 from collections import defaultdict
 
 from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 from .task_line import check_task_line_move
 
@@ -9,10 +10,11 @@ TESTCASE_STATES = {
     "passed": "Passed",
     "failed": "Failed",
     "waiting": "Waiting",
+    "disputed": "Disputed",
     "not_applicable": "Not applicable",
 }
-VERIFIED_STATES = ("passed", "failed")
 VERIFICATION_KINDS = {
+    "judge": "Judge",
     "manual": "Manual",
     "automated": "Automated test",
     "demo": "Demo",
@@ -23,7 +25,7 @@ VERIFICATION_FIELDS = ("verified_by_id", "verified_on", "verification_kind")
 class ProjectTaskTestcase(models.Model):
     _name = "project.task.testcase"
     _description = "Testcase"
-    _inherit = ["project.task.image.mixin"]
+    _inherit = ["project.task.image.mixin", "project.verification.mixin"]
 
     sequence = fields.Integer(string="Sequence", default=10)
     state = fields.Selection(
@@ -38,8 +40,6 @@ class ProjectTaskTestcase(models.Model):
     steps_to_execute = fields.Html()
     expected_results = fields.Html()
     comments = fields.Html()
-    verified_by_id = fields.Many2one("res.users", string="Verified by", copy=False)
-    verified_on = fields.Datetime(string="Verified on", copy=False)
     verification_kind = fields.Selection(
         selection=list(VERIFICATION_KINDS.items()),
         string="Verification",
@@ -50,20 +50,37 @@ class ProjectTaskTestcase(models.Model):
         copy=False,
         help="The automated test that verifies this case, e.g. a test selector such as /module:TestClass.test_method",
     )
+    is_from_holdout = fields.Boolean(
+        string="From holdout",
+        copy=False,
+        help="Made from a failed holdout scenario.",
+    )
     project_id = fields.Many2one("project.project", related="task_id.project_id", store=True)
     task_id = fields.Many2one("project.task", "Task", ondelete="cascade", required=True, index=True)
     task_state = fields.Char(string="Task state", related="task_id.stage_id.name", readonly=True)
 
+    @api.constrains("task_id")
+    def _check_holdout_result_task(self):
+        """A case that a holdout result names stays on the task the scenario ran on."""
+        # Sudo: the mover of a case need not read the holdout results naming it.
+        results = self.env["project.holdout.result"].sudo().search([("testcase_id", "in", self.ids)])
+        moved_cases = results.filtered(lambda result: result.testcase_id.task_id != result.task_id).testcase_id
+        if moved_cases:
+            raise ValidationError(
+                self.env._(
+                    "A test case a holdout result names stays on the task the scenario ran on: clear the"
+                    " result's Test Case first. Test cases: %s",
+                    ", ".join(moved_cases.mapped("name")),
+                )
+            )
+
     @api.model_create_multi
     def create(self, vals_list):
-        default_state = self._get_created_default_state(vals_list)
-        return super().create(
-            [self._prepare_result_values(vals, vals.get("state", default_state)) for vals in vals_list]
-        )
+        return super().create([self._prepare_result_values(vals) for vals in vals_list])
 
     def write(self, vals):
         check_task_line_move(self, vals)
-        return super().write(self._prepare_result_values(vals, vals.get("state")))
+        return super().write(self._prepare_result_values(vals))
 
     def action_set_passed(self):
         return self._set_manual_result("passed")
@@ -90,30 +107,14 @@ class ProjectTaskTestcase(models.Model):
         unset_cases.write({"state": state, "verification_kind": "manual"})
         return (self - unset_cases).write({"state": state})
 
-    @api.model
-    def _get_created_default_state(self, vals_list):
-        """The state a create gives a case sent without one: a context or user default included."""
-        if all("state" in vals for vals in vals_list):
-            return False
-        return self.default_get(["state"]).get("state")
-
-    def _prepare_result_values(self, vals, state):
-        """Return vals with the verification of state, the state the records
-        get (a create's default included): a pass or a fail fills what vals
-        leave out. Only a Not run vals give clears it, whatever vals give with
-        it: a case prepared Not run by default keeps its Verification.
+    def _prepare_result_values(self, vals):
+        """Return vals with a Not run vals give clearing the verification,
+        whatever vals give with it: a case prepared Not run by default keeps its
+        Verification. project.verification.mixin stamps a verified state.
         """
         if vals.get("state") == "not_run":
             return {**vals, **dict.fromkeys(VERIFICATION_FIELDS, False)}
-        return {**self._get_verification_values(state), **vals}
-
-    def _get_verification_values(self, state):
-        """A pass or a fail is a new verification, by the user who gives it
-        (sudo keeps the user).
-        """
-        if state in VERIFIED_STATES:
-            return {"verified_by_id": self.env.user.id, "verified_on": fields.Datetime.now()}
-        return {}
+        return vals
 
     def _get_task_copy_values(self, keep_progress):
         """The values of a copy of each case for a copy of its task: it keeps

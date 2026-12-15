@@ -23,9 +23,10 @@ role are in *Usage*.
 
 Inside a Public or Private project:
 
-* Checklist items, question rows, test cases and agent sessions follow
-  their task, as ``project_ai_driven`` makes them do: read with it, changed
-  by whoever may edit it.
+* Checklist items, question rows, test cases, agent sessions, holdout
+  scenarios and holdout results follow their task, as ``project_ai_driven``
+  makes them do: read with it, changed by whoever may edit it; the task of a
+  library scenario is the bug task whose run wrote it.
 * The burndown chart, milestones and project updates are read by whoever
   reads the project; milestones and updates are changed, and moved into the
   project, by its Admins. Task Analysis is read by Project Administrators

@@ -61,3 +61,5 @@ A member row keeps its project and its user: a change is a removal and an additi
 - A search on tasks carries the restriction's subqueries on the project's user sets for every internal user who is neither a Project Administrator nor a Settings administrator.
 
 Reversal cost: uninstall `project_member_access`; its rows, members and fields go and every project is Standard again. A project's mode and members are lost.
+
+**2026-12-15** (20.0.1.3.0): holdout scenarios and their results (project_ai_driven 20.0.2.31.0) are lines like test cases: read with their task, written, created and deleted by whoever may write it; a library scenario follows its bug task, a result the task it ran on.

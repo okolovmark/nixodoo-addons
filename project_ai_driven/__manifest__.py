@@ -1,7 +1,7 @@
 {
     "name": "Project AI-driven",
-    "summary": "Task attributes, Actual Hours and an Estimate Coefficient from them, a checklist, test cases, a stage log, note categories, images as attachments and a Markdown brief for every task; keys of projects and their tasks; question rows, pull requests, sessions and stage rules for AI-driven projects",
-    "version": "20.0.2.30.0",
+    "summary": "Task attributes, Actual Hours and an Estimate Coefficient from them, a checklist, test cases, holdout scenarios with their results and judge runs, a stage log, note categories, images as attachments and a Markdown brief for every task; keys of projects and their tasks; question rows, pull requests, sessions and stage rules for AI-driven projects",
+    "version": "20.0.2.31.1",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -12,6 +12,7 @@
         "data/mail_message_subtype_data.xml",
         "views/project_task_checklist_item_views.xml",
         "views/project_task_testcase_views.xml",
+        "views/project_holdout_views.xml",
         "views/project_pull_request_views.xml",
         "views/ir_module_module_views.xml",
         "views/project_task_views.xml",
