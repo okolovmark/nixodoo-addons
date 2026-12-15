@@ -16,11 +16,11 @@
                             decoration-info="state == 'waiting'"
                         >
                             <field name="name" />
-                            <field name="recolor" invisible='True' />
+                            <field name="recolor" column_invisible="True" />
                             <field name="user_id" />
                             <field name="state" readonly="True" />
-                            <field name="hide_button" invisible='True' />
-                            <field name="can_convert" invisible="1" />
+                            <field name="hide_button" column_invisible="True" />
+                            <field name="can_convert" column_invisible="True" />
                             <button
                                 name="change_state_done"
                                 title="Change state to DONE"
