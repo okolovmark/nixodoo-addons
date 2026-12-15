@@ -6,6 +6,8 @@ from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import Form, tagged
 
+from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
+
 from .common import ProjectAiDrivenCommon
 
 
@@ -146,8 +148,14 @@ class TestDevelopsThisOdoo(ProjectAiDrivenCommon):
     def test_a_project_manager_cannot_archive_or_delete_the_project_that_develops_this_odoo(self):
         flagged_project = self.project.with_user(self.manager)
 
-        for remove in (flagged_project.action_archive, flagged_project.toggle_active, flagged_project.unlink):
-            with self.subTest(remove.__name__), self.assertRemovalRefused():
+        flagged_by_client = flagged_project.with_context(**{MODULE_UNINSTALL_FLAG: True})
+        for label, remove in (
+            ("archive", flagged_project.action_archive),
+            ("toggle", flagged_project.toggle_active),
+            ("delete", flagged_project.unlink),
+            ("delete with the uninstall flag", flagged_by_client.unlink),
+        ):
+            with self.subTest(label), self.assertRemovalRefused():
                 remove()
 
         self.assertTrue(self.project.exists())

@@ -62,3 +62,5 @@ Rejected: member roles that act in every project. Switching a database to roles 
 - A search on tasks carries the rule's subqueries on the project's user sets for every internal user who is not an administrator.
 
 Reversal cost: uninstall `project_member_access`; its rules, members and fields go and every project is Standard again. A project's mode and members are lost.
+
+**2026-12-14** (16.0.1.2.0): holdout scenarios and their results (project_ai_driven 16.0.2.34.0) are lines like test cases: read with their task, written, created and deleted by whoever may write it; a library scenario follows its bug task, a result the task it ran on.

@@ -23,7 +23,9 @@ class ProjectTaskType(models.Model):
             self._ensure_restricted_project_admin()
         return result
 
-    @api.ondelete(at_uninstall=False)
+    # at_uninstall: a client can send the uninstall flag in its context; a real uninstall runs as superuser,
+    # which the check lets through
+    @api.ondelete(at_uninstall=True)
     def _unlink_except_restricted_project_stage(self):
         self._ensure_restricted_project_admin()
 

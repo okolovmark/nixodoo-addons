@@ -3,11 +3,12 @@ import functools
 
 from markupsafe import Markup
 
-from odoo import _, api, fields, models
+from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.osv import expression
 from odoo.tools.misc import format_datetime
 
+from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
 from odoo.addons.project_ai_driven.models.html_markdown import html_to_markdown
 
 STATES = [("draft", "Draft"), ("accepted", "Accepted"), ("superseded", "Superseded"), ("retired", "Retired")]
@@ -257,8 +258,12 @@ class ProjectDecisionRecord(models.Model):
         for record in self:
             record.display_name = "%s - %s" % (record.key, record.name) if record.key else record.name
 
-    @api.ondelete(at_uninstall=False)
+    # at_uninstall: a client can send the uninstall flag in its context; only a real uninstall, run as
+    # the superuser (not sudo, which keeps the caller's context), skips the check
+    @api.ondelete(at_uninstall=True)
     def _unlink_except_decided(self):
+        if self.env.uid == SUPERUSER_ID and self.env.context.get(MODULE_UNINSTALL_FLAG):
+            return
         decided_records = self.filtered(lambda record: record.state != "draft")
         if decided_records:
             raise UserError(
