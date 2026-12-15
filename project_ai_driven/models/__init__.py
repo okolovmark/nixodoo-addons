@@ -6,10 +6,14 @@ from . import project_pull_request
 from . import project_task_access_mixin
 from . import project_task_image_mixin
 from . import project_module_mixin
+from . import project_verification_mixin
 from . import project_task_checklist_item
 from . import project_task_question
 from . import project_task_session
 from . import project_task_testcase
+from . import project_holdout_scenario
+from . import project_holdout_result
+from . import project_judge_run
 from . import project_task_stage_log
 from . import project_task
 from . import project_task_brief
