@@ -37,9 +37,4 @@ class ProjectMemberAccessLineMixin(models.AbstractModel):
         if self.env.su:
             return
         if self.sudo().filtered(lambda line: line.project_id != line.task_id.project_id):
-            raise UserError(
-                _(
-                    "Checklist items, question rows, test cases, sessions, holdout scenarios and holdout"
-                    " results take the project of their task: it is not set on its own."
-                )
-            )
+            raise UserError(_("The lines of a task take the project of their task: it is not set on its own."))
