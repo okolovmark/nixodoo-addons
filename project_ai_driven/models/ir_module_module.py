@@ -16,7 +16,9 @@ class IrModuleModule(models.Model):
         else:
             super()._compute_display_name()
 
-    @api.ondelete(at_uninstall=False)
+    # at_uninstall: a client can send the uninstall flag in its context; an uninstall deletes no module
+    # record with it (base_import_module deletes the imported ones without the flag)
+    @api.ondelete(at_uninstall=True)
     def _unlink_except_holdout_module(self):
         """A module that holdout scenarios name, archived ones included, is not deleted."""
         Scenario = self.env["project.holdout.scenario"]
