@@ -45,6 +45,11 @@ project that develops the database. A text saved before the install keeps
 its inline images until it is saved again, or until a script calls
 ``_move_inline_images_to_attachments`` on its task (see *Usage*).
 
+The update to 17.0.2.34.0 has no migration and writes no existing record.
+It creates the tables of holdout scenarios, holdout results and judge runs,
+and the column ``is_from_holdout`` of test cases. No existing test case is
+From holdout, Disputed or verified by Judge.
+
 **Coming from project_task_pull_request**
 
 This module declares ``pr_uri`` on the task and ``pr_required_states`` on
