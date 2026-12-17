@@ -305,7 +305,7 @@ class TestProjectMembers(MemberAccessCommon):
             " groups do not. That group alone does not make anyone an Admin here: to become one, ask an Admin of"
             " the project. A Project Administrator names the first Admins, themselves or other users, in the same"
             " save that makes a project Public or Private. Once another member is Admin, an Admin can leave: remove"
-            " your own row, because an Admin who lowers their own role first is a Reader and can no longer remove"
+            " your own row, because an Admin who lowers their own role first is no longer an Admin and can no longer remove"
             " themselves.",
         )
 
