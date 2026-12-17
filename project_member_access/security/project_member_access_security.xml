@@ -126,13 +126,22 @@
         <field name="perm_unlink" eval="False" />
     </record>
     <record id="project_member_rule_member_access_write" model="ir.rule">
-        <field name="name">Project Member: member access, write, create, unlink (all users)</field>
+        <field name="name">Project Member: member access, write, unlink (all users)</field>
         <field name="model_id" ref="model_project_member" />
         <field name="domain_force">user._project_member_access_domain('project.member', 'write')</field>
         <field name="perm_read" eval="False" />
         <field name="perm_write" eval="True" />
-        <field name="perm_create" eval="True" />
+        <field name="perm_create" eval="False" />
         <field name="perm_unlink" eval="True" />
+    </record>
+    <record id="project_member_rule_member_access_create" model="ir.rule">
+        <field name="name">Project Member: member access, create (all users)</field>
+        <field name="model_id" ref="model_project_member" />
+        <field name="domain_force">user._project_member_access_domain('project.member', 'create')</field>
+        <field name="perm_read" eval="False" />
+        <field name="perm_write" eval="False" />
+        <field name="perm_create" eval="True" />
+        <field name="perm_unlink" eval="False" />
     </record>
     <!-- Checklist items, questions, sessions, holdout scenarios and results are read as their task is:
          project.task.access.mixin. Ids without
