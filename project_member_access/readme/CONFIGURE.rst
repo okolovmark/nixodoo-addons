@@ -7,11 +7,11 @@ As a Project Administrator, on the project form:
 
 #. *Settings* tab: set **Access** to Public or Private. The Visibility and
    the share buttons are hidden, and the *Members* tab appears.
-#. *Members* tab: add the users with their role, yourself as an Admin among
-   them, and save: the first Admins a Project Administrator names include
-   themselves. From then on only its Admins and Settings administrators
-   change its members, its Access and its other settings. Once another
-   member is Admin, you can lower or remove your own role.
+#. *Members* tab: add the users with their role, at least one Admin, and
+   save. A Project Administrator names the first Admins, themselves or
+   other users; without a role of their own they are a Reader of the
+   project afterwards. From then on only its Admins and Settings
+   administrators change its members, its Access and its other settings.
 #. For a Private project, add every assignee and UAT user of its tasks as a
    member first: only members are set on its tasks afterwards, and only
    members read it.

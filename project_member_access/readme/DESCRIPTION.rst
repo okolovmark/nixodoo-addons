@@ -73,13 +73,13 @@ rather than refused, so they never refuse the closing.
 
 A member row keeps its project and its user. The Admins of a Public or
 Private project and Settings administrators add, change and remove its
-members. A Project Administrator names the first Admins in the save that
-makes a project Public or Private, and must be one of them: the members
-are written after the Access, so the rule already sees the project Public
-or Private. The members of a Standard project, which the form does not
-show, are kept by Project Administrators. A refusal names no record the
-user cannot read, and a refused create names its task by its name alone,
-without the key it drew.
+members. A Project Administrator keeps the members of a Standard project,
+which the form does not show, and names the first Admins, themselves or
+other users, in the save that makes a project Public or Private, a new
+project included. Once such a project has an Admin, a Project
+Administrator who is not one of its Admins adds no member to it. A refusal
+names no record the user cannot read, and a refused create names its task
+by its name alone, without the key it drew.
 
 **Notifications**
 
