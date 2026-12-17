@@ -19,7 +19,8 @@ Members, Access, stages, milestones, updates                       no     no    
 
 Without a role, an internal user is a Reader of a Public project, a Project
 Administrator a Reader of every project, and a Settings administrator an
-Admin of every project.
+Admin of every project. The *Members* tab of the project form shows this
+table under *What each role can do*.
 
 **Work in such a project**
 
