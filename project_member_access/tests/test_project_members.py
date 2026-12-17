@@ -244,6 +244,29 @@ class TestProjectMembers(MemberAccessCommon):
                 switched_project.write({"access_mode": access_mode, "member_ids": first_admins})
                 self.assertEqual((created_project | switched_project).admin_user_ids, self.reader)
 
+    def test_a_project_administrator_names_another_user_as_the_first_admin_of_a_keyed_project(self):
+        """The task key sequence is linked after the rows are created, when the manager no longer
+        writes the project.
+        """
+        Project = self.env["project.project"].with_user(self.manager)
+        first_admins = [Command.create({"user_id": self.reader.id, "role": "admin"})]
+        for access_mode, key in (("public", "ZQPUBLIC"), ("private", "ZQPRIVATE")):
+            with self.subTest(access_mode=access_mode, path="create"):
+                created_project = Project.with_context(test_project_key=True).create(
+                    {"name": "Created", "access_mode": access_mode, "member_ids": first_admins}
+                )
+                self.assertTrue(created_project.key)
+                self.assertEqual(created_project.task_key_sequence_id.prefix, "%s-" % created_project.key)
+                self.assertEqual(created_project.admin_user_ids, self.reader)
+            with self.subTest(access_mode=access_mode, path="switch"):
+                switched_project = Project.create({"name": "Switched"})
+                self.assertFalse(switched_project.key or switched_project.task_key_sequence_id)
+                switched_project.with_context(test_project_key=True).write(
+                    {"access_mode": access_mode, "key": key, "member_ids": first_admins}
+                )
+                self.assertEqual(switched_project.task_key_sequence_id.prefix, "%s-" % key)
+                self.assertEqual(switched_project.admin_user_ids, self.reader)
+
     def test_only_a_project_administrator_names_the_first_admin(self):
         Member = self.env["project.member"]
         for user in self.editor | self.outsider:

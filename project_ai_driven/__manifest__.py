@@ -1,7 +1,7 @@
 {
     "name": "Project AI-driven",
     "summary": "Task attributes, Actual Hours and an Estimate Coefficient from them, a checklist, test cases, holdout scenarios with their results and judge runs, a stage log, note categories, images as attachments and a Markdown brief for every task; keys of projects and their tasks; question rows, pull requests, sessions and stage rules for AI-driven projects",
-    "version": "20.0.2.31.1",
+    "version": "20.0.2.31.2",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
