@@ -66,6 +66,7 @@ note as Rules
   task unlink: readable and admin_user_ids
   project, milestone, update writes: admin_user_ids
   member rows: admin_user_ids (Standard: Project Administrator too)
+  member create by a Project Administrator: all, checked in create
   Settings administrator: all; portal user: none
 
   <b>Checked in create / write</b>
@@ -76,7 +77,8 @@ note as Rules
   sub-tasks carried out with their parent: write on each
   milestone, update moving in: Admin
   stages of the project: Admin
-  member rows: added by an Admin, last Admin kept
+  member rows: added by an Admin (Project Administrator:
+    Standard project, first Admins), last Admin kept
 end note
 Rules .. User
 @enduml

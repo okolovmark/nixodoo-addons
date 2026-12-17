@@ -182,7 +182,9 @@ class TestProjectMembers(MemberAccessCommon):
         self.assertEqual(row.project_id, self.private_project)
 
     def test_nobody_makes_themselves_admin(self):
-        """The create rule sees the new row: an Admin row would admit its own creator."""
+        """The create rule sees the new row, where an Admin row admits its own creator, and passes
+        every row of a Project Administrator: the Admins the project had before decide.
+        """
         Member = self.env["project.member"]
         for project in self.standard_project | self.public_project:
             with self.assertRefused(AccessError, "Only an Admin of %s adds its members" % project.name):
@@ -204,15 +206,51 @@ class TestProjectMembers(MemberAccessCommon):
         )
         self.assertEqual(self.standard_project.admin_user_ids, self.manager | self.reader)
 
-    def test_the_first_admins_include_the_project_administrator(self):
-        """x2many fields are written last: the create rule sees the project already Public."""
-        with self.assertRefused(AccessError, "not allowed to create", "project.member"):
-            self.standard_project.with_user(self.manager).write(
-                {
-                    "access_mode": "public",
-                    "member_ids": [Command.create({"user_id": self.outsider.id, "role": "admin"})],
-                }
-            )
+    def test_a_project_administrator_names_another_user_as_the_first_admin(self):
+        """x2many fields are written last: the rows are created once the project is Public or
+        Private, the manager not among its Admins.
+        """
+        Project = self.env["project.project"].with_user(self.manager)
+        first_admins = [Command.create({"user_id": self.reader.id, "role": "admin"})]
+        for access_mode in ("public", "private"):
+            with self.subTest(access_mode=access_mode):
+                created_project = Project.create(
+                    {"name": "Created", "access_mode": access_mode, "member_ids": first_admins}
+                )
+                switched_project = Project.create({"name": "Switched"})
+                switched_project.write({"access_mode": access_mode, "member_ids": first_admins})
+                for project in created_project | switched_project:
+                    self.assertEqual(project.member_user_ids, self.reader)
+                    self.assertEqual(project.admin_user_ids, self.reader)
+                    with self.assertRefused(AccessError, "not allowed to modify", "project.project"):
+                        project.write({"member_ids": [Command.create({"user_id": self.employee.id})]})
+                    with self.assertRefused(AccessError, "Only an Admin of %s adds its members" % project.name):
+                        self.env["project.member"].with_user(self.manager).create(
+                            {"project_id": project.id, "user_id": self.employee.id}
+                        )
+
+    def test_a_project_administrator_names_another_user_as_the_first_admin_of_a_keyed_project(self):
+        """The task key sequence is linked after the rows are created, when the manager no longer
+        writes the project.
+        """
+        Project = self.env["project.project"].with_user(self.manager)
+        first_admins = [Command.create({"user_id": self.reader.id, "role": "admin"})]
+        for access_mode, key in (("public", "ZQPUBLIC"), ("private", "ZQPRIVATE")):
+            with self.subTest(access_mode=access_mode, path="create"):
+                created_project = Project.with_context(test_project_key=True).create(
+                    {"name": "Created", "access_mode": access_mode, "member_ids": first_admins}
+                )
+                self.assertTrue(created_project.key)
+                self.assertEqual(created_project.task_key_sequence_id.prefix, "%s-" % created_project.key)
+                self.assertEqual(created_project.admin_user_ids, self.reader)
+            with self.subTest(access_mode=access_mode, path="switch"):
+                switched_project = Project.create({"name": "Switched"})
+                self.assertFalse(switched_project.key or switched_project.task_key_sequence_id)
+                switched_project.with_context(test_project_key=True).write(
+                    {"access_mode": access_mode, "key": key, "member_ids": first_admins}
+                )
+                self.assertEqual(switched_project.task_key_sequence_id.prefix, "%s-" % key)
+                self.assertEqual(switched_project.admin_user_ids, self.reader)
 
     def test_an_admin_without_the_project_administrator_group_saves_no_members_or_access(self):
         project = self.public_project.with_user(self.admin)
@@ -285,10 +323,14 @@ class TestProjectMembers(MemberAccessCommon):
             "That group alone does not make anyone an Admin here: to become one, ask an Admin", adding_members
         )
         self.assertIn(
-            "A Project Administrator names the first Admins in the same save that makes a project Public or Private,"
-            " and must be one of them; once another member is Admin, they can lower or remove their own role.",
+            "A Project Administrator names the first Admins, themselves or other users, in the same save that makes"
+            " a project Public or Private.",
             adding_members,
         )
+        self.assertTrue(
+            adding_members.endswith("Once another member is Admin, an Admin can lower or remove their own role.")
+        )
+        self.assertNotIn("must be one of them", adding_members)
         self.assertNotIn("while it is Standard", adding_members)
         self.assertNotIn("Nobody can make themselves Admin", adding_members)
 

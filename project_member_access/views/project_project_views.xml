@@ -69,10 +69,10 @@
                         <p class="text-muted"><b>Adding members and Admins:</b> the Admins of this project and
                             Settings administrators add members, change roles and remove members. Saving members or
                             Access on this form also needs the Project / Administrator group: a role opens nothing that
-                            a user's Odoo groups do not. That group alone does not make anyone an Admin here: to become one, ask an
-                            Admin of the project. A Project Administrator names the first Admins in the same save that
-                            makes a project Public or Private, and must be one of them; once another member is Admin,
-                            they can lower or remove their own role.</p>
+                            a user's Odoo groups do not. That group alone does not make anyone an Admin here: to become
+                            one, ask an Admin of the project. A Project Administrator names the first Admins, themselves
+                            or other users, in the same save that makes a project Public or Private. Once another member
+                            is Admin, an Admin can lower or remove their own role.</p>
                     </details>
                     <field name="member_ids" mode="tree,kanban">
                         <tree editable="bottom">
