@@ -71,11 +71,15 @@ Cancelled), takes only the assignees of the task it repeats who are still
 members of the project, and so do its sub-tasks; the others are left out
 rather than refused, so they never refuse the closing.
 
-A member row keeps its project and its user. Members are added by an Admin
-of the project, or by a Project Administrator to a Standard project and as
-the first Admins of a project made Public or Private. A refusal names no
-record the user cannot read, and a refused create names its task by its
-name alone, without the key it drew.
+A member row keeps its project and its user. The Admins of a Public or
+Private project and Settings administrators add, change and remove its
+members. A Project Administrator names the first Admins in the save that
+makes a project Public or Private, and must be one of them: the members
+are written after the Access, so the rule already sees the project Public
+or Private. The members of a Standard project, which the form does not
+show, are kept by Project Administrators. A refusal names no record the
+user cannot read, and a refused create names its task by its name alone,
+without the key it drew.
 
 **Notifications**
 
