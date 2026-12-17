@@ -1,3 +1,4 @@
+import re
 from unittest.mock import patch
 
 from lxml import etree
@@ -6,7 +7,7 @@ from psycopg2 import IntegrityError
 from odoo import Command
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
-from odoo.tools import mute_logger
+from odoo.tools import file_open, mute_logger
 
 from ..models.project_project import ROLE_USER_FIELDS
 from .common import MODULE, PROJECT_USER, MemberAccessCommon
@@ -314,26 +315,14 @@ class TestProjectMembers(MemberAccessCommon):
         self.assertEqual(role_help.findtext("summary"), "What each role can do")
         role_table = role_help.xpath(".//div[contains(@class, 'table-responsive')]/table")
         self.assertEqual(len(role_table), 1, "the table scrolls inside its wrapper")
+        usage_header, usage_rows = self._usage_role_table()
         self.assertEqual(
-            [cell.text for cell in role_table[0].xpath("thead/tr/*")],
-            ["Action", "Reader", "Contributor", "Editor", "Admin"],
+            [cell.text for cell in role_table[0].xpath("thead/tr/*")], usage_header, "the header in readme/USAGE.rst"
         )
         self.assertEqual(
-            [tuple(cell.text for cell in row) for row in role_table[0].xpath("tbody/tr")],
-            [
-                ("Read tasks, post in the chatter", "yes", "yes", "yes", "yes"),
-                ("Create a task, or move one in", "no", "yes", "yes", "yes"),
-                ("Edit an own task (creator, assignee, UAT user)", "yes", "yes", "yes", "yes"),
-                ("Edit somebody else's task", "no", "no", "yes", "yes"),
-                ("Move the stage of a task one is assigned to, close it or reopen it", "yes", "yes", "yes", "yes"),
-                ("Move the stage of another task, close or reopen it", "no", "no", "yes", "yes"),
-                ("Change assignees, on create too", "no", "no", "no", "yes"),
-                ("Change the UAT users of a task one is assigned to", "yes", "yes", "yes", "yes"),
-                ("Change the UAT users of another task, or create a task with them", "no", "no", "yes", "yes"),
-                ("Put a task on a stage the project does not list", "no", "no", "no", "yes"),
-                ("Delete a task", "no", "no", "no", "yes"),
-                ("Members, Access, stages, milestones, updates", "no", "no", "no", "yes"),
-            ],
+            [[cell.text for cell in row] for row in role_table[0].xpath("tbody/tr")],
+            usage_rows,
+            "the rows in readme/USAGE.rst",
         )
         notes = [" ".join("".join(note.itertext()).split()) for note in role_help.xpath("p")]
         self.assertEqual(len(notes), 2, "one note on users without a role, one on adding members")
@@ -341,29 +330,32 @@ class TestProjectMembers(MemberAccessCommon):
         self.assertTrue(without_role.startswith("Without a role: in a Public project an internal user is a Reader."))
         self.assertIn("A Project Administrator is a Reader of every project", without_role)
         self.assertIn("a Settings administrator is an Admin of every project.", without_role)
-        self.assertTrue(
-            adding_members.startswith(
-                "Adding members and Admins: the Admins of this project and Settings administrators add members,"
-                " change roles and remove members."
-            )
-        )
-        self.assertIn(
-            "Saving members or Access on this form also needs the Project / Administrator group: a role opens"
-            " nothing that a user's Odoo groups do not.",
+        self.assertEqual(
             adding_members,
+            "Adding members and Admins: the Admins of this project and Settings administrators add members, change"
+            " roles and remove members. Saving members or Access on this form also needs the right to change"
+            " projects, which the Project / Administrator group gives: a role opens nothing that a user's Odoo"
+            " groups do not. That group alone does not make anyone an Admin here: to become one, ask an Admin of"
+            " the project. A Project Administrator names the first Admins, themselves or other users, in the same"
+            " save that makes a project Public or Private. Once another member is Admin, an Admin can leave: remove"
+            " your own row, because an Admin who lowers their own role first is no longer an Admin and can no longer remove"
+            " themselves.",
         )
-        self.assertIn(
-            "That group alone does not make anyone an Admin here: to become one, ask an Admin of the project.",
-            adding_members,
-        )
-        self.assertIn(
-            "A Project Administrator names the first Admins, themselves or other users, in the same save that makes"
-            " a project Public or Private.",
-            adding_members,
-        )
-        self.assertTrue(
-            adding_members.endswith("Once another member is Admin, an Admin can lower or remove their own role.")
-        )
+
+    def _usage_role_table(self):
+        """Header and body rows of the first simple table in readme/USAGE.rst, cut at the columns of its rules."""
+        with file_open("%s/readme/USAGE.rst" % MODULE) as usage_file:
+            lines = usage_file.read().splitlines()
+        rule_indexes = [index for index, line in enumerate(lines) if re.fullmatch(r"=+( +=+)+", line)]
+        self.assertGreaterEqual(len(rule_indexes), 3, "a simple table in readme/USAGE.rst")
+        top, header_end, bottom = rule_indexes[:3]
+        starts = [column.start() for column in re.finditer("=+", lines[top])]
+        bounds = list(zip(starts, starts[1:] + [None]))
+
+        def cells(line):
+            return [line[start:end].strip() for start, end in bounds]
+
+        return cells(lines[top + 1]), [cells(line) for line in lines[header_end + 1 : bottom] if line.strip()]
 
     def test_a_hidden_privacy_field_applied_earlier_is_left_alone(self):
         form_arch = self._arch_with_this_module(
