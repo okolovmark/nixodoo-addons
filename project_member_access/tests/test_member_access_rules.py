@@ -97,6 +97,7 @@ class TestMemberAccessRules(MemberAccessCommon):
             )
 
     def test_members_by_role(self):
+        """A Project Administrator passes the create rule: create checks who adds the member."""
         reader_row = self.private_project.member_ids.filtered(lambda member: member.user_id == self.reader)
         self.assertEqual(
             self._allowed_matrix(reader_row, self.users),
@@ -105,13 +106,17 @@ class TestMemberAccessRules(MemberAccessCommon):
                 "member_access_contributor": READ_ONLY,
                 "member_access_editor": READ_ONLY,
                 "member_access_admin": ALL,
-                "member_access_manager": READ_ONLY,
+                "member_access_manager": (True, False, True, False),
                 "member_access_sysadmin": ALL,
                 "member_access_outsider": NOTHING,
                 "member_access_employee": NOTHING,
                 "member_access_portal": NOTHING,
             },
         )
+        with self.assertRefused(AccessError, "Only an Admin of Private adds its members"):
+            self.env["project.member"].with_user(self.manager).create(
+                {"project_id": self.private_project.id, "user_id": self.employee.id}
+            )
 
     def test_members_of_a_standard_project_are_kept_by_project_administrators(self):
         standard_row = self.env["project.member"].create(

@@ -106,14 +106,17 @@ class ResUsers(models.Model):
         """The records of model_name that the user's role allows operation on, for an internal user
         who is no settings admin. A module with rules of its own model overrides it for that model.
         """
+        is_project_manager = self.has_group("project.group_project_manager")
         readable = self._get_project_member_access_readable(model_name)
         if operation == "read":
             return readable
+        if model_name == "project.member" and operation == "create" and is_project_manager:
+            # The rows of the first Admins are inserted once the project is Public or Private:
+            # project.member create checks the Admins the project had before them.
+            return expression.TRUE_DOMAIN
         if model_name == "project.member":
             managed = (
-                self._get_project_member_access_outside(model_name)
-                if self.has_group("project.group_project_manager")
-                else expression.FALSE_DOMAIN
+                self._get_project_member_access_outside(model_name) if is_project_manager else expression.FALSE_DOMAIN
             )
             return expression.OR([self._get_project_member_access_held(model_name, "admin_user_ids"), managed])
         if model_name in PROJECT_SETTING_MODELS:
