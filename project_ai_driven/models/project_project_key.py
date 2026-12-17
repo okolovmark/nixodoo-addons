@@ -151,7 +151,8 @@ class ProjectProject(models.Model):
             )
         )
         for project, sequence in zip(self, sequences):
-            project.task_key_sequence_id = sequence
+            # sudo: plumbing of a key the user was allowed to set; the rules may no longer let them write the project
+            project.sudo().task_key_sequence_id = sequence
 
     def _update_task_key_sequence(self):
         """Give the sequence the project's key as prefix, or create it. A project whose key is
