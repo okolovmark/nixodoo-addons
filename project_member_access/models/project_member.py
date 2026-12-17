@@ -84,10 +84,11 @@ class ProjectMember(models.Model):
         )
 
     def _ensure_added_by_an_admin(self, readable_projects):
-        """The create rule reads admin_user_ids once the rows exist, where a new Admin
-        row lets its own creator in: check the Admins the project had before. A
-        Project Administrator also adds the members of a Standard project, and the
-        first ones of a project made Public or Private. The refusal names only the
+        """The create rule reads admin_user_ids once the rows exist, where a new
+        Admin row lets its own creator in: check the Admins the project had before. A
+        Project Administrator also adds the members of a Standard project, and the first
+        ones of a project made Public or Private, any user as Admin: for them the
+        rule passes every row and this check decides. The refusal names only the
         readable_projects.
         """
         if self.env.su or self.env.user._is_system():
