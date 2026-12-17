@@ -22,6 +22,39 @@
             </xpath>
             <xpath expr="//page[@name='settings']" position="before">
                 <page name="members" string="Members" invisible="access_mode == 'standard'">
+                    <details class="mb-3">
+                        <summary>What each role can do</summary>
+                        <div class="table-responsive mt-2">
+                            <table class="table table-sm">
+                                <thead>
+                                    <tr><th>Action</th><th>Reader</th><th>Contributor</th><th>Editor</th><th>Admin</th></tr>
+                                </thead>
+                                <tbody>
+                                    <tr><td>Read tasks, post in the chatter</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+                                    <tr><td>Create a task, or move one in</td><td>no</td><td>yes</td><td>yes</td><td>yes</td></tr>
+                                    <tr><td>Edit an own task (creator, assignee, UAT user)</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+                                    <tr><td>Edit somebody else's task</td><td>no</td><td>no</td><td>yes</td><td>yes</td></tr>
+                                    <tr><td>Move the stage of a task one is assigned to</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+                                    <tr><td>Move the stage of another task</td><td>no</td><td>no</td><td>yes</td><td>yes</td></tr>
+                                    <tr><td>Change assignees, on create too</td><td>no</td><td>no</td><td>no</td><td>yes</td></tr>
+                                    <tr><td>Change UAT users of a task one is assigned to</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+                                    <tr><td>Change UAT users of other tasks, on create too</td><td>no</td><td>no</td><td>yes</td><td>yes</td></tr>
+                                    <tr><td>Delete a task</td><td>no</td><td>no</td><td>no</td><td>yes</td></tr>
+                                    <tr><td>Members, Access, stages, milestones, updates</td><td>no</td><td>no</td><td>no</td><td>yes</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="text-muted"><b>Without a role:</b> in a Public project an internal user is a Reader.
+                            A Project Administrator is a Reader of every project, and a Settings administrator is an
+                            Admin of every project.</p>
+                        <p class="text-muted"><b>Adding members and Admins:</b> the Admins of this project and
+                            Settings administrators add members, change roles and remove members. Saving members or
+                            Access on this form also needs the Project / Administrator group: a role opens nothing that
+                            a user's Odoo groups do not. That group alone does not make anyone an Admin here: to become one, ask an
+                            Admin of the project. A Project Administrator names the first Admins in the same save that
+                            makes a project Public or Private, and must be one of them; once another member is Admin,
+                            they can lower or remove their own role.</p>
+                    </details>
                     <field name="member_ids" mode="list,kanban">
                         <list editable="bottom">
                             <!-- a member changes role, not user: remove and add instead -->
