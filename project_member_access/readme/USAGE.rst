@@ -33,9 +33,9 @@ table under *What each role can do*.
 * Move a task out of the project only with the sub-tasks you may edit: a
   sub-task that shows only under its parent leaves with it.
 * Admins keep the *Members* tab of the project form: add a user with a
-  role, change a role, remove a member. Saving it takes the Project /
-  Administrator group as well as the role. A member's user is not changed:
-  remove the member and add the other user. The last Admin stays until
-  another member is Admin.
+  role, change a role, remove a member. Saving it takes the right to
+  change projects, which the Project / Administrator group gives, as well
+  as the role. A member's user is not changed: remove the member and add
+  the other user. The last Admin stays until another member is Admin.
 * Following a task or the project opens nothing: a follower who cannot read
   it gets no notification of it, and no portal link opens it.
