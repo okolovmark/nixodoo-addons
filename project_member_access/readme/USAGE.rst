@@ -18,7 +18,8 @@ Members, Access, stages, milestones, updates   no     no          no     yes
 
 Without a role, an internal user is a Reader of a Public project, a Project
 Administrator a Reader of every project, and a Settings administrator an
-Admin of every project.
+Admin of every project. The *Members* tab of the project form shows this
+table under *What each role can do*.
 
 **Work in such a project**
 
@@ -32,7 +33,8 @@ Admin of every project.
 * Move a task out of the project only with the sub-tasks you may edit: a
   sub-task without a project of its own leaves with its parent.
 * Admins keep the *Members* tab of the project form: add a user with a
-  role, change a role, remove a member. A member's user is not changed:
+  role, change a role, remove a member. Saving it takes the Project /
+  Administrator group as well as the role. A member's user is not changed:
   remove the member and add the other user. The last Admin stays until
   another member is Admin.
 * Following a task or the project opens nothing: a follower who cannot read
