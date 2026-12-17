@@ -67,10 +67,17 @@ class TestProjectMembers(MemberAccessCommon):
         self.assertNotIn(self.outsider, self.public_project.member_user_ids)
 
     def test_an_admin_leaves_once_another_member_is_admin(self):
-        self.private_project.member_ids.filtered(lambda member: member.user_id == self.editor).role = "admin"
-        self.admin_row.role = "reader"
+        """Once lowered, the Admin may no longer remove a row: they lower their own role
+        on Private and remove their own row on Public.
+        """
+        for project in self.private_project | self.public_project:
+            project.member_ids.filtered(lambda member: member.user_id == self.editor).role = "admin"
+        self.admin_row.with_user(self.admin).role = "reader"
         self.admin_row.unlink()
         self.assertEqual(self.private_project.admin_user_ids, self.editor)
+        public_admin_row = self.public_project.member_ids.filtered(lambda member: member.user_id == self.admin)
+        public_admin_row.with_user(self.admin).unlink()
+        self.assertEqual(self.public_project.admin_user_ids, self.editor)
 
     def test_a_public_or_private_project_has_an_admin(self):
         with self.assertRefused(ValidationError, "needs a member with the role Admin", "Standard"):
@@ -195,6 +202,22 @@ class TestProjectMembers(MemberAccessCommon):
         )
         self.assertEqual(self.standard_project.admin_user_ids, self.manager | self.reader)
 
+    def test_the_first_admins_include_the_project_administrator(self):
+        """x2many fields are written last: the create rule sees the project already Public."""
+        with self.assertRefused(AccessError, "doesn't have 'create' access", "project.member"):
+            self.standard_project.with_user(self.manager).write(
+                {
+                    "access_mode": "public",
+                    "member_ids": [Command.create({"user_id": self.outsider.id, "role": "admin"})],
+                }
+            )
+
+    def test_an_admin_without_the_project_administrator_group_saves_no_members_or_access(self):
+        project = self.public_project.with_user(self.admin)
+        for vals in ({"member_ids": [Command.create({"user_id": self.outsider.id})]}, {"access_mode": "private"}):
+            with self.assertRefused(AccessError, "You are not allowed to modify", "project.project"):
+                project.write(vals)
+
     def test_the_form_shows_the_mode_and_the_members(self):
         arch = self.env.ref("project.edit_project")._get_combined_arch()
         visibility = arch.xpath("//field[@name='privacy_visibility']")[0]
@@ -208,6 +231,64 @@ class TestProjectMembers(MemberAccessCommon):
         ):
             self.assertEqual(member_user.get("readonly"), "id")
         self.assertTrue(arch.xpath("//page[@name='members']/field[@name='member_ids']/kanban"), "cards on a phone")
+
+    def test_the_members_page_explains_the_roles(self):
+        arch = self.env.ref("project.edit_project")._get_combined_arch()
+        members_field = arch.xpath("//page[@name='members']/field[@name='member_ids']")[0]
+        role_help = members_field.xpath("preceding-sibling::details")
+        self.assertEqual(len(role_help), 1, "one role table above the members list")
+        role_help = role_help[0]
+        self.assertIsNone(role_help.get("open"), "closed by default")
+        self.assertEqual(role_help.findtext("summary"), "What each role can do")
+        role_table = role_help.xpath(".//div[contains(@class, 'table-responsive')]/table")
+        self.assertEqual(len(role_table), 1, "the table scrolls inside its wrapper")
+        self.assertEqual(
+            [cell.text for cell in role_table[0].xpath("thead/tr/*")],
+            ["Action", "Reader", "Contributor", "Editor", "Admin"],
+        )
+        self.assertEqual(
+            [tuple(cell.text for cell in row) for row in role_table[0].xpath("tbody/tr")],
+            [
+                ("Read tasks, post in the chatter", "yes", "yes", "yes", "yes"),
+                ("Create a task, or move one in", "no", "yes", "yes", "yes"),
+                ("Edit an own task (creator, assignee, UAT user)", "yes", "yes", "yes", "yes"),
+                ("Edit somebody else's task", "no", "no", "yes", "yes"),
+                ("Move the stage of a task one is assigned to", "yes", "yes", "yes", "yes"),
+                ("Move the stage of another task", "no", "no", "yes", "yes"),
+                ("Change assignees, on create too", "no", "no", "no", "yes"),
+                ("Change UAT users of a task one is assigned to", "yes", "yes", "yes", "yes"),
+                ("Change UAT users of other tasks, on create too", "no", "no", "yes", "yes"),
+                ("Delete a task", "no", "no", "no", "yes"),
+                ("Members, Access, stages, milestones, updates", "no", "no", "no", "yes"),
+            ],
+        )
+        notes = [" ".join("".join(note.itertext()).split()) for note in role_help.xpath("p")]
+        self.assertEqual(len(notes), 2, "one note on users without a role, one on adding members")
+        without_role, adding_members = notes
+        self.assertTrue(without_role.startswith("Without a role: in a Public project an internal user is a Reader."))
+        self.assertIn("A Project Administrator is a Reader of every project", without_role)
+        self.assertIn("a Settings administrator is an Admin of every project.", without_role)
+        self.assertTrue(
+            adding_members.startswith(
+                "Adding members and Admins: the Admins of this project and Settings administrators add members,"
+                " change roles and remove members."
+            )
+        )
+        self.assertIn(
+            "Saving members or Access on this form also needs the Project / Administrator group: a role opens"
+            " nothing that a user's Odoo groups do not.",
+            adding_members,
+        )
+        self.assertIn(
+            "That group alone does not make anyone an Admin here: to become one, ask an Admin", adding_members
+        )
+        self.assertIn(
+            "A Project Administrator names the first Admins in the same save that makes a project Public or Private,"
+            " and must be one of them; once another member is Admin, they can lower or remove their own role.",
+            adding_members,
+        )
+        self.assertNotIn("while it is Standard", adding_members)
+        self.assertNotIn("Nobody can make themselves Admin", adding_members)
 
     def test_sharing_is_hidden_inside(self):
         shown_on_portal_outside = "privacy_visibility != 'portal' or access_mode != 'standard'"
