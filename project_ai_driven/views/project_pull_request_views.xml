@@ -158,8 +158,9 @@
 
     <menuitem
         name="Pull Requests"
-        parent="project.menu_main_pm"
+        parent="menu_project_development_task_records"
         id="project_pull_request_menu"
         action="project_pull_request_action"
+        sequence="40"
     />
 </odoo>
