@@ -20,7 +20,7 @@
     </t>
 
     <t t-name="release_notes.Counter">
-        <span t-if="this.releaseNotes.count()" class="o_release_notes_counter badge rounded-pill bg-danger ms-1"
+        <span t-if="this.releaseNotes.count()" class="o_release_notes_counter badge rounded-pill text-bg-danger ms-1"
               title="New updates in Odoo" t-out="this.releaseNotes.count()"/>
     </t>
 

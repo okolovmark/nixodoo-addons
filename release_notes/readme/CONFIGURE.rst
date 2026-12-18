@@ -49,6 +49,14 @@ install only, and notes added later would never load.
 
 A holder module can set both in a data file.
 
+**Main menu**
+
+The announcement goes into Odoo's apps menu. ``web_responsive`` replaces that
+menu: with it, install ``release_notes_web_responsive``, which puts the
+announcement into its menu. It installs itself when ``release_notes`` and
+``web_responsive`` are installed together; on a database that has both
+already, install it by hand, or let the holder module depend on it.
+
 **Access groups** (Settings > Users, the *Access Rights* tab of a user,
 section *Release Notes*)
 
