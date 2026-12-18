@@ -90,51 +90,57 @@ attachments of the task's chatter. The same image pasted again on the
 record links the attachment it has. A duplicated task and its lines get
 their own copies of the images and of the files their texts link.
 
-**Project > Checklist** lists the checklist items of the tasks you can read
-in the selected companies, opened on your own TODO items. Group by project,
-task, user or status. The assignee or the reviewer converts an item into a
-sub-task with **Convert to Sub-task** in the header of its form, where they
-may convert it from the task: the new sub-task opens in place of the item,
-without breadcrumbs back to it.
+The **Development** menu of the Project app lists Checklist, Test Cases,
+Task Notes and Pull Requests under the heading **Task records**, and
+Holdout Scenarios, Holdout Results and Judge Runs under the heading
+**Acceptance**.
 
-**Project > Test Cases** lists the test cases of the tasks you can read,
-opened on the ones Not run: a list, cards on a phone. Filter on Not run or
-Failed, group by project, task, status or verification. The header of a
-case's form gives it its result with the same buttons, next to its status
-bar: Not run, Passed and Failed, and the status of the case when it is
-another.
+**Project > Development > Checklist** lists the checklist items of the
+tasks you can read in the selected companies, opened on your own TODO
+items. Group by project, task, user or status. The assignee or the
+reviewer converts an item into a sub-task with **Convert to Sub-task** in
+the header of its form, where they may convert it from the task: the new
+sub-task opens in place of the item, without breadcrumbs back to it.
 
-**Project > Holdout Scenarios** lists the scenarios of the tasks you can
-read: a list, cards on a phone. Filter on Task scenarios, Module library or
-Archived, group by kind, module, project or task. A library scenario needs
-its **Module**, picked among the installed ones.
+**Project > Development > Test Cases** lists the test cases of the tasks
+you can read, opened on the ones Not run: a list, cards on a phone. Filter
+on Not run or Failed, group by project, task, status or verification. The
+header of a case's form gives it its result with the same buttons, next to
+its status bar: Not run, Passed and Failed, and the status of the case when
+it is another.
 
-**Project > Holdout Results** opens on the results Failed and not labelled.
-To label one, open it, read its scenario and its **Comments**, and set
-**Label**: Real bug when the scenario caught a defect, Invented requirement
-when it asks for what the task does not require. The label stays on the
-result in later runs. Filter on Failed or Disputed, group by status, label,
-kind, module or task. The status bar of a result sets Not run, Passed or
-Failed; its scenario and task are fixed once it is saved.
+**Project > Development > Holdout Scenarios** lists the scenarios of the
+tasks you can read: a list, cards on a phone. Filter on Task scenarios,
+Module library or Archived, group by kind, module, project or task. A
+library scenario needs its **Module**, picked among the installed ones.
 
-**Project > Judge Runs** lists the runs of the acceptance judge, the newest
-first: a list, cards on a phone. Filter on First of its round, group by
-week.
+**Project > Development > Holdout Results** opens on the results Failed and
+not labelled. To label one, open it, read its scenario and its
+**Comments**, and set **Label**: Real bug when the scenario caught a
+defect, Invented requirement when it asks for what the task does not
+require. The label stays on the result in later runs. Filter on Failed or
+Disputed, group by status, label, kind, module or task. The status bar of a
+result sets Not run, Passed or Failed; its scenario and task are fixed once
+it is saved.
 
-**Project > Pull Requests** lists all pull requests, the newest first: a
-list, cards on a phone. Search by URL, repository or task, filter on Open,
-Merged, Closed or No State, group by repository or state. On the form of a
-pull request, set **State**, **Merge Date** and **Deploy Date** when it is
-merged and deployed.
+**Project > Development > Judge Runs** lists the runs of the acceptance
+judge, the newest first: a list, cards on a phone. Filter on First of its
+round, group by week.
 
-**Project > Task Notes** lists the internal notes of the tasks you can read,
-archived tasks included, templates and the tasks of project templates left
-out, the newest first: a list, cards on a phone. A note
-of files alone is listed; a message to one user and a change of tracked
-fields are not. Filter on a category, search by contents, task or author,
-and group by category or by task: a task's group bears its current name.
-A note opens read-only with its files, and **Open Task** opens its task.
-Nothing is created, changed or deleted from this menu.
+**Project > Development > Pull Requests** lists all pull requests, the
+newest first: a list, cards on a phone. Search by URL, repository or task,
+filter on Open, Merged, Closed or No State, group by repository or state.
+On the form of a pull request, set **State**, **Merge Date** and **Deploy
+Date** when it is merged and deployed.
+
+**Project > Development > Task Notes** lists the internal notes of the
+tasks you can read, archived tasks included, templates and the tasks of
+project templates left out, the newest first: a list, cards on a phone. A
+note of files alone is listed; a message to one user and a change of
+tracked fields are not. Filter on a category, search by contents, task or
+author, and group by category or by task: a task's group bears its current
+name. A note opens read-only with its files, and **Open Task** opens its
+task. Nothing is created, changed or deleted from this menu.
 
 To give a note a category, log it on the task with the category in bold as
 its first words, alone in the bold or followed there by a dash, a colon, a

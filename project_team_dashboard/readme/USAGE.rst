@@ -30,18 +30,18 @@ Plan a task
 Work the backlog
 ~~~~~~~~~~~~~~~~
 
-**Project > Backlog** opens the open Backlog-stage tasks of your Default
-Dashboard Project, filtered on *Unassigned*; remove that filter to see
-assigned tasks too. A Default Dashboard Project that is archived, a
+**Project > Planning > Backlog** opens the open Backlog-stage tasks of your
+Default Dashboard Project, filtered on *Unassigned*; remove that filter to
+see assigned tasks too. A Default Dashboard Project that is archived, a
 project template, of a company you have not selected, or one you cannot
-read, gives no project filter: the list opens on every project. Reorder
-by drag, filter *My Tasks*, *Blocked* or *Overdue*, and group by
-Assignee, Start Date, Project or Type. To assign a task, open it.
+read, gives no project filter: the list opens on every project. Reorder by
+drag, filter *My Tasks*, *Blocked* or *Overdue*, and group by Assignee,
+Start Date, Project or Type. To assign a task, open it.
 
 Team Dashboard
 ~~~~~~~~~~~~~~
 
-**Project > Team Dashboard**:
+**Project > Planning > Team Dashboard**:
 
 #. Pick the mode: **Project** (type a project name), **Manager** (pick the
    manager and the **Depth**) or **Department**. Manager and Department

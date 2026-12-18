@@ -614,8 +614,8 @@ class TestHoldoutViews(HoldoutCommon):
                 (column,) = case_list.xpath("./field[@name='is_from_holdout']")
                 self.assertEqual(column.get("optional"), "hide")
 
-    def test_the_menus_sit_next_to_test_cases_and_results_open_on_failures_not_labelled(self):
-        testcase_menu = self.env.ref("%s.menu_action_view_testcase" % MODULE)
+    def test_the_menus_sit_under_acceptance_and_results_open_on_failures_not_labelled(self):
+        acceptance_menu = self.env.ref("%s.menu_project_development_acceptance" % MODULE)
         for menu_name, model_name in (
             ("project_holdout_scenario_menu", "project.holdout.scenario"),
             ("project_holdout_result_menu", "project.holdout.result"),
@@ -623,7 +623,7 @@ class TestHoldoutViews(HoldoutCommon):
         ):
             with self.subTest(menu=menu_name):
                 menu = self.env.ref("%s.%s" % (MODULE, menu_name))
-                self.assertEqual(menu.parent_id, testcase_menu.parent_id)
+                self.assertEqual(menu.parent_id, acceptance_menu)
                 self.assertEqual(menu.action.res_model, model_name)
 
         action = self.env.ref("%s.project_holdout_result_action" % MODULE)

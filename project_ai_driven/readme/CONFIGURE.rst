@@ -56,9 +56,10 @@
   scenarios block a pipeline's QC gate; unset, they are advice.
   ``blocking_bar_met`` of the acceptance metric tells when the labelled
   failures reach the bar for it.
-* **Project > Task Notes** and the **Notes** button of the task form are
-  shown to users with the **User** access of *Project*. They list the notes
-  of the tasks the user can read; the menu leaves out those of templates.
+* **Project > Development > Task Notes** and the **Notes** button of the
+  task form are shown to users with the **User** access of *Project*. They
+  list the notes of the tasks the user can read; the menu leaves out those
+  of templates.
 * Pull requests are read by every internal user and created and edited by
   users with the **User** access of *Project*. No access right allows
   deleting one.

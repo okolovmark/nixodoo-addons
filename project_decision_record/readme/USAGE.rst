@@ -1,8 +1,9 @@
 **Find and write records**
 
-* *Project > Decision Records* lists the records of every project the user
-  reads. Filter them by state, group them by project or status, search by
-  key, title, module or project. A phone shows them as cards.
+* *Project > Development > Decision Records*, under the heading
+  **Decisions**, lists the records of every project the user reads. Filter
+  them by state, group them by project or status, search by key, title,
+  module or project. A phone shows them as cards.
 * The **Decision Records** button of a project form opens the project's
   records; a record created there belongs to that project.
 * A new record needs a project with a key and a title. The body, the

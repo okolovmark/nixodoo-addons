@@ -151,10 +151,11 @@
 
     <menuitem
         name="Task Notes"
-        parent="project.menu_main_pm"
+        parent="menu_project_development_task_records"
         id="mail_message_menu_task_note"
         action="mail_message_action_task_note"
         groups="project.group_project_user"
+        sequence="30"
     />
 
     <record id="project_task_view_form_inherit_notes" model="ir.ui.view">
