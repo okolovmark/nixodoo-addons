@@ -545,20 +545,23 @@
 
     <menuitem
         name="Holdout Scenarios"
-        parent="project.menu_main_pm"
+        parent="menu_project_development_acceptance"
         id="project_holdout_scenario_menu"
         action="project_holdout_scenario_action"
+        sequence="10"
     />
     <menuitem
         name="Holdout Results"
-        parent="project.menu_main_pm"
+        parent="menu_project_development_acceptance"
         id="project_holdout_result_menu"
         action="project_holdout_result_action"
+        sequence="20"
     />
     <menuitem
         name="Judge Runs"
-        parent="project.menu_main_pm"
+        parent="menu_project_development_acceptance"
         id="project_judge_run_menu"
         action="project_judge_run_action"
+        sequence="30"
     />
 </odoo>

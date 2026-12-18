@@ -8,6 +8,7 @@ from . import test_gantt_qunit
 from . import test_gantt_stage_history
 from . import test_hooks
 from . import test_multiproject_gantt
+from . import test_planning_menu
 from . import test_project_task
 from . import test_server_messages
 from . import test_task_date_rollup

@@ -29,9 +29,9 @@ Plan a task
 Work the backlog
 ~~~~~~~~~~~~~~~~
 
-**Project > Backlog** opens the Backlog-stage tasks of your Default
-Dashboard Project (of every project when it is archived or you do not
-read it in the companies selected in the switcher), filtered on
+**Project > Planning > Backlog** opens the Backlog-stage tasks of your
+Default Dashboard Project (of every project when it is archived or you do
+not read it in the companies selected in the switcher), filtered on
 *Unassigned*; remove that filter to see assigned tasks too. Reorder by
 drag, filter *My Tasks*, *Blocked* or *Overdue*, and group by Assignee,
 Start Date, Project or Type. To assign a task, open it.
@@ -39,8 +39,8 @@ Start Date, Project or Type. To assign a task, open it.
 Team Dashboard
 ~~~~~~~~~~~~~~
 
-**Project > Team Dashboard** shows the companies selected in the company
-switcher; select others there to see their projects, teams and hours.
+**Project > Planning > Team Dashboard** shows the companies selected in the
+company switcher; select others there to see their projects, teams and hours.
 
 #. Pick the mode: **View by Project** (type a project name), **View by
    Manager** (pick the manager and the **Depth**) or **View by Department**.

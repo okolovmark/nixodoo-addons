@@ -39,10 +39,10 @@ each of them again.
 
 **Backlog**
 
-**Project > Backlog** lists the tasks in a Backlog stage with Key, Task,
-Assignee, Type, Priority, Size and Estimate (h), filters *My Tasks*,
-*Unassigned*, *Blocked*, *Overdue* and groupings by Assignee, Start Date,
-Project and Type. Project users also search it by **Module**, a module's
+**Project > Planning > Backlog** lists the tasks in a Backlog stage with
+Key, Task, Assignee, Type, Priority, Size and Estimate (h), filters *My
+Tasks*, *Unassigned*, *Blocked*, *Overdue* and groupings by Assignee, Start
+Date, Project and Type. Project users also search it by **Module**, a module's
 technical name or title, as in the task search of ``project_ai_driven``.
 It opens filtered on unassigned tasks and on the user's **Default
 Dashboard Project** when the user reads it in the selected companies and
@@ -52,7 +52,8 @@ and **Size** the size ``project_ai_driven`` computes from it.
 
 **Team Dashboard**
 
-**Project > Team Dashboard** is a client action with three modes:
+**Project > Planning > Team Dashboard** is a client action with three
+modes:
 
 * **View by Project**: one card per user assigned to an open task of the
   project (plus an *Unassigned* card).
