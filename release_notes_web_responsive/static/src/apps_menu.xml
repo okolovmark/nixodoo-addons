@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<templates xml:space="preserve">
+    <!-- web_responsive replaces Odoo's apps menu, and the release_notes extensions with it -->
+    <t t-inherit="web_responsive.AppsMenu" t-inherit-mode="extension">
+        <xpath expr="//button[hasclass('o_grid_apps_menu__button')]" position="attributes">
+            <attribute name="class" add="position-relative" separator=" " />
+        </xpath>
+        <!-- On the corner of the icon: the button is as wide as the navbar is high, and would squeeze it -->
+        <xpath expr="//i[@data-icon='apps']" position="after">
+            <span class="position-absolute top-0 end-0 mt-1 lh-1">
+                <ReleaseNotesCounter />
+            </span>
+        </xpath>
+    </t>
+
+    <t t-inherit="web.NavBar.AppsMenu" t-inherit-mode="extension">
+        <xpath expr="//AppsMenuSearchBar" position="before">
+            <ReleaseNotesAnnouncement />
+        </xpath>
+    </t>
+
+    <!-- On a phone web_responsive drops the burger icon the release_notes counter follows: the apps
+         button carries the counter, the sidebar keeps the announcement -->
+    <t t-inherit="web.NavBar.AppsMenu.Sidebar" t-inherit-mode="extension">
+        <xpath expr="//ReleaseNotesCounter" position="replace" />
+    </t>
+</templates>
