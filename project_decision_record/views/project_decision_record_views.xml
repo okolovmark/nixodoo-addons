@@ -218,9 +218,15 @@
     </record>
 
     <menuitem
+        id="menu_project_development_decisions"
+        name="Decisions"
+        parent="project_ai_driven.menu_project_development"
+        sequence="30"
+    />
+    <menuitem
         id="project_decision_record_menu"
         name="Decision Records"
-        parent="project.menu_main_pm"
+        parent="menu_project_development_decisions"
         action="project_decision_record_action"
         sequence="50"
         groups="project.group_project_user"
