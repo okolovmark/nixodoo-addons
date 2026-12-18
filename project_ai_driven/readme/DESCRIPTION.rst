@@ -713,13 +713,13 @@ The category of a note:
   ``<b>Bug Fix (round 2)</b>``. Bold text naming two categories gets the
   first. ``<b>Progress report</b>`` and ``<b>Deploy notes</b>`` get none.
 
-**Project > Task Notes** lists the internal notes of tasks: a message to one
-user, a tracking message and a message with neither a body nor a file are
-left out, and so are the notes of tasks the user cannot read, which Odoo
-would show to their author or recipients. The notes of task templates, of
-their sub-tasks and of the tasks of project templates are left out too, as
-core leaves those tasks out of its task lists; the **Notes** button of such
-a task counts and lists its own. The domain names the model
+**Project > Development > Task Notes** lists the internal notes of tasks: a
+message to one user, a tracking message and a message with neither a body
+nor a file are left out, and so are the notes of tasks the user cannot read,
+which Odoo would show to their author or recipients. The notes of task
+templates, of their sub-tasks and of the tasks of project templates are left
+out too, as core leaves those tasks out of its task lists; the **Notes**
+button of such a task counts and lists its own. The domain names the model
 ``project.task``, so Odoo checks the access of the tasks in SQL. Odoo 20
 lets any user group messages under that check: the groups and their counts
 hold only notes of tasks the user can read. Groups by category come in the

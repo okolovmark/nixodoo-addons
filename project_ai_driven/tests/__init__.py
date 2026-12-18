@@ -10,6 +10,7 @@ from . import test_estimate_rule
 from . import test_holdout_scenarios
 from . import test_inline_images
 from . import test_line_access
+from . import test_menus
 from . import test_migrations
 from . import test_note_categories
 from . import test_portal_estimate_rule
