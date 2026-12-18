@@ -62,23 +62,25 @@ changes no Deadline.
 
 **Backlog**
 
-**Project > Backlog** lists the open tasks in a Backlog stage with Key,
-Task, Task Type, Priority Level, Size, Assignees, Deadline (the planned
-end), Estimate (h) and Tags; Project, Stage, Start (the planned start) and
-Modules are optional columns. A row is red once its planned end is past
-and grey while the task is Waiting. Filters *My Tasks*, *Unassigned*,
-*Blocked* (Waiting) and *Overdue* (planned end before today), groupings by
-Assignee, Start Date, Project and Type. Project users also search it by
-**Module**, a module's technical name or title, as in the task search of
-``project_ai_driven``. It opens filtered on unassigned tasks and on the
-user's **Default Dashboard Project**, when that project is neither archived
-nor a project template and the user reads it in the selected companies.
-**Estimate (h)** is the task's **Estimate** (``allocated_hours``), and
-**Size** the size ``project_ai_driven`` computes from it.
+**Project > Planning > Backlog** lists the open tasks in a Backlog stage
+with Key, Task, Task Type, Priority Level, Size, Assignees, Deadline (the
+planned end), Estimate (h) and Tags; Project, Stage, Start (the planned
+start) and Modules are optional columns. A row is red once its planned end
+is past and grey while the task is Waiting. Filters *My Tasks*,
+*Unassigned*, *Blocked* (Waiting) and *Overdue* (planned end before today),
+groupings by Assignee, Start Date, Project and Type. Project users also
+search it by **Module**, a module's technical name or title, as in the task
+search of ``project_ai_driven``. It opens filtered on unassigned tasks and
+on the user's **Default Dashboard Project**, when that project is neither
+archived nor a project template and the user reads it in the selected
+companies. **Estimate (h)** is the task's **Estimate**
+(``allocated_hours``), and **Size** the size ``project_ai_driven`` computes
+from it.
 
 **Team Dashboard**
 
-**Project > Team Dashboard** is a client action with three modes:
+**Project > Planning > Team Dashboard** is a client action with three
+modes:
 
 * **Project**: one card per user assigned to an open task of the project,
   plus an *Unassigned* card for its open tasks nobody is assigned to. Only

@@ -98,10 +98,11 @@
         <field name="act_window_id" ref="action_project_task_backlog" />
     </record>
 
+    <menuitem id="menu_project_planning" name="Planning" parent="project.menu_main_pm" sequence="5" />
     <menuitem
         id="menu_ai_driven_project_backlog"
         name="Backlog"
-        parent="project.menu_main_pm"
+        parent="menu_project_planning"
         action="action_open_backlog_server"
         sequence="5"
     />
@@ -114,7 +115,7 @@
     <menuitem
         id="menu_ai_driven_project_dashboard"
         name="Team Dashboard"
-        parent="project.menu_main_pm"
+        parent="menu_project_planning"
         action="action_team_dashboard"
         sequence="6"
     />
