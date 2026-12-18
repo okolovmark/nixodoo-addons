@@ -348,8 +348,9 @@
 
     <menuitem
         name="Test Cases"
-        parent="project.menu_main_pm"
+        parent="menu_project_development_task_records"
         id="menu_action_view_testcase"
         action="action_view_testcase"
+        sequence="20"
     />
 </odoo>
