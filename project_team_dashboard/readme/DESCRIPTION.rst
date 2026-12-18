@@ -35,10 +35,10 @@ refused with a message to change the sub-tasks instead.
 
 **Backlog**
 
-**Project > Backlog** lists the tasks in a Backlog stage with Key, Task,
-Task Type, Priority Level, Size, Assignees, Deadline (the planned end),
-Estimate (h) and Tags (Project, Stage and Start among the optional
-columns), filters *My Tasks*, *Unassigned*, *Blocked*, *Overdue* and
+**Project > Planning > Backlog** lists the tasks in a Backlog stage with
+Key, Task, Task Type, Priority Level, Size, Assignees, Deadline (the
+planned end), Estimate (h) and Tags (Project, Stage and Start among the
+optional columns), filters *My Tasks*, *Unassigned*, *Blocked*, *Overdue* and
 groupings by Assignee, Start Date, Project and Type. *Blocked* lists the
 tasks in the *Waiting* state, the one Odoo gives a task of a project with
 Task Dependencies while a task it is blocked by is neither done nor
@@ -53,8 +53,8 @@ computes from it.
 
 **Team Dashboard**
 
-**Project > Team Dashboard** is an OWL client action with three modes,
-picked with its **Project**, **Manager** and **Department** buttons:
+**Project > Planning > Team Dashboard** is an OWL client action with three
+modes, picked with its **Project**, **Manager** and **Department** buttons:
 
 * **View by Project**: one card per user assigned to an open task of the
   project (plus an *Unassigned* card).

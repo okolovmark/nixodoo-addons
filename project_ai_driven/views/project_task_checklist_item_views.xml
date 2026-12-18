@@ -156,8 +156,9 @@
 
     <menuitem
         name="Checklist"
-        parent="project.menu_main_pm"
+        parent="menu_project_development_task_records"
         id="menu_action_view_checklist_item"
         action="action_view_checklist_item"
+        sequence="10"
     />
 </odoo>

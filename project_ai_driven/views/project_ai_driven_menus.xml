@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <menuitem id="menu_project_development" name="Development" parent="project.menu_main_pm" sequence="10" />
+    <menuitem
+        id="menu_project_development_task_records"
+        name="Task records"
+        parent="menu_project_development"
+        sequence="10"
+    />
+    <menuitem
+        id="menu_project_development_acceptance"
+        name="Acceptance"
+        parent="menu_project_development"
+        sequence="20"
+    />
+</odoo>
