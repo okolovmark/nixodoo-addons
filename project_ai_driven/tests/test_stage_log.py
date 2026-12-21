@@ -164,7 +164,7 @@ class TestStageLog(ProjectAiDrivenCommon):
     def test_first_move_of_a_task_older_than_the_log(self):
         task = self._create_task()
         self.env.flush_all()
-        # as on a database that got the log after the task: the past is not filled
+        # as on a database that got the log after the task, before the fill of its past
         self.env.cr.execute("DELETE FROM project_task_stage_log WHERE task_id = %s", [task.id])
 
         task.stage_id = self.stage_progress

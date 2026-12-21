@@ -12,7 +12,9 @@ from odoo.exceptions import AccessError
 from odoo.tests import Form
 from odoo.tools.sql import column_exists
 
+from ..models.project_task_image_mixin import ImageMover, get_image_source
 from .common import MODULE, ProjectAiDrivenCommon
+from .test_inline_images import RED, data_uri, image_html, image_tag
 
 # The state values of the selection before the change.
 OLD_STATES = ("todo", "done", "cancelled")
@@ -424,6 +426,21 @@ class TestTestCases(ProjectAiDrivenCommon):
         (verification_line,) = card_template.xpath(".//div[field[@name='verified_on']]")
         self.assertEqual(verification_line.get("t-if"), COMPLETE_VERIFICATION)
 
+    def test_the_state_badge_of_a_card_keeps_a_margin_from_a_long_name(self):
+        card_views = {
+            "task form": self._task_form_arch().xpath("//field[@name='testcase_ids']/kanban")[0],
+            "menu": self.env.ref("%s.project_task_testcase_view_kanban" % MODULE)._get_combined_arch(),
+        }
+        for view_name, card_view in card_views.items():
+            with self.subTest(view=view_name):
+                (state_badge,) = card_view.xpath(".//t[@t-name='card']//field[@name='state']")
+                # the gap of the row keeps the badge off the name, which breaks rather than push it out
+                self.assertLessEqual({"ms-auto", "flex-shrink-0"}, set(state_badge.get("class").split()))
+                row = state_badge.getparent()
+                self.assertLessEqual({"d-flex", "gap-2"}, set(row.get("class").split()))
+                (name_field,) = row.xpath("./field[@name='name']")
+                self.assertIn("text-break", name_field.get("class").split())
+
     def test_the_task_form_adds_a_case_not_run_and_leaves_the_stamp_to_the_rule(self):
         given_values = {
             "state": "passed",
@@ -504,6 +521,32 @@ class TestTestCaseAccess(ProjectAiDrivenCommon):
         with self.assertRaises(AccessError):
             self.as_developer.create({"name": "Sneaked case", "task_id": self.hidden_task.id})
         self.assertEqual(self.as_developer.create({"name": "Added case", "task_id": self.task.id}).task_id, self.task)
+
+    def test_a_case_refused_a_task_moves_no_image_onto_it(self):
+        vals = {"name": "Pasted steps", "steps_to_execute": image_html(image_tag(data_uri(RED)))}
+        with patch.object(ImageMover, "move", autospec=True, side_effect=ImageMover.move) as move:
+            with self.assertRaises(AccessError):
+                self.as_developer.create({**vals, "task_id": self.hidden_task.id})
+            self.assertFalse(move.called, "the create is refused before the images are moved")
+            case = self.as_developer.create({**vals, "task_id": self.task.id})
+        image = self.env["ir.attachment"].search([("res_model", "=", case._name), ("res_id", "=", case.id)])
+        self.assertEqual(image.raw.to_base64(), RED, "on a task the user writes the image moves onto the case")
+        self.assertEqual(case.steps_to_execute, image_html(image_tag(get_image_source(image))))
+
+    def test_a_case_refused_the_task_it_is_moved_onto_copies_no_image_onto_it(self):
+        self.task.description = image_html(image_tag(data_uri(RED)))
+        case = self.visible_case
+        case.steps_to_execute = self.task.description
+        self.assertEqual(case.steps_to_execute, self.task.description, "a write keeps the link to the task's image")
+        other_task = self.env["project.task"].create({"name": "Other Task", "project_id": self.project.id})
+        with patch.object(ImageMover, "move", autospec=True, side_effect=ImageMover.move) as move:
+            with self.assertRaises(AccessError):
+                case.with_user(self.user_dev).write({"task_id": self.hidden_task.id})
+            self.assertFalse(move.called, "the move is refused before the images are copied")
+            case.with_user(self.user_dev).write({"task_id": other_task.id})
+        image_copy = self.env["ir.attachment"].search([("res_model", "=", case._name), ("res_id", "=", case.id)])
+        self.assertEqual(image_copy.raw.to_base64(), RED)
+        self.assertEqual(case.steps_to_execute, image_html(image_tag(get_image_source(image_copy))))
 
     def test_cases_of_an_archived_task_the_user_can_read_are_found_and_changed(self):
         self.task.active = False

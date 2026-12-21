@@ -641,6 +641,13 @@ refused.
 * **Module Names** (``module_names``), not stored and on no view: the
   technical names of the modules, sorted, separated by ``", "``; ``False``
   without modules.
+* The Module Names compute and the installed-only check come from the
+  abstract model ``project.module.mixin``, which other models naming
+  installed modules inherit too. Such a model declares its own
+  ``module_ids`` and ``module_names``, finds the modules a write adds with
+  ``_get_former_modules`` and ``_get_added_modules``, and passes them to
+  ``_check_modules_installed``; a create passes all its modules. The
+  refusal is worded in ``_get_not_installed_modules_message``.
 * The task search has a **Module** field: it finds tasks by a module's
   technical name or title.
 * Both fields, and the **Module** search, are for users with the **User**
@@ -668,15 +675,18 @@ project is logged too, on the task and on the subtasks moved with it.
   a deleted stage keeps its name.
 * **Previous Stage**: the stage the task left. It is empty when there was
   none and when it was deleted since.
-* **Source**: *Recorded* on every row this branch writes. *From the
-  chatter*, *From the last stage update* and *From the creation date* are
-  on the rows of a database upgraded from 16.0.
+* **Source**: *Recorded* on every row written on a change of stage.
+  *From the chatter*, *From the last stage update* and *From the creation
+  date* are on the rows of the past, which the install and the update to
+  20.0.2.33.0 fill in (see *Installation*), and on the rows of a database
+  upgraded from 16.0.
 
 A task created without a stage gets no row. A task that loses its stage
 gets a row with an empty stage. A write that carries the stage the task
-already has writes no row. A task that existed before the module was
-installed has no row until its stage changes; that first row names the
-stage it left as the previous one.
+already has writes no row. The tasks that exist when the module is
+installed get the past of their stages from the chatter (see
+*Installation*); the update to 20.0.2.33.0 gives the tasks of a database
+that ran an earlier version the past before their first row.
 
 Only system administrators (``base.group_system``) read the log, and no
 access right allows creating, changing or deleting a row. The log has no
@@ -1097,20 +1107,22 @@ The module's models, fields and selection values carry the names of the
 16.0 branch, so a caller written for one branch works on the other, but for
 ``is_task_readable`` (below). What differs on 20.0:
 
-* The install hook gives the keys a database lacks and nothing else (see
-  *Installation*). The 16.0 branch's also takes over the records of the
-  module's former name, turns old ``pr_uri`` text into pull request
-  records, fills the stage log with the past of the tasks, sets the size of
-  every task from its hours, sets hours that are NaN or infinite to zero,
-  converts the test case states, renames the checklist model with its table
-  and external ids, turns the Html ``questions`` and ``answers`` into
-  question rows and fills the task and the category of existing messages by
-  SQL. Of these, this branch converts only the test case states, by SQL in
-  the migration of 20.0.2.15.0: a task that got such hours under an earlier
-  20.0 version keeps them, and the constraint on the estimate refuses its
-  copies and its next occurrence until they are corrected. The ORM computes
-  the task and the category of existing messages when the module adds their
-  columns.
+* The install hook gives the keys a database lacks, fills the stage log
+  with the past of the tasks and sets an Estimate that is NaN or infinite
+  to zero (see *Installation*). The 16.0 branch's also takes over the
+  records of the module's former name, turns old ``pr_uri`` text into pull
+  request records, sets the size of every task from its hours, converts the
+  test case states, renames the checklist model with its table and external
+  ids, turns the Html ``questions`` and ``answers`` into question rows and
+  fills the task and the category of existing messages by SQL. Of these,
+  this branch converts only the test case states, by SQL in the migration
+  of 20.0.2.15.0. The ORM computes the task and the category of existing
+  messages when the module adds their columns.
+* The fill of the stage log reads the tracked stages from the body of the
+  tracking messages, by their names: Odoo 20 keeps no tracking values
+  without ``mail_tracking``. It also gives a task that has rows the past
+  before its first row, and it leaves no message out by its subtype: Odoo
+  20 has no subtype of a dependency change.
 * Task keys do not take the place of OCA ``project_key``: this branch gives
   the keys whatever else is installed, and a database that ran
   ``project_key`` on Odoo 20 is not provided for. The task's ``url`` and the
