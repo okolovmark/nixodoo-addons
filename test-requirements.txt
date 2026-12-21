@@ -1,5 +1,6 @@
 odoo-addon-web_responsive>=19.0dev,<19.1dev
 odoo-addon-project_timeline>=19.0dev,<19.1dev
+odoo-addon-hr_timesheet_time_control>=19.0dev,<19.1dev
 openpyxl
 odoo-addon-queue_job>=19.0dev,<19.1dev
 odoo-addon-report_xlsx>=19.0dev,<19.1dev

@@ -21,7 +21,7 @@ def _project_label(project):
 
 
 def _parse_company_ids(company_ids):
-    """`company_ids`, a list or the `cids` cookie, its ids joined by "-" as Odoo 18's company service writes it,
+    """`company_ids`, a list or the `cids` cookie, its ids joined by "-" as Odoo 19's web client writes it,
     as integers; none where malformed."""
     if isinstance(company_ids, str):
         company_ids = company_ids.split("-")
@@ -33,8 +33,8 @@ def _parse_company_ids(company_ids):
 
 def _web_client_company_ids(tab_company_ids=None):
     """The companies a web client tab opens a form with: `tab_company_ids`, which the Timelog sends
-    from the tab, else the `cids` cookie's, shared by the browser's tabs; read as the company
-    service reads them, the user's current company where they name none or one the user may not use.
+    from the tab, else the `cids` cookie's, shared by the browser's tabs; read as the web client
+    reads them, the user's current company where they name none or one the user may not use.
     """
     user = request.env.user
     cookie_company_ids = request.httprequest.cookies.get("cids")
@@ -45,11 +45,11 @@ def _web_client_company_ids(tab_company_ids=None):
 
 
 class TimesheetSystrayController(http.Controller):
-    @http.route("/project_timesheet_systray/systray", type="json", auth="user", methods=["POST"])
+    @http.route("/project_timesheet_systray/systray", type="jsonrpc", auth="user", methods=["POST"])
     def get_systray_timesheet(self, limit=5, company_ids=None, **kwargs):
         """The user's running timer, the latest started, on a task or on a project only, or when
-        none runs their tasks in unfolded stages of projects with Timesheets on, the most recently
-        logged first; `limit` 0 returns them all.
+        none runs their open tasks (neither Done nor Cancelled) in projects with Timesheets on, the
+        most recently logged first; `limit` 0 returns them all.
         `available` is false for a user without Timesheets rights: the header then shows no
         Timelog item. `company_ids` are those of the web client tab, in which the running
         timer's task opens or not; not a context, which would narrow the task list.
@@ -81,7 +81,7 @@ class TimesheetSystrayController(http.Controller):
             TimesheetLine._resolve_project_terms_in_sudo(
                 [
                     ("user_ids", "in", [user.id]),
-                    ("stage_id.fold", "=", False),
+                    ("is_closed", "=", False),
                     ("project_id.allow_timesheets", "=", True),
                 ]
             )
@@ -95,16 +95,16 @@ class TimesheetSystrayController(http.Controller):
                 "message": request.env._("No tasks in progress"),
             }
 
-        timelog_groups = TimesheetLine.read_group(
+        timelog_groups = TimesheetLine._read_group(
             [
                 ("user_id", "=", user.id),
                 ("task_id", "in", in_progress_tasks.ids),
                 ("unit_amount", ">", 0),
             ],
-            ["task_id", "date_time:max"],
             ["task_id"],
+            ["date_time:max"],
         )
-        last_timelog_map = {group["task_id"][0]: group["date_time"] for group in timelog_groups if group["task_id"]}
+        last_timelog_map = {task.id: last_timelog for task, last_timelog in timelog_groups}
 
         def sort_key(task):
             last_timelog = last_timelog_map.get(task.id)
@@ -137,7 +137,7 @@ class TimesheetSystrayController(http.Controller):
             "message": "",
         }
 
-    @http.route("/project_timesheet_systray/start", type="json", auth="user", methods=["POST"])
+    @http.route("/project_timesheet_systray/start", type="jsonrpc", auth="user", methods=["POST"])
     def start_timer(self, task_id, company_ids=None, **kwargs):
         """Stop the user's running timers and start one on the task, for the user's employee in
         the task's company; the user follows the task again where the time line needs it.
@@ -149,12 +149,12 @@ class TimesheetSystrayController(http.Controller):
         if not task.exists():
             return {"error": request.env._("Task not found")}
         # The read of the task's company refuses a task the user cannot read. Sudo then: a follower of a
-        # task of a followers-only project reads the task, and Odoo 18 checks its project on the reads
+        # task of a followers-only project reads the task, and Odoo checks its project on the reads
         # through it.
         task.browse().check_access("read")
         task.check_access("read")
         task_sudo = task.sudo()
-        # Odoo 18 leaves a task of a project without a company without one: the user's current company then
+        # Odoo leaves a task of a project without a company without one: the user's current company then
         task_company = task_sudo.company_id or task_sudo.project_id.company_id or request.env.company
         # The task list leaves such a task out; one loaded before Timesheets went off still offers it.
         if not task_sudo.allow_timesheets:
@@ -188,7 +188,7 @@ class TimesheetSystrayController(http.Controller):
             "message": "",
         }
 
-    @http.route("/project_timesheet_systray/stop", type="json", auth="user", methods=["POST"])
+    @http.route("/project_timesheet_systray/stop", type="jsonrpc", auth="user", methods=["POST"])
     def stop_timer(self, timesheet_id, company_ids=None, **kwargs):
         """Stop the user's running timer and answer as the systray route does: the timer still
         running, else the task list."""
