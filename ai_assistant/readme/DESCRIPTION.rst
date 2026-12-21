@@ -533,6 +533,11 @@ is seen by everyone who can see the record, not only by the asker.
     (``sale_project_margin``) when a sale line it bills has a timesheet.
     They are computed, never a filter, sort key or group: only their value
     is masked.
+
+  The tracked changes of every such cost or total stay out of the history,
+  whichever row they are of and on whichever record they are logged, as a
+  hidden field's do (see Tracked changes). Odoo tracks none of them itself;
+  a module that tracks one has its changes left out.
 * **Links** into a denied model, and the fields that copy a denied field: a
   related field whose path crosses one, and a computed field that shows a
   namesake field one link away. Copies of the VAT number go with it, denied
@@ -749,7 +754,8 @@ is seen by everyone who can see the record, not only by the asker.
   says it has more, and a dataset without a limit still runs.
 * **Tracked changes**: Odoo writes them into the message's text, each field
   named by its label. Hidden are the changes of a denied field, of a field
-  the employee may not read, and of any field of a denied model. Such a
+  the employee may not read, of an employee's cost, and of any field of a
+  denied model. Such a
   field's label, in any installed language, hides a change on the messages
   of its own model, on those of every model linked with it by a relational
   field either way that tracks no readable field of that label (Odoo logs a

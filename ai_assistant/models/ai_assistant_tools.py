@@ -1973,12 +1973,34 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _hidden_tracking_field_ids(self):
-        """The ir.model.fields ids whose tracked changes stay out: the denied fields, and those the employee may
-        not read."""
+        """The ir.model.fields ids whose tracked changes stay out: the denied fields, those the employee may not
+        read, and every employee's cost (`_employee_cost_fields`)."""
         return self._call_cached(
             ("hidden_tracking_field_ids", self.env.uid),
-            lambda: self._denied_field_ids(list(self.env.registry)) + self._group_hidden_field_ids(),
+            lambda: self._denied_field_ids(list(self.env.registry))
+            + self._group_hidden_field_ids()
+            + self._field_ids(self._employee_cost_fields()),
         )
+
+    @api.model
+    def _employee_cost_fields(self):
+        """The (model, field) of every employee's cost or total of it installed (EMPLOYEE_COST_FIELDS,
+        SALE_ESTIMATE_FIELDS), whose tracked changes stay out whichever row they are of: a tracking message names
+        no row, nor whether it reaches an employee."""
+        pairs = [
+            (model_name, name)
+            for model_name, (_path, names) in EMPLOYEE_COST_FIELDS.items()
+            if model_name in self.env
+            for name in names
+            if name in self.env[model_name]._fields and self._employee_cost_path(model_name, name)
+        ]
+        if "project.project" in self.env and self._employee_cost_path("sale.order.line", "purchase_price"):
+            pairs += [
+                ("project.project", name)
+                for name in SALE_ESTIMATE_FIELDS
+                if name in self.env["project.project"]._fields
+            ]
+        return pairs
 
     @api.model
     def _group_hidden_field_ids(self):
@@ -2037,15 +2059,17 @@ class AiAssistantTools(models.AbstractModel):
     def _tracking_labels(self):
         """({model: labels of its tracked fields hidden}, {model: labels of its other tracked links to a model of
         `_masked_name_models`}, {label: models that track another field of it}), labels in every installed language.
-        Hidden are the fields the AI deny list hides or the employee may not read, and all of a denied model's. Odoo
-        tracks a property under "<field>: <property>", a link by its record's name: hidden are those of a hidden
-        Properties field and the links into a denied model, as a definition defines them now."""
+        Hidden are the fields the AI deny list hides or the employee may not read, all of a denied model's, and every
+        employee's cost (`_employee_cost_fields`). Odoo tracks a property under "<field>: <property>", a link by its
+        record's name: hidden are those of a hidden Properties field and the links into a denied model, as a
+        definition defines them now."""
 
         def find_labels():
             denied_fields = self._denied_fields()
             denied_models = self._denied_model_names()
             copied_fields = self._copied_fields()
             masked_name_models = self._masked_name_models()
+            cost_fields = set(self._employee_cost_fields())
             hidden_fields, named_fields, visible_fields = [], [], []
             property_labels = (defaultdict(set), defaultdict(set))
             for model_name in self.env.registry:
@@ -2057,6 +2081,7 @@ class AiAssistantTools(models.AbstractModel):
                     is_hidden = (
                         model_name in denied_models
                         or (model_name, name) in denied_fields
+                        or (model_name, name) in cost_fields
                         or not self._may_read(Model, field, copied_fields)
                     )
                     if is_properties:

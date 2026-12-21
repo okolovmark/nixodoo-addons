@@ -5421,6 +5421,77 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         self.assertNotIn("costs", content)
         self.assertNotIn("Description", content)
 
+    def test_tracked_changes_of_an_employee_s_cost_stay_out_of_the_history_on_whichever_record_they_are_logged(self):
+        balance = self.env["account.analytic.account"]._fields["balance"]
+        self.assertFalse(getattr(balance, "tracking", None), "Odoo tracks no cost itself")
+        self.env.flush_all()
+        self.env.cr.precommit.run()
+        initial = {"balance": self.account.balance, "name": self.account.name}
+        ended = {"balance": self.account.balance - 70, "name": "AI Costs Account Renamed"}
+        # Odoo logs the change of whichever field it is given, on the account and, as _track_record logs a record's
+        # changes on another, on a contact.
+        self.partner._track_record(
+            self.account,
+            ["balance", "name"],
+            initial_values={self.account.id: initial},
+            end_values={self.account.id: ended},
+            body=Markup("<p>AI account changed</p>"),
+        )
+        self.env.cr.precommit.run()
+        on_account = self.account.message_ids.filtered(lambda message: message.message_type == "tracking")
+        on_contact = self.partner.message_ids.filtered(lambda message: "AI account changed" in message.body)
+        self.assertEqual((len(on_account), len(on_contact)), (1, 1))
+        for message in on_account | on_contact:
+            self.assertIn("(%s)" % balance.string, message.body, "Odoo writes the balance into the message")
+        # As a module that tracks it would.
+        with patch.object(balance, "tracking", True, create=True):
+            tools = self._tools(self.accountant)
+            for model, res_id in (("account.analytic.account", self.account.id), ("res.partner", self.partner.id)):
+                content, is_error = tools._execute("record_history", {"model": model, "res_id": res_id})
+                self.assertFalse(is_error, content)
+                self.assertIn('"new": "AI Costs Account Renamed"', content, model)
+                self.assertNotIn('"field": "%s"' % balance.string, content, model)
+            payload, is_error = self._search_read(
+                self.accountant, "mail.message", [["id", "in", (on_account | on_contact).ids]], ["body"]
+            )
+        self.assertFalse(is_error, payload)
+        self.assertEqual([row["body"] for row in payload["records"]], [MASKED_MESSAGE_TEXT] * 2)
+        if "mail.tracking.value" in self.env:
+            payload, is_error = self._search_read(
+                self.administrator,
+                "mail.tracking.value",
+                [["mail_message_id", "in", (on_account | on_contact).ids]],
+                ["field_id"],
+            )
+            self.assertFalse(is_error, payload)
+            name_field = self.env["ir.model.fields"]._get("account.analytic.account", "name")
+            self.assertEqual([row["field_id"][0] for row in payload["records"]], [name_field.id] * 2)
+
+    def test_tracked_changes_of_an_update_s_description_stay_out_of_the_history(self):
+        description = self.env["project.update"]._fields["description"]
+        description_field = self.env["ir.model.fields"]._get("project.update", "description")
+        tools = self._tools(self.accountant)
+        self.assertIn(description_field.id, tools._hidden_tracking_field_ids(), "whichever update it is of")
+        # Odoo 20 tracks no HTML text: a module that tracks the description would log its change as any other's.
+        body = self.plain_update._message_compute_body_with_trackings(
+            Markup(""),
+            [
+                {"old_value": "AI Plain Update", "new_value": "AI Plain Update Renamed", "field_label": "Title"},
+                {"old_value": "AI old costs", "new_value": "AI new costs", "field_label": description.string},
+            ],
+        )
+        self.env["mail.message"].create(
+            {"model": "project.update", "res_id": self.plain_update.id, "message_type": "tracking", "body": body}
+        )
+        with patch.object(description, "tracking", True, create=True):
+            content, is_error = self._tools(self.accountant)._execute(
+                "record_history", {"model": "project.update", "res_id": self.plain_update.id}
+            )
+        self.assertFalse(is_error, content)
+        self.assertIn('"field": "Title", "old": "AI Plain Update", "new": "AI Plain Update Renamed"', content)
+        self.assertNotIn("AI new costs", content)
+        self.assertNotIn('"field": "%s"' % description.string, content)
+
     def test_the_employee_map_s_costs_are_denied(self):
         if "project.sale.line.employee.map" not in self.env:
             self.skipTest("sale_timesheet is not installed")
