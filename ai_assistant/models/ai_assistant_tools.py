@@ -4274,12 +4274,13 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _employee_cost_path(self, model_name, name):
         """The path to the employee from whose rows the AI deny list masks `name`, an employee's cost or a total of
-        it, from the rows of REPORT_ROW_MODELS for a report; "" for a field it never masks, or when a step of the
-        path is not installed."""
+        it, from the rows of REPORT_ROW_MODELS for a report; "" for a field it never masks, or when its model or a
+        step of the path is not installed, as the sale order lines whose cost a project's estimate sums."""
         path, names = EMPLOYEE_COST_FIELDS.get(model_name, ("", ()))
-        if name not in names:
+        row_model_name = REPORT_ROW_MODELS.get(model_name, model_name)
+        if name not in names or row_model_name not in self.env:
             return ""
-        Model = self.env[REPORT_ROW_MODELS.get(model_name, model_name)]
+        Model = self.env[row_model_name]
         for step in path.split("."):
             field = Model._fields.get(step)
             if field is None:

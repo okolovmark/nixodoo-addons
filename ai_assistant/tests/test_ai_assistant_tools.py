@@ -2230,6 +2230,26 @@ class TestAiDenyList(AssistantCase):
         )
         self.assertEqual(([row["id"] for row in payload["records"]], is_error), (note.ids, False))
 
+    def test_a_cost_of_a_model_that_is_not_installed_is_none_and_the_history_still_reads(self):
+        tools = self._tools(self.administrator)
+        costs = {
+            "ai.absent.line": ("employee_id", ("amount",)),
+            "ai.absent.report": ("line_ids.employee_id", ("amount",)),
+            "res.partner": ("ai_absent_line_ids.employee_id", ("comment",)),
+        }
+        # The sale order lines, whose cost a project's estimate sums, stand for absent as without sale.
+        rows = {"ai.absent.report": "ai.absent.line", "sale.order.line": "ai.absent.line"}
+        with (
+            patch.dict(f"{TOOLS_MODULE}.EMPLOYEE_COST_FIELDS", costs),
+            patch.dict(f"{TOOLS_MODULE}.REPORT_ROW_MODELS", rows),
+        ):
+            for model_name, (_path, names) in costs.items():
+                self.assertEqual(tools._employee_cost_path(model_name, names[0]), "", model_name)
+            self.assertEqual(tools._employee_cost_path("sale.order.line", "purchase_price"), "")
+            self.assertFalse(set(costs) & {model_name for model_name, _name in tools._employee_cost_fields()})
+            content, is_error = tools._execute("record_history", {"model": "res.partner", "res_id": self.partner.id})
+        self.assertFalse(is_error, content)
+
     def test_a_record_link_in_single_quotes_masks_the_text_as_one_in_double_quotes(self):
         bank = self.env["res.partner.bank"].create(
             {"account_number": "BE71096123456769", "partner_id": self.partner.id}
