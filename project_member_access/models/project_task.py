@@ -1,4 +1,4 @@
-from odoo import api, fields, models
+from odoo import Command, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import SQL
 
@@ -222,7 +222,15 @@ class ProjectTask(models.Model):
         """Whether vals change the users of the people field fname of this task, a clearing included."""
         if fname not in vals:
             return False
-        return set(self._fields[fname].convert_to_cache(vals[fname], self)) != set(self[fname].ids)
+        value = vals[fname]
+        if isinstance(value, list):
+            # an update changes a user, not who is in the field: core's write links no user it names, the cache adds it
+            value = [
+                command
+                for command in value
+                if not (isinstance(command, (tuple, list)) and command[0] == Command.UPDATE)
+            ]
+        return set(self._fields[fname].convert_to_cache(value, self)) != set(self[fname].ids)
 
     def _ensure_uat_users_change_allowed(self, name_field="display_name"):
         """Refuse setting the UAT users of this task unless the user is one of its assignees

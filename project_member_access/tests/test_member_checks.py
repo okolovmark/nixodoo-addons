@@ -52,6 +52,31 @@ class TestMemberChecks(MemberAccessCommon):
         self.private_reader_task.with_user(self.editor).write({"user_ids": [Command.set(self.reader.ids)]})
         self.assertEqual(self.private_reader_task.user_ids, self.reader)
 
+    def test_an_update_masks_no_removal_of_people(self):
+        """Core's write links no user an update names, where the cache adds it, and lets a
+        user update their own user with no values.
+        """
+        task = self._create_task(self.public_project, self.contributor).with_env(self.env)
+        task.user_ids = self.reader | self.contributor
+        self._lead(self.public_project, self.contributor)
+        own_update = Command.update(self.contributor.id, {})
+        for user_ids in ([Command.set(self.reader.ids), own_update], [Command.unlink(self.contributor.id), own_update]):
+            with (
+                self.subTest(user_ids=user_ids),
+                self.assertRefused(AccessError, "Only an Admin of Public changes the assignees"),
+            ):
+                task.with_user(self.contributor).write({"user_ids": user_ids})
+        task.with_user(self.contributor).write({"user_ids": [own_update], "name": "Same assignees"})
+        self.assertEqual(task.user_ids, self.reader | self.contributor)
+        task.write({"user_ids": [Command.set(self.editor.ids)], "uat_user_ids": [Command.set(self.contributor.ids)]})
+        for uat_user_ids in ([Command.set([]), own_update], [Command.unlink(self.contributor.id), own_update]):
+            with (
+                self.subTest(uat_user_ids=uat_user_ids),
+                self.assertRefused(AccessError, "or an Editor or Admin of Public, sets its UAT users"),
+            ):
+                task.with_user(self.contributor).write({"uat_user_ids": uat_user_ids})
+        self.assertEqual(task.uat_user_ids, self.contributor)
+
     def test_only_an_admin_creates_a_task_with_assignees(self):
         with self.assertRefused(AccessError, "Only an Admin of Private"):
             self._create_task(self.private_project, self.contributor, user_ids=[Command.set(self.contributor.ids)])
