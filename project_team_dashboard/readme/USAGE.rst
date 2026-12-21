@@ -84,7 +84,10 @@ DEPARTMENT_ID)``; the periods are ``this_week``, ``last_week`` and
 ``this_month``. ``data`` holds the dict the screen draws: ``members``, one
 card each (current task, queue, backlog, other tasks, hours,
 ``hours_logged_today``, ``hours_logged_period``,
-``estimated_completion``), and ``period_start`` and ``period_end``. Each
+``estimated_completion``), and ``period_start`` and ``period_end``. The
+selected companies are those of the call's ``allowed_company_ids``, every
+company the reader may select when it names none: they decide the manager
+and department rows the reader finds and the hours of those rows. Each
 row read with ``data`` costs one dashboard calculation, so read the rows
 you need. A read without a field list leaves ``data`` out: it lists the
 rows you may open, and ``data`` comes only when you name it.
