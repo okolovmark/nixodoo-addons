@@ -138,6 +138,31 @@ class TestSupportRequestAccess(TransactionCase):
                 {"name": "Created by the filer", "project_id": self.support_project.id}
             )
 
+    def test_a_filer_changes_their_request_once_its_company_is_selected(self):
+        self.filer.company_ids = self.main_company | self.support_company
+        request = self.request.with_user(self.filer).with_context(
+            allowed_company_ids=(self.main_company | self.support_company).ids
+        )
+
+        request.write({"name": "Renamed by the filer"})
+
+        self.assertEqual(self.request.name, "Renamed by the filer")
+
+    def test_the_project_stays_closed_to_the_filer(self):
+        for allowed_companies in (self.main_company, self.main_company | self.support_company):
+            with self.subTest(allowed_companies=allowed_companies.mapped("name")):
+                self.filer.company_ids = allowed_companies
+                request, project = (
+                    record.with_user(self.filer).with_context(allowed_company_ids=self.main_company.ids)
+                    for record in (self.request, self.support_project)
+                )
+
+                self.assertTrue(request.has_access("read"))
+                self.assertFalse(project.has_access("read"))
+                self.assertFalse(project.search([("id", "=", self.support_project.id)]))
+                with self.assertRaises(AccessError):
+                    project.read(["name"])
+
     def test_a_filer_comments_on_their_request_in_a_company_they_are_not_allowed_in(self):
         self.request.with_user(self.filer).message_post(body="Still happens", message_type="comment")
 
