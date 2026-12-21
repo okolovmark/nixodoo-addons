@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.tests.common import TransactionCase, tagged
-from odoo.tools.translate import PYTHON_TRANSLATION_COMMENT, TranslationModuleReader
+from odoo.tools.translate import JAVASCRIPT_TRANSLATION_COMMENT, PYTHON_TRANSLATION_COMMENT, TranslationModuleReader
 
 from odoo.addons.project_support_request.controllers import project_support_request as controller
 
@@ -299,15 +299,30 @@ class TestSupportRequest(TransactionCase):
             "Invalid task type: %s",
         }
 
-        exported_terms = {
+        self.assertEqual(
+            server_terms - self._get_exported_terms(PYTHON_TRANSLATION_COMMENT),
+            set(),
+            "the errors the translation export misses",
+        )
+
+    def test_the_web_texts_of_the_item_are_exported_for_translation(self):
+        # The web client loads the terms exported with the JavaScript comment.
+        web_terms = {"Priority: %s", "%sm ago", "%sh ago", "%sd ago"}
+
+        self.assertEqual(
+            web_terms - self._get_exported_terms(JAVASCRIPT_TRANSLATION_COMMENT),
+            set(),
+            "the web texts the translation export misses",
+        )
+
+    def _get_exported_terms(self, comment):
+        return {
             source
             for _module, _type, _name, _res_id, source, _value, comments in TranslationModuleReader(
                 self.env.cr, modules=["project_support_request"]
             )
-            if PYTHON_TRANSLATION_COMMENT in comments
+            if comment in comments
         }
-
-        self.assertEqual(server_terms - exported_terms, set(), "the errors the translation export misses")
 
     def _assert_not_configured(self):
         self.assertEqual(self._call_route(self.user_dev1, "_get_support_project_id"), 0)

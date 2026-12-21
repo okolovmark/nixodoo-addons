@@ -22,12 +22,15 @@ in *Usage*.
 
 **How it works**
 
-Two access rows without a group, one for create and one for write and unlink, each
-``outside OR allow``: *outside* is a record of a Standard project, *allow*
-the role condition for the current user, from
-``res.users._project_member_access_domain``. There is no read rule and no
-rule for internal users that grants access: no group rule restricts
-decision records.
+Two ``ir.access`` restrictions, rows without a group, one for create and
+one for write and delete, each ``outside OR allow``: *outside* is a record
+of a Standard project, *allow* the role condition for the current user, from
+``res.users._project_member_access_domain``. Restrictions are AND-ed with
+the permissions, so they take access away inside Public and Private projects
+only. The module adds no read row and no permission: permissions are OR-ed,
+and those of ``project_decision_record`` already open the records of every
+project the user reads, which ``project_member_access`` opens to whoever its
+mode and members let in.
 
 The module puts its model under the roles through the hooks of
 ``project_member_access`` on ``res.users``:

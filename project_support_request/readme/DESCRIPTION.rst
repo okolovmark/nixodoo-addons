@@ -22,7 +22,8 @@ Odoo, as tasks of the project flagged **Develops This Odoo**
   it ticked in the company switcher, which reading and opening leave as it
   is. Changing or deleting a task still takes its company: a user allowed in
   it who saves a change to the request has it ticked by the form, which then
-  saves again. Only the internal UAT users of a task of that project read it
+  saves again. The project itself stays closed to them while its company is
+  not ticked. Only the internal UAT users of a task of that project read it
   this way; the task of another project, or of another user, does not open.
 * The filer reads the request as its follower: unfollowing it closes it to
   them. ``project_member_access`` leaves it open while the project is
