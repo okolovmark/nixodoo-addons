@@ -65,11 +65,13 @@
 * A model that searches names in its own code refuses a name filter while
   any of its rows holds a text the tools show otherwise than stored, one
   the employee may not read included; otherwise that code matches the
-  stored texts. Its fields are those ``NAME_SEARCH_FIELDS`` declares
+  stored texts. Its fields are those ``_name_search_fields`` declares
   without a context key that widens the search: a product's supplier codes,
-  searched with a partner in the context, are not among them. A filter on
-  any other text field that is not stored is matched by the field's search
-  method, though its value shows redacted.
+  searched with a partner in the context, are not among them. A module that
+  adds such a search declares it through ``_name_search_fields``, or the
+  tools refuse a name filter on its model. A filter on any other text field
+  that is not stored is matched by the field's search method, though its
+  value shows redacted.
 * A guest's name is masked only in the display names Odoo builds from the
   guest record, by the fields it builds them from, not by their value, and
   in their copies: a group chat that has a name still reads *a name on the

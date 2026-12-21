@@ -586,7 +586,7 @@ is seen by everyone who can see the record, not only by the asker.
   contact's name with its VAT number. The fields a name search reads are
   ``_rec_name``, ``_rec_names_search`` and the name searches of the links among
   them, and for a model that searches names in its own code, those
-  ``NAME_SEARCH_FIELDS`` declares for it: a user's login, a product's code
+  ``_name_search_fields`` declares for it: a user's login, a product's code
   and barcode, an account's code and description, a contact tag's parent
   (the search adds its subtags). Such a model also refuses a name filter
   while one of these texts, in any of its rows, is shown otherwise than
@@ -987,7 +987,8 @@ What an organisation changes is in methods its module overrides, calling
   (``with_patterns_after`` puts a pattern right after the shipped one it
   follows), ``_employee_work_fields``, ``_request_models``,
   ``_url_token_paths`` (the URL paths whose rest holds a token),
-  ``_tool_texts``
+  ``_name_search_fields`` (the fields a model's own name search reads, see
+  AI deny list), ``_tool_texts``
   (who keeps and documents the data, in the tools' descriptions and
   errors), ``_model_modules`` (the modules whose READMEs may document a
   model), ``_module_docs_modules`` and ``_docs_floor_module_names``;

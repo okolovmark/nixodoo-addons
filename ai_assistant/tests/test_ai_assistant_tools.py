@@ -7389,18 +7389,58 @@ class TestAiDenyListNames(AssistantCase):
         self._set_param("deny_fields_extra", "product.*.default_code")
         self.assertEqual(self._line_names(accountant, lines), [DENIED_NAME_LABEL, "AI Label"])
 
+    def test_a_module_declares_the_fields_its_model_s_own_name_search_reads(self):
+        Industry = self.env["res.partner.industry"]
+        industry = Industry.create({"name": "AI Machines", "full_name": "AI Machines and Tools"})
+        partner = self.env["res.partner"].create({"name": "AI Toolmaker", "industry_id": industry.id})
+        searches = (
+            ("res.partner.industry", ["display_name", "ilike", "and Tools"], industry.ids),
+            ("res.partner", ["industry_id", "ilike", "and Tools"], partner.ids),
+        )
+
+        # As a module's override would: the full name too.
+        def search_display_name(model, operator, value):
+            return Domain("name", operator, value) | Domain("full_name", operator, value)
+
+        tools_cls = type(self.env["ai.assistant.tools"])
+        declared = {**NAME_SEARCH_FIELDS, "res.partner.industry": ("full_name",)}
+        with patch.object(type(Industry), "_search_display_name", search_display_name):
+            self.assertEqual(Industry.search([("display_name", "ilike", "and Tools")]), industry, "Odoo's own")
+            for model_name, term, _expected in searches:
+                self._assert_refused(
+                    self.employee,
+                    model_name,
+                    term,
+                    "res.partner.industry's name search is in its own code, whose fields the AI deny list does not"
+                    " know",
+                )
+            with patch.object(tools_cls, "_name_search_fields", lambda tools: declared):
+                for model_name, term, expected in searches:
+                    payload, is_error = self._search_read(self.employee, model_name, [term], ["id"])
+                    self.assertEqual(([row["id"] for row in payload["records"]], is_error), (expected, False), term)
+                industry.full_name = "AI Machines and Tools /survey/made-up-industry-token-5e6f/start"
+                for model_name, term, _expected in searches:
+                    self._assert_refused(
+                        self.employee,
+                        model_name,
+                        term,
+                        "res.partner.industry's name search, in its own code, reads a text that the AI deny list"
+                        " redacts or masks in some rows, res.partner.industry.full_name, as it is stored",
+                    )
+
     def test_every_name_search_of_a_model_s_own_code_declares_the_fields_it_reads(self):
         tools = self._tools(self.administrator)
+        name_search_fields = tools._name_search_fields()
         undeclared = {}
         for model_name in self.env.registry:
             Model = self.env[model_name]
             if Model._abstract or Model._transient or tools._is_base_name_search(model_name):
                 continue
-            if model_name not in NAME_SEARCH_FIELDS:
+            if model_name not in name_search_fields:
                 method = type(Model)._search_display_name
                 undeclared[model_name] = "%s:%s" % (inspect.getsourcefile(method), inspect.getsourcelines(method)[1])
         self.assertEqual(undeclared, {})
-        for model_name, paths in NAME_SEARCH_FIELDS.items():
+        for model_name, paths in name_search_fields.items():
             if model_name in self.env:
                 for path in paths:
                     self.assertTrue(tools._path_hops(model_name, path), "%s.%s" % (model_name, path))
