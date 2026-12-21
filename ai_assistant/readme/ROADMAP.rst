@@ -62,14 +62,18 @@
   ``&#13;``, a ``\f`` or ``\v``, ``&#0;``, ``&#1;``, a malformed ``&#``,
   ``</td>``, ``<!x>``): the text shown redacts the token, a filter still
   finds its value. Odoo writes no such link.
+* A message keeps its text where it writes a Discuss meeting's URL with
+  character references: only the URL's token is redacted.
 * A model that searches names in its own code refuses a name filter while
   any of its rows holds a text the tools show otherwise than stored, one
   the employee may not read included; otherwise that code matches the
-  stored texts. Its fields are those ``NAME_SEARCH_FIELDS`` declares
+  stored texts. Its fields are those ``_name_search_fields`` declares
   without a context key that widens the search: a product's supplier codes,
-  searched with a partner in the context, are not among them. A filter on
-  any other text field that is not stored is matched by the field's search
-  method, though its value shows redacted.
+  searched with a partner in the context, are not among them. A module that
+  adds such a search declares it through ``_name_search_fields``, or the
+  tools refuse a name filter on its model. A filter on any other text field
+  that is not stored is matched by the field's search method, though its
+  value shows redacted.
 * A guest's name is masked only in the display names Odoo builds from the
   guest record, by the fields it builds them from, not by their value, and
   in their copies: a group chat that has a name still reads *a name on the
@@ -99,7 +103,8 @@
   an alias address spells it, unaccented with dashes for spaces; the text
   of a message's translations and SMS; a calendar event scheduled from an
   activity, named after the activity's record; a file's own name, as a
-  printed report's named after its record; and a live chat's own name.
+  printed report's named after its record; a queue job's result; and a
+  live chat's own name.
   A ``count_distinct`` of a copy or text counts its stored values.
 * A tracked property goes by its label as the definition holds it now: a
   change logged under a property's former name, or of a property since
@@ -172,6 +177,12 @@
 * A search of messages that names no model, or more than 5, looks at the
   first 10,000 matches only, the newest first unless it sorts otherwise;
   link previews are shown for the newest 10,000 messages with a link only.
+* A call over a whole table without a term that narrows it, such as
+  grouping every mail by subject, checks each row and can reach the tools'
+  time limit (``tool_seconds``).
+* The first tool call of a worker builds caches over every field of every
+  model (the links into masked names, the copies of names and of message
+  texts); the next calls reuse them.
 * Two concurrent presses of *Send new answer* on one question queue one new
   answer, guarded by a row lock on the question and a check read past the
   transaction's snapshot. The tests run in one transaction and do not

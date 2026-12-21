@@ -18,6 +18,7 @@ import {
     serverState,
 } from "@web/../tests/web_test_helpers";
 import { registry } from "@web/core/registry";
+import { RelationalModel } from "@web/model/relational_model/relational_model";
 import { FormController } from "@web/views/form/form_controller";
 
 import { AiAssistantApp } from "@ai_assistant/components/ai_assistant_app/ai_assistant_app";
@@ -1500,6 +1501,43 @@ describe("in a mode, on desktop", () => {
         expect(".o_ai_assistant_draft .o_form_view").toHaveCount(0);
     });
 
+    test("an Owl error in the draft's form is shown as Odoo shows it, the pane saying no more than that it could not be opened", async () => {
+        expect.errors(1);
+        // Owl renders the field, which fails as it reads what it shows.
+        class BrokenField extends Component {
+            static template = xml`<span t-out="this.shown"/>`;
+
+            get shown() {
+                throw new Error("The field broke.");
+            }
+        }
+        registry.category("fields").add("ai_assistant_test_broken", { component: BrokenField });
+        TestDraft._views = {
+            form: /* xml */ `
+                <form>
+                    <sheet>
+                        <group>
+                            <field name="name"/>
+                            <field name="quantity" widget="ai_assistant_test_broken" invisible="name != 'Draft Beta'"/>
+                        </group>
+                    </sheet>
+                </form>`,
+        };
+        serveApp({ conversations: [makeModeConversation()] });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        sendDraft(8, 2);
+        await expect.waitForErrors(["The field broke."]);
+        await waitFor(".o_error_dialog");
+        expect(".o_ai_assistant_draft_error").toHaveText("This draft could not be opened.");
+        expect(".o_ai_assistant_draft .o_form_view").toHaveCount(0);
+        await contains(".o_error_dialog .o-default-button").click();
+        await waitForNone(".o_dialog");
+        expect(".o_ai_assistant_draft_form:not([inert]) .o_ai_assistant_draft_error").toHaveCount(1);
+    });
+
     test("the employee's own Save or Discard loads the draft waiting under the banner, taking no input meanwhile", async () => {
         serveApp({ conversations: [makeModeConversation()] });
         const holdSave = serveDraftSaves();
@@ -1661,6 +1699,35 @@ describe("in a mode, on desktop", () => {
         await contains(SHOW).click();
         await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
         expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+    });
+
+    test("a field failing with an Error as the pane applies its input is shown as Odoo shows it, and the form, holding no change, gives way to the draft the tools set", async () => {
+        expect.errors(1);
+        serveApp({ conversations: [makeModeConversation()] });
+        let isInputBroken = false;
+        patchWithCleanup(RelationalModel.prototype, {
+            _askChanges() {
+                if (isInputBroken) {
+                    isInputBroken = false;
+                    return Promise.reject(new Error("The input broke."));
+                }
+                return super._askChanges(...arguments);
+            },
+        });
+        await openApp({ mode: MODE, conversation_id: 8 });
+        await waitFor(`${DRAFT_FIELD}:value(Draft Acme)`);
+        expect.verifySteps([["app_conversations", 8], ["app_messages", 8]]);
+
+        isInputBroken = true;
+        sendDraft(8, 2);
+        await expect.waitForErrors(["The input broke."]);
+        await waitFor(".o_error_dialog");
+        expect(".o_dialog").toHaveCount(1);
+        await waitFor(".o_ai_assistant_draft_form:not([inert]) .o_field_widget[name=name] input:value(Draft Beta)");
+        expect(".o_ai_assistant_draft_waiting").toHaveCount(0);
+        await contains(".o_error_dialog .o-default-button").click();
+        await waitForNone(".o_dialog");
+        expect(`${DRAFT_FIELD}:value(Draft Beta)`).toHaveCount(1);
     });
 
     test("a box ticked just before the tools set a draft keeps it waiting under the banner, and Show saves the tick", async () => {

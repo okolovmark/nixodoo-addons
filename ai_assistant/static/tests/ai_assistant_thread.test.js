@@ -496,6 +496,89 @@ describe("in a mode, on desktop", () => {
         ]);
     });
 
+    test("a question that failed, sent again with a file, its thread going while the file is read, is said not sent once", async () => {
+        expect.errors(1);
+        serveMessages([]);
+        onRpc("ai.conversation", "app_ask", () => {
+            throw makeServerError({ message: "The AI Assistant is away." });
+        });
+        mockService("notification", {
+            add: (question, { title, sticky }) => expect.step(["notice", title.toString(), question, sticky]),
+        });
+        class Host extends Component {
+            static template = xml`
+                <AiAssistantThread t-if="this.state.isShown" conversationId="5" visit="1" mode="this.mode"
+                                   conversationName="'Draft the order'" onAsked="() => {}" onOpenReport="() => {}"/>`;
+            static components = { AiAssistantThread };
+            state = proxy({ isShown: true });
+            mode = MODE;
+        }
+        const host = await mountWithCleanup(Host);
+        await contains(COMPOSER).edit("Price it.");
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForErrors(["The AI Assistant is away."]);
+        expect.verifySteps([]);
+
+        await attachFile("parts.csv", PARTS_CSV);
+        await waitFor(".o_ai_assistant_file:contains(parts.csv)");
+        const readAsDataURL = FileReader.prototype.readAsDataURL;
+        let finishRead = null;
+        patchWithCleanup(FileReader.prototype, {
+            readAsDataURL(file) {
+                expect.step("read held");
+                finishRead = () => readAsDataURL.call(this, file);
+            },
+        });
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["read held"]);
+        host.state.isShown = false;
+        await animationFrame();
+        expect(".o_ai_assistant_thread").toHaveCount(0);
+        expect.verifySteps([]);
+        finishRead();
+        await expect.waitForSteps([["notice", 'The question for "Draft the order" was not sent', "Price it.", true]]);
+        await animationFrame();
+        expect.verifySteps([]);
+    });
+
+    test("a question whose file cannot be read once its thread went is said not sent, even edited", async () => {
+        // The read rejects with its ProgressEvent, which Odoo's error service leaves alone: Hoot counts it.
+        expect.errors(1);
+        serveMessages([]);
+        mockService("notification", {
+            add: (question, { title, sticky }) => expect.step(["notice", title.toString(), question, sticky]),
+        });
+        class Host extends Component {
+            static template = xml`
+                <AiAssistantThread t-if="this.state.isShown" conversationId="5" visit="1" mode="this.mode"
+                                   conversationName="'Draft the order'" onAsked="() => {}" onOpenReport="() => {}"/>`;
+            static components = { AiAssistantThread };
+            state = proxy({ isShown: true });
+            mode = MODE;
+        }
+        const host = await mountWithCleanup(Host);
+        await contains(COMPOSER).edit("Price it.");
+        await attachFile("parts.csv", PARTS_CSV);
+        await waitFor(".o_ai_assistant_file:contains(parts.csv)");
+        let failRead = null;
+        patchWithCleanup(FileReader.prototype, {
+            readAsDataURL() {
+                expect.step("read held");
+                failRead = () => this.dispatchEvent(new ProgressEvent("error"));
+            },
+        });
+        await contains(".o_ai_assistant_send").click();
+        await expect.waitForSteps(["read held"]);
+        await contains(COMPOSER).edit("Price it again.");
+        host.state.isShown = false;
+        await animationFrame();
+        expect(".o_ai_assistant_thread").toHaveCount(0);
+        expect.verifySteps([]);
+        failRead();
+        await expect.waitForSteps([["notice", 'The question for "Draft the order" was not sent', "Price it.", true]]);
+        await expect.waitForErrors(["[object ProgressEvent]"]);
+    });
+
     test("Retry shows on an answer that may be retried only, and asks its question again", async () => {
         serveMessages([
             makeMessage({ state: "unavailable", answer_html: "<p>No answer.</p>", can_retry: false }),

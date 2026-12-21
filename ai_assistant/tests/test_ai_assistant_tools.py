@@ -12,7 +12,7 @@ from unittest.mock import patch
 import psycopg2
 from markupsafe import Markup
 
-from odoo import Command
+from odoo import Command, sql_db
 from odoo.exceptions import AccessError, UserError
 from odoo.fields import Domain
 from odoo.orm.registry import _unaccent
@@ -34,6 +34,7 @@ from odoo.addons.ai_assistant.models.ai_assistant_tools import (
     MASKED_HTML_TEXT,
     MASKED_MESSAGE_TEXT,
     MESSAGE_MAX_CHARS,
+    MESSAGE_RECORD_LINK_PATTERN,
     NAME_SEARCH_FIELDS,
     RECORD_UNAVAILABLE_TEXT,
     REDACTED_TOKEN,
@@ -2228,6 +2229,95 @@ class TestAiDenyList(AssistantCase):
             self.employee, "mail.message", [*partner_messages, ["body", "ilike", "AI order from"]], ["id"]
         )
         self.assertEqual(([row["id"] for row in payload["records"]], is_error), (note.ids, False))
+
+    def test_a_cost_of_a_model_that_is_not_installed_is_none_and_the_history_still_reads(self):
+        tools = self._tools(self.administrator)
+        costs = {
+            "ai.absent.line": ("employee_id", ("amount",)),
+            "ai.absent.report": ("line_ids.employee_id", ("amount",)),
+            "res.partner": ("ai_absent_line_ids.employee_id", ("comment",)),
+        }
+        # The sale order lines, whose cost a project's estimate sums, stand for absent as without sale.
+        rows = {"ai.absent.report": "ai.absent.line", "sale.order.line": "ai.absent.line"}
+        with (
+            patch.dict(f"{TOOLS_MODULE}.EMPLOYEE_COST_FIELDS", costs),
+            patch.dict(f"{TOOLS_MODULE}.REPORT_ROW_MODELS", rows),
+        ):
+            for model_name, (_path, names) in costs.items():
+                self.assertEqual(tools._employee_cost_path(model_name, names[0]), "", model_name)
+            self.assertEqual(tools._employee_cost_path("sale.order.line", "purchase_price"), "")
+            self.assertFalse(set(costs) & {model_name for model_name, _name in tools._employee_cost_fields()})
+            content, is_error = tools._execute("record_history", {"model": "res.partner", "res_id": self.partner.id})
+        self.assertFalse(is_error, content)
+
+    def test_a_record_link_in_single_quotes_masks_the_text_as_one_in_double_quotes(self):
+        bank = self.env["res.partner.bank"].create(
+            {"account_number": "BE71096123456769", "partner_id": self.partner.id}
+        )
+        quoted = "<p>AI quoted <a href='#' data-oe-model='res.partner.bank' data-oe-id='%s'>the account</a></p>"
+        note = self.partner.message_post(body="AI quoted placeholder", message_type="comment")
+        # The sanitizer writes double quotes: a body stored otherwise, as an import writes it, keeps single ones.
+        self.env.cr.execute("UPDATE mail_message SET body = %s WHERE id = %s", [quoted % bank.id, note.id])
+        note.invalidate_recordset(["body"])
+        payload, is_error = self._search_read(self.employee, "mail.message", [["id", "=", note.id]], ["body"])
+        self.assertFalse(is_error, payload)
+        self.assertEqual(payload["records"][0]["body"], MASKED_MESSAGE_TEXT)
+        payload, is_error = self._search_read(self.employee, "mail.message", [["body", "ilike", "AI quoted"]], ["id"])
+        self.assertEqual((payload["records"], is_error), ([], False))
+        content, is_error = self._tools(self.employee)._execute(
+            "record_history", {"model": "res.partner", "res_id": self.partner.id}
+        )
+        self.assertFalse(is_error, content)
+        self.assertNotIn("AI quoted", content)
+        if "rating.rating" not in self.env:
+            return
+        # A rating's feedback, a copy of a message's text, goes by its own where it links no message.
+        rating = self.env["rating.rating"].create(
+            {
+                "res_model_id": self.env["ir.model"]._get_id("res.partner"),
+                "res_id": self.partner.id,
+                "rating": 5,
+                "feedback": quoted % bank.id,
+            }
+        )
+        payload, is_error = self._search_read(self.employee, "rating.rating", [["id", "=", rating.id]], ["feedback"])
+        self.assertFalse(is_error, payload)
+        self.assertEqual(payload["records"][0]["feedback"], MASKED_MESSAGE_TEXT)
+        payload, is_error = self._search_read(
+            self.employee, "rating.rating", [["feedback", "ilike", "AI quoted"]], ["id"]
+        )
+        self.assertEqual((payload["records"], is_error), ([], False))
+
+    def test_a_message_s_text_is_tested_on_the_messages_the_call_narrowed_to_only(self):
+        bank = self.env["res.partner.bank"].create(
+            {"account_number": "BE71096123456769", "partner_id": self.partner.id}
+        )
+        notes = self.partner.message_post(body="AI narrowed note", message_type="comment")
+        notes |= self.partner.message_post(
+            body=Markup("AI narrowed note paid to %s") % bank._get_html_link(), message_type="comment"
+        )
+        statements = []
+        execute = sql_db.Cursor.execute
+
+        def logged_execute(cr, query, params=None, log_exceptions=True):
+            statements.append(query._sql_tuple[1] if isinstance(query, SQL) else params)
+            return execute(cr, query, params, log_exceptions)
+
+        self.env.flush_all()
+        with patch.object(sql_db.Cursor, "execute", logged_execute):
+            payload, is_error = self._search_read(
+                self.employee, "mail.message", [["id", "in", notes.ids], ["body", "ilike", "AI narrowed"]], ["body"]
+            )
+        self.assertFalse(is_error, payload)
+        self.assertEqual([(row["id"], row["body"]) for row in payload["records"]], [(notes[0].id, "AI narrowed note")])
+        body_tests = [params for params in statements if MESSAGE_RECORD_LINK_PATTERN in (params or ())]
+        self.assertTrue(body_tests, "the call tests the messages' bodies")
+        for params in body_tests:
+            self.assertTrue(
+                any(isinstance(param, tuple) and param and set(param) <= set(notes.ids) for param in params),
+                "a body is tested in the statement that reads the messages the call narrowed to, never in a scan of"
+                " every message",
+            )
 
     def test_a_related_field_is_denied_when_any_hop_of_its_path_is(self):
         tools = self._tools(self.administrator)
@@ -5421,6 +5511,77 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
         self.assertNotIn("costs", content)
         self.assertNotIn("Description", content)
 
+    def test_tracked_changes_of_an_employee_s_cost_stay_out_of_the_history_on_whichever_record_they_are_logged(self):
+        balance = self.env["account.analytic.account"]._fields["balance"]
+        self.assertFalse(getattr(balance, "tracking", None), "Odoo tracks no cost itself")
+        self.env.flush_all()
+        self.env.cr.precommit.run()
+        initial = {"balance": self.account.balance, "name": self.account.name}
+        ended = {"balance": self.account.balance - 70, "name": "AI Costs Account Renamed"}
+        # Odoo logs the change of whichever field it is given, on the account and, as _track_record logs a record's
+        # changes on another, on a contact.
+        self.partner._track_record(
+            self.account,
+            ["balance", "name"],
+            initial_values={self.account.id: initial},
+            end_values={self.account.id: ended},
+            body=Markup("<p>AI account changed</p>"),
+        )
+        self.env.cr.precommit.run()
+        on_account = self.account.message_ids.filtered(lambda message: message.message_type == "tracking")
+        on_contact = self.partner.message_ids.filtered(lambda message: "AI account changed" in message.body)
+        self.assertEqual((len(on_account), len(on_contact)), (1, 1))
+        for message in on_account | on_contact:
+            self.assertIn("(%s)" % balance.string, message.body, "Odoo writes the balance into the message")
+        # As a module that tracks it would.
+        with patch.object(balance, "tracking", True, create=True):
+            tools = self._tools(self.accountant)
+            for model, res_id in (("account.analytic.account", self.account.id), ("res.partner", self.partner.id)):
+                content, is_error = tools._execute("record_history", {"model": model, "res_id": res_id})
+                self.assertFalse(is_error, content)
+                self.assertIn('"new": "AI Costs Account Renamed"', content, model)
+                self.assertNotIn('"field": "%s"' % balance.string, content, model)
+            payload, is_error = self._search_read(
+                self.accountant, "mail.message", [["id", "in", (on_account | on_contact).ids]], ["body"]
+            )
+        self.assertFalse(is_error, payload)
+        self.assertEqual([row["body"] for row in payload["records"]], [MASKED_MESSAGE_TEXT] * 2)
+        if "mail.tracking.value" in self.env:
+            payload, is_error = self._search_read(
+                self.administrator,
+                "mail.tracking.value",
+                [["mail_message_id", "in", (on_account | on_contact).ids]],
+                ["field_id"],
+            )
+            self.assertFalse(is_error, payload)
+            name_field = self.env["ir.model.fields"]._get("account.analytic.account", "name")
+            self.assertEqual([row["field_id"][0] for row in payload["records"]], [name_field.id] * 2)
+
+    def test_tracked_changes_of_an_update_s_description_stay_out_of_the_history(self):
+        description = self.env["project.update"]._fields["description"]
+        description_field = self.env["ir.model.fields"]._get("project.update", "description")
+        tools = self._tools(self.accountant)
+        self.assertIn(description_field.id, tools._hidden_tracking_field_ids(), "whichever update it is of")
+        # Odoo 20 tracks no HTML text: a module that tracks the description would log its change as any other's.
+        body = self.plain_update._message_compute_body_with_trackings(
+            Markup(""),
+            [
+                {"old_value": "AI Plain Update", "new_value": "AI Plain Update Renamed", "field_label": "Title"},
+                {"old_value": "AI old costs", "new_value": "AI new costs", "field_label": description.string},
+            ],
+        )
+        self.env["mail.message"].create(
+            {"model": "project.update", "res_id": self.plain_update.id, "message_type": "tracking", "body": body}
+        )
+        with patch.object(description, "tracking", True, create=True):
+            content, is_error = self._tools(self.accountant)._execute(
+                "record_history", {"model": "project.update", "res_id": self.plain_update.id}
+            )
+        self.assertFalse(is_error, content)
+        self.assertIn('"field": "Title", "old": "AI Plain Update", "new": "AI Plain Update Renamed"', content)
+        self.assertNotIn("AI new costs", content)
+        self.assertNotIn('"field": "%s"' % description.string, content)
+
     def test_the_employee_map_s_costs_are_denied(self):
         if "project.sale.line.employee.map" not in self.env:
             self.skipTest("sale_timesheet is not installed")
@@ -6494,6 +6655,44 @@ class TestAiDenyListRecordTexts(AssistantCase):
         }
         self.assertEqual(flags, {"searchable": True, "sortable": False, "groupable": False})
 
+    def test_an_analytic_distribution_filtered_by_a_name_goes_by_the_accounts_name_search(self):
+        self._skip_without("account.analytic.distribution.model", "distribution_analytic_account_ids")
+        plan = self.env["account.analytic.plan"].create({"name": "AI Plan"})
+        accountant = new_test_user(
+            self.env, login="test_assistant_distribution", groups="base.group_user,analytic.group_analytic_accounting"
+        )
+        Account = self.env["account.analytic.account"]
+        token = "made-up-analytic-token-3f4e"
+        east, west = Account.create(
+            [
+                {"name": "AI East", "code": "AI-EAST-CODE", "plan_id": plan.id},
+                {"name": "AI West /survey/%s/start" % token, "plan_id": plan.id},
+            ]
+        )
+        Model = self.env["account.analytic.distribution.model"]
+        to_east, to_west = Model.create([{"analytic_distribution": {str(account.id): 100}} for account in (east, west)])
+        rows = [["id", "in", (to_east | to_west).ids]]
+
+        def found(term):
+            payload, is_error = self._search_read(accountant, Model._name, [*rows, term], ["id"])
+            self.assertFalse(is_error, (term, payload))
+            return Model.browse(sorted(row["id"] for row in payload["records"]))
+
+        by_code = ["analytic_distribution", "ilike", "AI-EAST-CODE"]
+        self.assertEqual(Model.search([tuple(term) for term in [*rows, by_code]]), to_east, "Odoo's own, by the code")
+        self.assertEqual(found(by_code), to_east)
+        by_token = ["analytic_distribution", "ilike", token]
+        self.assertEqual(Model.search([tuple(term) for term in [*rows, by_token]]), to_west, "Odoo's own")
+        # Odoo 20 searches the accounts by their name and code alone: the tools match the name as they show it.
+        self.assertEqual(found(by_token), Model)
+        self.assertEqual(found(["analytic_distribution", "ilike", "AI West"]), to_west)
+        self._set_param("deny_fields_extra", "account.analytic.account.code")
+        for term in (by_code, ["analytic_distribution", "ilike", "AI East"]):
+            content, is_error = self._search_read(accountant, Model._name, [*rows, term], ["id"])
+            self.assertTrue(is_error, term)
+            self.assertIn("account.analytic.account's name search also matches code", content)
+        self.assertEqual(found(["analytic_distribution", "in", east.ids]), to_east, "ids still compare")
+
     def test_a_like_on_a_stored_text_keeps_its_trigram_index(self):
         self._skip_without("project.task", "name")
         self.env.cr.execute(
@@ -6514,6 +6713,29 @@ class TestAiDenyListRecordTexts(AssistantCase):
             self.env.cr.execute(SQL("EXPLAIN %s", query.select()))
             plan = "\n".join(row[0] for row in self.env.cr.fetchall())
             self.assertIn("Bitmap Index Scan on %s" % index_name, plan, operator)
+
+    def test_a_text_filter_on_one_record_scans_no_other_row(self):
+        tools = self._tools(self.employee)
+        message = self.partner.message_post(
+            body=Markup("<p>AI planned /my/orders/7?access_token=made-up-plan-1a</p>"), message_type="comment"
+        )
+        self.env.flush_all()
+        # A small table may still be read whole where an index serves: the plan must not need it.
+        self.env.cr.execute("SELECT set_config('enable_seqscan', 'off', true)")
+        self.addCleanup(self.env.cr.execute, "SELECT set_config('enable_seqscan', 'on', true)")
+        for operator, value in (("ilike", "AI planned"), ("not ilike", "AI planned"), ("=like", "%AI planned%")):
+            domain = Domain("id", "=", message.id) & tools._guarded_term("mail.message", "body", operator, value)
+            query = self.env["mail.message"]._search(domain)
+            self.env.cr.execute(SQL("EXPLAIN (FORMAT JSON) %s", query.select()))
+            plan_nodes, pending = [], [self.env.cr.fetchone()[0][0]["Plan"]]
+            while pending:
+                plan_node = pending.pop()
+                plan_nodes.append(plan_node)
+                pending.extend(plan_node.get("Plans", []))
+            # Every scan of the messages, those of the guard's subqueries included, reads by an index.
+            scans = [plan_node for plan_node in plan_nodes if plan_node.get("Relation Name") == "mail_message"]
+            self.assertTrue(scans, operator)
+            self.assertNotIn("Seq Scan", {scan["Node Type"] for scan in scans}, operator)
 
     def test_a_text_is_redacted_alike_in_python_and_in_sql(self):
         tools = self._tools(self.employee)
@@ -7242,6 +7464,35 @@ class TestAiDenyListNames(AssistantCase):
         self.assertEqual(properties[0][0]["value"], link)
         self.assertIn("id %s: AI Acme, AI Bob" % contact.id, tools._question_context("res.partner", contact.id))
 
+    def test_a_name_built_from_a_linked_name_counts_as_set_where_its_links_loop(self):
+        Partner = self.env["res.partner"].with_context(active_test=False)
+        taxed = Partner.create({"name": "AI Taxed Parent", "vat": "BE0477472701"})
+        plain = Partner.create({"name": "AI Plain Parent"})
+        child_of_taxed, child_of_plain = Partner.create(
+            [{"name": "AI Taxed Child", "parent_id": taxed.id}, {"name": "AI Plain Child", "parent_id": plain.id}]
+        )
+        grandchild = Partner.create({"name": "AI Grandchild", "parent_id": child_of_plain.id})
+        partners = taxed | plain | child_of_taxed | child_of_plain | grandchild
+        self.assertEqual((child_of_taxed.vat, child_of_plain.vat), (taxed.vat, False), "Odoo's own")
+        self._set_param("deny_fields_extra", "res.partner.vat")
+        # Built from its parent's name too, as a module's depends would make it, a contact's name is a source of
+        # itself. _denied_name_sources_for is cached by the patterns alone.
+        display_name = Partner._fields["display_name"]
+        depends = self.env.registry.field_depends
+        self.addCleanup(self.env.transaction.invalidate_ormcache)
+        self.enterContext(patch.dict(depends, {display_name: (*depends[display_name], "parent_id.display_name")}))
+        self.env.transaction.invalidate_ormcache()
+        tools = self._tools(self.administrator)
+        self.assertLessEqual(
+            {("vat", None), ("parent_id", "res.partner")}, set(tools._denied_name_sources()["res.partner"])
+        )
+        self.assertEqual(
+            Partner.search([("id", "in", partners.ids), ("id", "in", tools._name_source_rows("res.partner"))]),
+            taxed | child_of_taxed | child_of_plain | grandchild,
+            "a link back into a model on the way, the contact's own, counts as set: no row without a parent nor a"
+            " VAT number counts",
+        )
+
     def test_a_link_to_a_contact_keeps_its_name_with_its_vat_and_email_denied(self):
         if "product.supplierinfo" not in self.env:
             self.skipTest("product is not installed")
@@ -7389,18 +7640,58 @@ class TestAiDenyListNames(AssistantCase):
         self._set_param("deny_fields_extra", "product.*.default_code")
         self.assertEqual(self._line_names(accountant, lines), [DENIED_NAME_LABEL, "AI Label"])
 
+    def test_a_module_declares_the_fields_its_model_s_own_name_search_reads(self):
+        Industry = self.env["res.partner.industry"]
+        industry = Industry.create({"name": "AI Machines", "full_name": "AI Machines and Tools"})
+        partner = self.env["res.partner"].create({"name": "AI Toolmaker", "industry_id": industry.id})
+        searches = (
+            ("res.partner.industry", ["display_name", "ilike", "and Tools"], industry.ids),
+            ("res.partner", ["industry_id", "ilike", "and Tools"], partner.ids),
+        )
+
+        # As a module's override would: the full name too.
+        def search_display_name(model, operator, value):
+            return Domain("name", operator, value) | Domain("full_name", operator, value)
+
+        tools_cls = type(self.env["ai.assistant.tools"])
+        declared = {**NAME_SEARCH_FIELDS, "res.partner.industry": ("full_name",)}
+        with patch.object(type(Industry), "_search_display_name", search_display_name):
+            self.assertEqual(Industry.search([("display_name", "ilike", "and Tools")]), industry, "Odoo's own")
+            for model_name, term, _expected in searches:
+                self._assert_refused(
+                    self.employee,
+                    model_name,
+                    term,
+                    "res.partner.industry's name search is in its own code, whose fields the AI deny list does not"
+                    " know",
+                )
+            with patch.object(tools_cls, "_name_search_fields", lambda tools: declared):
+                for model_name, term, expected in searches:
+                    payload, is_error = self._search_read(self.employee, model_name, [term], ["id"])
+                    self.assertEqual(([row["id"] for row in payload["records"]], is_error), (expected, False), term)
+                industry.full_name = "AI Machines and Tools /survey/made-up-industry-token-5e6f/start"
+                for model_name, term, _expected in searches:
+                    self._assert_refused(
+                        self.employee,
+                        model_name,
+                        term,
+                        "res.partner.industry's name search, in its own code, reads a text that the AI deny list"
+                        " redacts or masks in some rows, res.partner.industry.full_name, as it is stored",
+                    )
+
     def test_every_name_search_of_a_model_s_own_code_declares_the_fields_it_reads(self):
         tools = self._tools(self.administrator)
+        name_search_fields = tools._name_search_fields()
         undeclared = {}
         for model_name in self.env.registry:
             Model = self.env[model_name]
             if Model._abstract or Model._transient or tools._is_base_name_search(model_name):
                 continue
-            if model_name not in NAME_SEARCH_FIELDS:
+            if model_name not in name_search_fields:
                 method = type(Model)._search_display_name
                 undeclared[model_name] = "%s:%s" % (inspect.getsourcefile(method), inspect.getsourcelines(method)[1])
         self.assertEqual(undeclared, {})
-        for model_name, paths in NAME_SEARCH_FIELDS.items():
+        for model_name, paths in name_search_fields.items():
             if model_name in self.env:
                 for path in paths:
                     self.assertTrue(tools._path_hops(model_name, path), "%s.%s" % (model_name, path))

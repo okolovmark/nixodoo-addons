@@ -1973,12 +1973,34 @@ class AiAssistantTools(models.AbstractModel):
 
     @api.model
     def _hidden_tracking_field_ids(self):
-        """The ir.model.fields ids whose tracked changes stay out: the denied fields, and those the employee may
-        not read."""
+        """The ir.model.fields ids whose tracked changes stay out: the denied fields, those the employee may not
+        read, and every employee's cost (`_employee_cost_fields`)."""
         return self._call_cached(
             ("hidden_tracking_field_ids", self.env.uid),
-            lambda: self._denied_field_ids(list(self.env.registry)) + self._group_hidden_field_ids(),
+            lambda: self._denied_field_ids(list(self.env.registry))
+            + self._group_hidden_field_ids()
+            + self._field_ids(self._employee_cost_fields()),
         )
+
+    @api.model
+    def _employee_cost_fields(self):
+        """The (model, field) of every employee's cost or total of it installed (EMPLOYEE_COST_FIELDS,
+        SALE_ESTIMATE_FIELDS), whose tracked changes stay out whichever row they are of: a tracking message names
+        no row, nor whether it reaches an employee."""
+        pairs = [
+            (model_name, name)
+            for model_name, (_path, names) in EMPLOYEE_COST_FIELDS.items()
+            if model_name in self.env
+            for name in names
+            if name in self.env[model_name]._fields and self._employee_cost_path(model_name, name)
+        ]
+        if "project.project" in self.env and self._employee_cost_path("sale.order.line", "purchase_price"):
+            pairs += [
+                ("project.project", name)
+                for name in SALE_ESTIMATE_FIELDS
+                if name in self.env["project.project"]._fields
+            ]
+        return pairs
 
     @api.model
     def _group_hidden_field_ids(self):
@@ -2037,15 +2059,17 @@ class AiAssistantTools(models.AbstractModel):
     def _tracking_labels(self):
         """({model: labels of its tracked fields hidden}, {model: labels of its other tracked links to a model of
         `_masked_name_models`}, {label: models that track another field of it}), labels in every installed language.
-        Hidden are the fields the AI deny list hides or the employee may not read, and all of a denied model's. Odoo
-        tracks a property under "<field>: <property>", a link by its record's name: hidden are those of a hidden
-        Properties field and the links into a denied model, as a definition defines them now."""
+        Hidden are the fields the AI deny list hides or the employee may not read, all of a denied model's, and every
+        employee's cost (`_employee_cost_fields`). Odoo tracks a property under "<field>: <property>", a link by its
+        record's name: hidden are those of a hidden Properties field and the links into a denied model, as a
+        definition defines them now."""
 
         def find_labels():
             denied_fields = self._denied_fields()
             denied_models = self._denied_model_names()
             copied_fields = self._copied_fields()
             masked_name_models = self._masked_name_models()
+            cost_fields = set(self._employee_cost_fields())
             hidden_fields, named_fields, visible_fields = [], [], []
             property_labels = (defaultdict(set), defaultdict(set))
             for model_name in self.env.registry:
@@ -2057,6 +2081,7 @@ class AiAssistantTools(models.AbstractModel):
                     is_hidden = (
                         model_name in denied_models
                         or (model_name, name) in denied_fields
+                        or (model_name, name) in cost_fields
                         or not self._may_read(Model, field, copied_fields)
                     )
                     if is_properties:
@@ -2847,21 +2872,27 @@ class AiAssistantTools(models.AbstractModel):
         return Domain(self.env[model_name]._search_display_name(operator, value)).map_conditions(shown)
 
     @api.model
+    def _name_search_fields(self):
+        """NAME_SEARCH_FIELDS: a module whose model codes its own `_search_display_name` adds the fields it reads."""
+        return NAME_SEARCH_FIELDS
+
+    @api.model
     def _name_search_paths(self, model_name):
         """The field paths a model's name search reads: its `_rec_names_search` and `_rec_name`, and for a search in
-        its own code those of NAME_SEARCH_FIELDS; None for such a search it does not declare."""
+        its own code those of `_name_search_fields`; None for such a search it does not declare."""
         Model = self.env[model_name]
         paths = [*(Model._rec_names_search or ()), *filter(None, [Model._rec_name])]
         if not self._is_base_name_search(model_name):
-            if model_name not in NAME_SEARCH_FIELDS:
+            name_search_fields = self._name_search_fields()
+            if model_name not in name_search_fields:
                 return None
-            paths += NAME_SEARCH_FIELDS[model_name]
+            paths += name_search_fields[model_name]
         return tuple(dict.fromkeys(paths))
 
     @api.model
     def _check_own_name_search(self, model_name, link_path=(None, "")):
         """Refuse a name search in a model's own code that reads a text the tools show otherwise than stored in a
-        row (`_is_shown_otherwise`), or that NAME_SEARCH_FIELDS does not declare: the code matches the stored
+        row (`_is_shown_otherwise`), or that `_name_search_fields` does not declare: the code matches the stored
         text, a URL token's value or a masked text too, as res.partner.category's matches a tag by its parent's
         name. Its texts (`_name_search_texts`) are looked up past the rules, once per tool call. `link_path`, (model,
         path) of a link the condition compares with a name, names the fields to filter on instead from there."""
@@ -2897,7 +2928,7 @@ class AiAssistantTools(models.AbstractModel):
     def _name_search_texts(self, model_name):
         """The (model, path) of each stored text a model's name search reads, a link among its paths by its own
         model's name search, as Odoo searches it, and a computed text by the texts it depends on; None where one of
-        them is in code NAME_SEARCH_FIELDS does not declare."""
+        them is in code `_name_search_fields` does not declare."""
         texts, seen_models, pending = [], {model_name}, [model_name]
         while pending:
             searched_model = pending.pop()
@@ -4243,12 +4274,13 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _employee_cost_path(self, model_name, name):
         """The path to the employee from whose rows the AI deny list masks `name`, an employee's cost or a total of
-        it, from the rows of REPORT_ROW_MODELS for a report; "" for a field it never masks, or when a step of the
-        path is not installed."""
+        it, from the rows of REPORT_ROW_MODELS for a report; "" for a field it never masks, or when its model or a
+        step of the path is not installed, as the sale order lines whose cost a project's estimate sums."""
         path, names = EMPLOYEE_COST_FIELDS.get(model_name, ("", ()))
-        if name not in names:
+        row_model_name = REPORT_ROW_MODELS.get(model_name, model_name)
+        if name not in names or row_model_name not in self.env:
             return ""
-        Model = self.env[REPORT_ROW_MODELS.get(model_name, model_name)]
+        Model = self.env[row_model_name]
         for step in path.split("."):
             field = Model._fields.get(step)
             if field is None:
