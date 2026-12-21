@@ -641,6 +641,13 @@ refused.
 * **Module Names** (``module_names``), not stored and on no view: the
   technical names of the modules, sorted, separated by ``", "``; ``False``
   without modules.
+* The Module Names compute and the installed-only check come from the
+  abstract model ``project.module.mixin``, which other models naming
+  installed modules inherit too. Such a model declares its own
+  ``module_ids`` and ``module_names``, finds the modules a write adds with
+  ``_get_former_modules`` and ``_get_added_modules``, and passes them to
+  ``_check_modules_installed``; a create passes all its modules. The
+  refusal is worded in ``_get_not_installed_modules_message``.
 * The task search has a **Module** field: it finds tasks by a module's
   technical name or title.
 * Both fields, and the **Module** search, are for users with the **User**
