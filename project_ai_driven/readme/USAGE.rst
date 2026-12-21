@@ -311,8 +311,9 @@ category too.
 The stage log has no view and no menu. A system administrator reads
 ``project.task.stage.log`` over RPC: the rows come ordered by date, each
 with ``task_id``, ``previous_stage_id``, ``stage_id``, ``stage_name``,
-``date``, ``user_id`` and ``source`` (``live`` on every row this branch
-writes). The log holds the stages of every task, also of tasks a user
+``date``, ``user_id`` and ``source`` (``live`` on every row written on a
+change, ``tracking``, ``stage_date`` or ``creation`` on a row of the past).
+The log holds the stages of every task, also of tasks a user
 cannot read: code that shows it to other users reads it with ``sudo()``,
 for the tasks those users can read.
 

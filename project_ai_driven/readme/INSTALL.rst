@@ -1,13 +1,14 @@
 Installing the module is all a database needs, but for the two cases below.
 Its install hook gives the projects and the tasks that exist their keys, as
-the update to 20.0.2.17.0 does (below). The install adds two columns to the
-message table
+the update to 20.0.2.17.0 does, fills the stage log with the past of the
+tasks and sets an Estimate that is not a number to zero, as the update to
+20.0.2.33.0 does (below). The install adds two columns to the message table
 and computes them for every message through the ORM: the table stays locked
 until the module is loaded, which takes long on a large message table.
 
 **A database that has an earlier 20.0 version installed**
 
-The module has three migrations. ``0.0.0/pre-migration.py`` runs on every
+The module has four migrations. ``0.0.0/pre-migration.py`` runs on every
 version change of the module. Before the data files load, it blanks the
 stored arch of the module's extension views, which still name fields and
 buttons of the earlier version, so that an update from any earlier version
@@ -17,7 +18,9 @@ those views made in the interface are lost with the blanked arch, on every
 version change: the module ships none. ``20.0.2.15.0/post-migration.py``
 converts the test case states of 20.0.2.4.1 and earlier and
 ``20.0.2.17.0/post-migration.py`` gives the projects and tasks their keys
-(below); they are the only migrations that write data. The update:
+and ``20.0.2.33.0/post-migration.py`` fills the stage log with the past of
+the tasks and sets an Estimate that is not a number to zero (below); they
+are the only migrations that write data. The update:
 
 * deletes the fields **Difficulty**, **Knowledge Area Level** and **Tester**
   of the tasks, with their values;
@@ -48,8 +51,8 @@ The update leaves:
   for the former checklist model; nothing reads them;
 * the sizes the tasks have stored, until their hours change.
 
-Of the versions below, only 20.0.2.15.0 and 20.0.2.17.0 have a migration of
-their own, next to the blanking that runs on every version change.
+Of the versions below, only 20.0.2.15.0, 20.0.2.17.0 and 20.0.2.33.0 have a
+migration of their own, next to the blanking that runs on every version change.
 
 The update to 20.0.2.9.0 adds the **Modules** of a task: it creates the
 table ``project_task_ir_module_module_rel``, the two views of the module
@@ -185,3 +188,70 @@ The update to 20.0.2.31.0 has no migration and writes no existing record.
 It creates the tables of holdout scenarios, holdout results and judge runs,
 and the column ``is_from_holdout`` of test cases. No existing test case is
 From holdout, Disputed or verified by Judge.
+
+The update to 20.0.2.33.0 fills the stage log with the past of the tasks
+(below), which the earlier versions did not, and sets to zero the Estimate
+of a task that holds a NaN or an infinity, as the install hook does. Core
+stores such hours and this module refuses them from 20.0.2.4.1 on: a task
+that got them before could not be copied and did not recur until they were
+corrected. The hours are set by SQL, without tracking; the size of those
+tasks, and the remaining hours where ``hr_timesheet`` is installed, are
+recomputed, which stamps their last update. Each step writes one line to
+the server log with its counts.
+
+**Filling the stage log**
+
+The install hook and the migration of 20.0.2.33.0 give the tasks the past of
+their stages, archived tasks included. One SQL statement inserts the rows
+and writes nothing on the tasks. A task without a row gets its whole past; a
+task whose first row is *Recorded* gets the past before that row, and is
+then in the stage that row left; a task whose first row is from the past is
+left alone:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Task
+     - Rows
+   * - with stage changes in the chatter
+     - the stage it was created in, then one row per tracked change, all
+       *From the chatter*
+   * - the same, without a row, when the last tracked change does not end at
+       the stage the task is in
+     - one more row: that stage, empty for a task that is in none, at the
+       last stage update, without a user, *From the last stage update*
+   * - without a row, in a stage, without such changes, last stage update 2
+       seconds or more after its creation
+     - one row at the last stage update, without a user, *From the last
+       stage update*
+   * - in a stage, without such changes, otherwise
+     - one row at its creation, by its creator, *From the creation date*
+   * - without a stage and without such changes
+     - nothing
+
+Odoo 20 keeps the tracked values in the body of the tracking message: the
+label of the field and the stage names, in the language of the user who
+changed the stage. The fill finds the stage changes by the label in any
+language of the database, and the stage a name stands for in this order:
+the stage the task is in, the first stage of the task's project with that
+name in any language, the one stage of the database with it. A name no
+stage has, or that several other stages have, gives a row without a stage,
+as for a stage deleted since; the row keeps the name as tracked, and
+``None`` stands for no stage.
+
+The stage a task was created in is the old value of its first tracked
+change, when that is a stage. Its row is dated at the creation of the task,
+or at that first change when it is dated earlier, and its user is the
+creator of the task. A tracked change keeps the date of its message; its
+user is the user of the author of the message, the one with the lowest id
+when the author has several, none when the author has no user.
+
+Nothing is guessed. A tracked change that does not start where the one
+before ended stays as tracked. The row for the stage the task is in is left
+out when the last stage update is missing or earlier than the last tracked
+change, and always for a task that has rows: its last stage update is that
+of a later change. A row is dated before the first row of its task, and a
+row without such a date is left out. Odoo writes the row of a recorded
+change before it posts the message tracking it, so that change is not
+logged twice. The log line counts the rows of each case and the rows left
+out; a second run inserts nothing.

@@ -79,8 +79,21 @@
 * A note that code logs with a change of tracked fields
   (``_track_set_log_message``) is part of the tracking message of the
   change: it gets no category and is not in **Task Notes**.
-* The stage log starts when the module is installed: the stages a task went
-  through before that are not in it.
+* The fill of the stage log reads a stage from its name in the text of the
+  tracking message. A name another stage of the database has too is the
+  stage the task is in, else the first stage of its project with that name;
+  a name that several other stages have, or none, gives a row with the name
+  and without a stage. A stage named ``None`` reads as no stage: it is how
+  Odoo 20 writes an empty value.
+* The fill tells a changed stage from the stage of creation by the 2 seconds
+  between the creation of the task and its last stage update. The creation
+  date is the start of the transaction, so a task created 2 seconds or more
+  into a long transaction gets its row *From the last stage update*, without
+  a user, though its stage never changed.
+* Of the stage changes the chatter did not track before the log existed, the
+  filled past holds at most the stage the task is in, at its last stage
+  update. A task whose stage changed since the log began does not get that
+  stage: its last stage update is that of the later change.
 * A row of the stage log is written when the change of stage is flushed to
   the database. Several changes of a task's stage within one flush are one
   row, from the stored stage to the last one, and a change undone within one
@@ -91,7 +104,8 @@
   environment that flushes the change: the acting user in an ordinary
   request, also under ``sudo()``.
 * The stage name of a row is the source-language name (``en_US``) of the
-  stage when the row was written.
+  stage when the row was written. A row *From the chatter* has the name the
+  chatter tracked, in the language of the user who changed the stage.
 * A link to another record's image or file on a host or port other than
   that of the task's base url stays as it is: a copy of the text still links
   the source record's attachment, and the link breaks when that record is
