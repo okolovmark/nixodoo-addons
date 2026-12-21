@@ -799,7 +799,7 @@ class TestDashboardModeAccessRule(TeamDashboardCommon):
     def test_the_manager_mode_walks_the_users_below_once_to_refuse_or_answer(self):
         company_other = self.env["res.company"].create({"name": "Other Company"})
         user_report_other = self.env["res.users"].create(self._user_vals("Report Elsewhere", ["base.group_user"]))
-        self.env["hr.employee"].create(
+        self._create_employees_out_of_their_manager_s_companies(
             {
                 "name": "Report Elsewhere",
                 "user_id": user_report_other.id,

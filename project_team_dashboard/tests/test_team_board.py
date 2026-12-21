@@ -814,7 +814,7 @@ class TestTeamBoardCompanies(TeamBoardCase):
             employee_lead = Employee.create(
                 {"name": user_lead.name, "user_id": user_lead.id, "company_id": self.company_b.id}
             )
-            employee_report = Employee.create(
+            employee_report = self._create_employees_out_of_their_manager_s_companies(
                 {
                     "name": user_report.name,
                     "user_id": user_report.id,
