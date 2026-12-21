@@ -8,6 +8,10 @@ registry.category("web_tour.tours").add("release_notes_web_responsive_tour", {
             trigger: ".o_grid_apps_menu__button .o_release_notes_counter:contains(1)",
         },
         {
+            content: "The web client has opened its first action, whose end closes web_responsive's menu",
+            trigger: ".o_action_manager .o_action",
+        },
+        {
             content: "Open web_responsive's apps menu",
             trigger: ".o_grid_apps_menu__button",
             run: "click",
@@ -23,7 +27,7 @@ registry.category("web_tour.tours").add("release_notes_web_responsive_tour", {
         },
         {
             content: "The announcement is gone",
-            trigger: ".app-menu-container:not(:has(.o_release_notes_announcement))",
+            trigger: "body:not(:has(.o_release_notes_announcement))",
         },
         {
             content: "The counter is gone",
@@ -48,6 +52,10 @@ registry.category("web_tour.tours").add("release_notes_web_responsive_phone_tour
                     throw new Error(`${counters.length} release notes counters in the navbar`);
                 }
             },
+        },
+        {
+            content: "The web client has opened its first action, whose end closes web_responsive's menu",
+            trigger: ".o_action_manager .o_action",
         },
         {
             content: "Open web_responsive's apps menu",
