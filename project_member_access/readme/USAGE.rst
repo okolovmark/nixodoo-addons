@@ -35,6 +35,9 @@ table under *What each role can do*.
   Requested and Approved included. A task moved into the project without a
   stage takes one of the project's; only an Admin brings in a stage the
   project does not list.
+* Move a task out of the project, by a change of its project or its parent,
+  only with the sub-tasks you may edit: a sub-task shown under its parent
+  only, not in the project, leaves with it.
 * Admins keep the *Members* tab of the project form: add a user with a
   role, change a role, remove a member. A member's user is not changed:
   remove the member and add the other user. The last Admin stays until

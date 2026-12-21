@@ -516,6 +516,19 @@ class TestMemberAccessRules(MemberAccessCommon):
         self.public_task.with_user(self.admin).unlink()
         self.assertFalse(self.public_task.exists())
 
+    def test_a_session_is_logged_on_a_task_by_whoever_may_write_it(self):
+        Session = self.env["project.task.session"]
+        session_vals = {"session_id": "session-1", "task_id": self.private_task.id, "outcome": "Reviewed"}
+        with self.assertRaises(AccessError):
+            Session.with_user(self.reader).create(session_vals)
+        Session.with_user(self.editor).create(session_vals)
+        with self.assertRaises(AccessError, msg="the row of a logged session is written, not created"):
+            Session.with_user(self.reader).create(dict(session_vals, outcome="Read it"))
+        own_session = Session.with_user(self.reader).create(
+            {"session_id": "session-2", "task_id": self.private_reader_task.id}
+        )
+        self.assertEqual(own_session.user_id, self.reader)
+
     def _module_restriction_and_grant_ids(self):
         return (
             self.env["ir.model.data"]
