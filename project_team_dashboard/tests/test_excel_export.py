@@ -127,6 +127,31 @@ class TestExcelExport(TeamDashboardCommon):
         deadline_cell = deadline_row[header.index(deadline.strftime("%d %b"))]
         self.assertEqual(deadline_cell.value, "\u25c6")
 
+    def test_a_deadline_only_task_is_marked_on_the_day_of_its_deadline_for_a_reader_behind_utc(self):
+        project = self.Project.create({"name": "New York Office"})
+        self.Task.create(
+            {
+                "name": "Due at 8 PM on 2 June in New York",
+                "project_id": project.id,
+                "stage_id": self.stage_in_progress.id,
+                "date_deadline": datetime(2026, 6, 3, 0, 0),
+            }
+        )
+
+        for tz, deadline_day in (("America/New_York", "02 Jun"), ("UTC", "03 Jun")):
+            with self.subTest(tz=tz):
+                result = self.Project.with_context(tz=tz).export_gantt_excel([project.id])
+                sheet = openpyxl.load_workbook(io.BytesIO(base64.b64decode(result["data"]))).active
+                header = [cell.value for cell in sheet[1]]
+                task_row = sheet[2]
+                marked_days = [header[cell.column - 1] for cell in task_row if cell.value == "\u25c6"]
+                self.assertEqual(marked_days, [deadline_day])
+                self.assertEqual(
+                    (task_row[header.index("Start")].value, task_row[header.index("End")].value),
+                    (None, None),
+                    "the deadline is no planned date",
+                )
+
     @freeze_time("2026-11-18 22:00:00")
     def test_the_today_column_is_the_day_of_the_user(self):
         project = self.Project.create({"name": "Tokyo Office"})

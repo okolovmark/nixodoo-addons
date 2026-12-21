@@ -111,6 +111,9 @@ that day is past. In Project mode buttons open the project's form, its
 unassigned backlog, its tasks and the viewer's tasks in it; a card opens
 the member's backlog and kanban (Project mode) and closed tasks.
 
+An error answer, such as a team not found, shows in place of the cards;
+the toolbar and the filters stay for another pick.
+
 The dashboard keeps its mode, team, period and view, and the Gantt chart
 its settings and the window it shows, across a switch between cards and
 chart and a return through the breadcrumb.

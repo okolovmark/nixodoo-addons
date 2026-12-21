@@ -369,6 +369,32 @@ class TestTaskDateRollup(TeamDashboardCommon):
         self.assertFalse(self.env.cr.fetchall())
         self.env.invalidate_all()
 
+    def test_existing_columns_keep_their_values(self):
+        dated_task = self._create_task("Dated", self._day(1), self._day(2))
+        undated_task = self._create_undated_task("Assigned and Closed", user_ids=[Command.set(self.user_dev1.ids)])
+        undated_task.write({"stage_id": self.stage_done.id, "state": "1_done"})
+        parent = self._create_task("Parent")
+        self._create_task("Child", self._day(4), self._day(7), parent_id=parent.id)
+        self.env.flush_all()
+        self.assertTrue(undated_task.date_assign and undated_task.date_end)
+        tasks = dated_task | undated_task | parent
+
+        self._add_planned_date_columns()
+
+        for field_name in PLANNED_DATE_FIELDS:
+            self.assertFalse(self.env.records_to_compute(self.Task._fields[field_name]), field_name)
+        self.env.cr.execute(
+            "SELECT id, planned_date_start, planned_date_end FROM project_task WHERE id IN %s", (tuple(tasks.ids),)
+        )
+        self.assertEqual(
+            {task_id: (date_start, date_end) for task_id, date_start, date_end in self.env.cr.fetchall()},
+            {
+                dated_task.id: (self._day(1), self._day(2)),
+                undated_task.id: (None, None),
+                parent.id: (self._day(4), self._day(7)),
+            },
+        )
+
     def test_gantt_chart_data_carries_the_lock_flag(self):
         parent = self._create_task("Parent")
         start_only = self._create_task("Start Only", self._day(1), parent_id=parent.id)

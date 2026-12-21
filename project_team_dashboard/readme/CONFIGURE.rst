@@ -73,8 +73,10 @@ as *Manager*.
 
 The pickers still list every user and department. Any other choice is
 refused: the user gets an error message, and the picker goes back to the
-manager or department shown before, whose cards stay on screen. A user who
-opens every manager and department reads why in the dashboard instead:
+manager or department shown before, whose cards stay on screen. A team
+refused on the switch to its mode leaves that mode selected, with its
+picker to open another team. A user who opens every manager and
+department reads why in the dashboard instead:
 "No employee record found for this user" for a manager with no active
 employee; for one whose employees are all in companies they have not
 selected, the same "in the selected companies" when one of those
