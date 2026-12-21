@@ -147,7 +147,7 @@ class TestClosingRule(ProjectAiDrivenCommon):
         code_task = self._create_task(stage_id=self.stage_done.id, pr_uri=self.pull_request.url)
         self.assertRecordValues(code_task, [{"resolution": "code", "pull_request_ids": self.pull_request.ids}])
 
-    def test_batch_create_with_one_task_refused_names_it_alone(self):
+    def test_batch_create_with_one_task_refused_names_it_and_creates_none(self):
         names = ["Batch Task in Progress", "Batch Task Done without Resolution", "Batch Task Done with Data"]
         with self.assertRefused("Choose a Resolution", names[1]) as refusal:
             self.env["project.task"].create(
@@ -164,6 +164,7 @@ class TestClosingRule(ProjectAiDrivenCommon):
             )
         for name in (names[0], names[2]):
             self.assertNotIn(name, refusal.exception.args[0])
+        self.assertFalse(self.env["project.task"].with_context(active_test=False).search([("name", "in", names)]))
 
     def test_several_tasks_in_one_write(self):
         resolved_task = self._create_task(resolution="data")
