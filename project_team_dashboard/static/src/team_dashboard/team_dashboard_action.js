@@ -242,7 +242,7 @@ export class TeamDashboardAction extends Component {
     }
 
     subordinatesText() {
-        return _t("Subordinates of %(manager)s", { manager: this.state.data.manager_name || "" });
+        return _t("Subordinates of %(manager)s", { manager: this.state.data.manager_name });
     }
 
     projectCountText() {

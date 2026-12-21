@@ -937,6 +937,28 @@ describe("on desktop", () => {
         expect(".o_team_dashboard_cards .alert-warning").toHaveText("Project not found");
         expect(".o_team_dashboard_mode").toHaveCount(3);
     });
+
+    test("a manager or department not found leaves the header without a team", async () => {
+        serveDirectory();
+        serveDashboard(({ user_id, department_id }) => {
+            if (user_id) {
+                return { error: "User not found" };
+            }
+            return department_id ? { error: "Department not found" } : makePayload();
+        });
+        await mountDashboard();
+        expect.verifySteps([projectCall()]);
+        for (const [mode, call, error] of [
+            ["manager", managerCall(), "User not found"],
+            ["department", departmentCall(), "Department not found"],
+        ]) {
+            await contains(`button[data-mode=${mode}]`).click();
+            expect.verifySteps([call]);
+            expect(".o_team_dashboard_cards .alert-warning").toHaveText(error);
+            expect(".o_team_dashboard_period_info strong").toHaveCount(0, { message: mode });
+            expect(".o_team_dashboard_period_info").toHaveText("", { message: mode });
+        }
+    });
 });
 
 describe("on a phone", () => {
