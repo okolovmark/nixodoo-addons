@@ -84,25 +84,31 @@ class TestMemberChecks(MemberAccessCommon):
         user update their own user with no values.
         """
         task = self._create_task(self.public_project, self.contributor).with_env(self.env)
-        task.user_ids = self.reader | self.contributor
         self._lead(self.public_project, self.contributor)
+        people = self.reader | self.contributor
         own_update = Command.update(self.contributor.id, {})
-        for user_ids in ([Command.set(self.reader.ids), own_update], [Command.unlink(self.contributor.id), own_update]):
-            with (
-                self.subTest(user_ids=user_ids),
-                self.assertRefused(AccessError, "Only an Admin of Public changes the assignees"),
-            ):
-                task.with_user(self.contributor).write({"user_ids": user_ids})
-        task.with_user(self.contributor).write({"user_ids": [own_update], "name": "Same assignees"})
-        self.assertEqual(task.user_ids, self.reader | self.contributor)
-        task.write({"user_ids": [Command.set(self.editor.ids)], "uat_user_ids": [Command.set(self.contributor.ids)]})
-        for uat_user_ids in ([Command.set([]), own_update], [Command.unlink(self.contributor.id), own_update]):
-            with (
-                self.subTest(uat_user_ids=uat_user_ids),
-                self.assertRefused(AccessError, "or an Editor or Admin of Public, sets its UAT users"),
-            ):
-                task.with_user(self.contributor).write({"uat_user_ids": uat_user_ids})
-        self.assertEqual(task.uat_user_ids, self.contributor)
+        own_removals = ([Command.set(self.reader.ids), own_update], [Command.unlink(self.contributor.id), own_update])
+        cases = {
+            # the Contributor is an assignee
+            "user_ids": ({"user_ids": people}, "Only an Admin of Public changes the assignees"),
+            # the Contributor is a UAT user of a task assigned to somebody else
+            "uat_user_ids": (
+                {"user_ids": self.editor, "uat_user_ids": people},
+                "or an Editor or Admin of Public, sets its UAT users",
+            ),
+        }
+        for field_name, (people_vals, refusal) in cases.items():
+            for commands in own_removals:
+                # each form from the same people: a write the check let through would leave its own
+                task.write(people_vals)
+                with self.subTest(field=field_name, commands=commands):
+                    with self.assertRefused(AccessError, refusal):
+                        task.with_user(self.contributor).write({field_name: commands})
+                    self.assertEqual(task[field_name], people)
+        for field_name, (people_vals, _refusal) in cases.items():
+            task.write(people_vals)
+            task.with_user(self.contributor).write({field_name: [own_update], "name": "Same people"})
+            self.assertEqual(task[field_name], people, "an update alone is no change")
 
     def test_only_an_admin_creates_a_task_with_assignees(self):
         with self.assertRefused(AccessError, "Only an Admin of Private"):
