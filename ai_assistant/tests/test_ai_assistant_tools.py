@@ -2259,14 +2259,6 @@ class TestAiDenyList(AssistantCase):
         # The sanitizer writes double quotes: a body stored otherwise, as an import writes it, keeps single ones.
         self.env.cr.execute("UPDATE mail_message SET body = %s WHERE id = %s", [quoted % bank.id, note.id])
         note.invalidate_recordset(["body"])
-        rating = self.env["rating.rating"].create(
-            {
-                "res_model_id": self.env["ir.model"]._get_id("res.partner"),
-                "res_id": self.partner.id,
-                "rating": 5,
-                "feedback": quoted % bank.id,
-            }
-        )
         payload, is_error = self._search_read(self.employee, "mail.message", [["id", "=", note.id]], ["body"])
         self.assertFalse(is_error, payload)
         self.assertEqual(payload["records"][0]["body"], MASKED_MESSAGE_TEXT)
@@ -2277,6 +2269,17 @@ class TestAiDenyList(AssistantCase):
         )
         self.assertFalse(is_error, content)
         self.assertNotIn("AI quoted", content)
+        if "rating.rating" not in self.env:
+            return
+        # A rating's feedback, a copy of a message's text, goes by its own where it links no message.
+        rating = self.env["rating.rating"].create(
+            {
+                "res_model_id": self.env["ir.model"]._get_id("res.partner"),
+                "res_id": self.partner.id,
+                "rating": 5,
+                "feedback": quoted % bank.id,
+            }
+        )
         payload, is_error = self._search_read(self.employee, "rating.rating", [["id", "=", rating.id]], ["feedback"])
         self.assertFalse(is_error, payload)
         self.assertEqual(payload["records"][0]["feedback"], MASKED_MESSAGE_TEXT)
