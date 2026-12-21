@@ -28,6 +28,7 @@ class TestTimesheetSystrayData(TimesheetSystrayCase):
         cls.task_in_progress = cls._create_task("Active Task", cls.stage_in_progress, cls.user_dev1)
         cls.task_backlog = cls._create_task("Backlog Task", cls.stage_backlog, cls.user_dev1)
         cls.task_done = cls._create_task("Done Task", cls.stage_done, cls.user_dev1)
+        cls.task_done.state = "1_done"
         cls.task_dev2 = cls._create_task("Dev2 Task", cls.stage_in_progress, cls.user_dev2)
 
     def _running_lines(self, user):
@@ -160,11 +161,15 @@ class TestTimesheetSystrayData(TimesheetSystrayCase):
             "a tie on the start time is broken the same way on every refresh of the Timelog",
         )
 
-    def test_in_progress_tasks_exclude_folded(self):
+    def test_in_progress_tasks_exclude_closed(self):
+        task_cancelled = self._create_task("Cancelled Task", self.stage_in_progress, self.user_dev1)
+        task_cancelled.state = "1_canceled"
+        task_open_in_a_folded_stage = self._create_task("Task Left Open in Done", self.stage_done, self.user_dev1)
+
         self.assertEqual(
             self._listed_tasks(self.user_dev1),
-            self.task_in_progress + self.task_backlog,
-            "the user's tasks in unfolded stages; the Done (folded) one must not appear",
+            self.task_in_progress + self.task_backlog + task_open_in_a_folded_stage,
+            "the user's open tasks: a task closes by its state, Done or Cancelled, not by a folded stage",
         )
 
     def test_in_progress_tasks_user_specific(self):
@@ -434,7 +439,7 @@ class TestTimesheetSystrayTaskData(TimesheetSystrayCase):
         )
 
     def test_task_data_with_timelog(self):
-        self.user_dev1.groups_id = [Command.link(self.env.ref("hr_timesheet.group_hr_timesheet_approver").id)]
+        self.user_dev1.group_ids = [Command.link(self.env.ref("hr_timesheet.group_hr_timesheet_approver").id)]
         latest_start = datetime.now().replace(microsecond=0) - timedelta(hours=3)
         self._create_timesheet(
             self.task1, self.user_dev1, self.employee_dev1, unit_amount=1.0, date_time=latest_start - timedelta(hours=2)

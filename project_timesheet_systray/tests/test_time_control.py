@@ -43,7 +43,7 @@ class TestTimeControlOnTasksNotFollowed(TimesheetSystrayCase):
 
     def _grant_read_access(self, project):
         """Dev One reads `project` without following it, as a module granting it to members does."""
-        readers = self.env["res.groups"].create({"name": "Readers", "users": [Command.link(self.user_dev1.id)]})
+        readers = self.env["res.groups"].create({"name": "Readers", "user_ids": [Command.link(self.user_dev1.id)]})
         self.env["ir.rule"].create(
             {
                 "name": "Readers read the project",

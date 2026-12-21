@@ -2,6 +2,7 @@ import { Component, onMounted, onWillStart, onWillUnmount, useState } from "@odo
 import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
+import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 
 export class TimesheetSystray extends Component {
@@ -9,7 +10,6 @@ export class TimesheetSystray extends Component {
     static props = {};
 
     setup() {
-        this.company = useService("company");
         this.actionService = useService("action");
         this.notification = useService("notification");
 
@@ -63,8 +63,8 @@ export class TimesheetSystray extends Component {
     }
 
     _callRoute(route, params = {}) {
-        // The tab's companies (its URL first), not the cookie's: they decide whether the task opens.
-        return rpc(route, { ...params, company_ids: this.company.activeCompanyIds });
+        // The tab's companies, not the cookie the browser's tabs share: they decide whether the task opens.
+        return rpc(route, { ...params, company_ids: user.activeCompanies.map((company) => company.id) });
     }
 
     async _fetchData() {

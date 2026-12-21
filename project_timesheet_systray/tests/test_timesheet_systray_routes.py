@@ -214,7 +214,7 @@ class TestTimesheetSystrayRoutesOverHttp(HttpCase, TimesheetSystrayCase):
         self.assertNotIn(self.user_dev1.partner_id, task.message_partner_ids)
 
     def test_a_timesheet_administrator_who_unfollowed_a_task_of_a_followers_only_project_is_not_made_a_follower(self):
-        self.user_dev1.groups_id = [Command.link(self.env.ref("hr_timesheet.group_timesheet_manager").id)]
+        self.user_dev1.group_ids = [Command.link(self.env.ref("hr_timesheet.group_timesheet_manager").id)]
         task = self._create_unfollowed_task("followers")
         self.authenticate(self.user_dev1.login, DEV1_PASSWORD)
 
@@ -223,7 +223,7 @@ class TestTimesheetSystrayRoutesOverHttp(HttpCase, TimesheetSystrayCase):
         self.assertNotIn(self.user_dev1.partner_id, task.message_partner_ids)
 
     def test_a_timesheet_administrator_taken_off_the_task_of_a_running_timer_sees_and_stops_it(self):
-        self.user_dev1.groups_id = [Command.link(self.env.ref("hr_timesheet.group_timesheet_manager").id)]
+        self.user_dev1.group_ids = [Command.link(self.env.ref("hr_timesheet.group_timesheet_manager").id)]
         task = self._create_unfollowed_task("followers")
         self.authenticate(self.user_dev1.login, DEV1_PASSWORD)
         line = self._start_timer_on(task)
@@ -654,7 +654,7 @@ class TestTimesheetSystrayRoutesOverHttp(HttpCase, TimesheetSystrayCase):
         for cids, is_task_readable in (
             (None, False),
             (str(company.id), False),
-            # Odoo 18's company service joins them by "-"
+            # Odoo 19's web client joins them by "-"
             ("%s-%s" % (company.id, other_company.id), True),
             (str(other_company.id), True),
             ("%s-0" % other_company.id, False),

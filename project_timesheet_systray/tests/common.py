@@ -45,7 +45,7 @@ class TimesheetSystrayCase(TransactionCase):
             "name": name,
             "login": login,
             "email": "%s@example.com" % login,
-            "groups_id": [Command.set((cls.env.ref("base.group_user") | groups).ids)],
+            "group_ids": [Command.set((cls.env.ref("base.group_user") | groups).ids)],
         }
 
     @classmethod
