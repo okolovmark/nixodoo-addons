@@ -1,3 +1,4 @@
+odoo-addon-web_responsive>=20.0dev,<20.1dev
 odoo-addon-hr_timesheet_time_control>=20.0dev,<20.1dev
 openpyxl
 odoo-addon-queue_job>=20.0dev,<20.1dev
