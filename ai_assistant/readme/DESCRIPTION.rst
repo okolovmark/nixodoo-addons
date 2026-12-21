@@ -534,10 +534,11 @@ is seen by everyone who can see the record, not only by the asker.
     They are computed, never a filter, sort key or group: only their value
     is masked.
 
-  The tracked changes of every such cost or total stay out of the history,
-  whichever row they are of and on whichever record they are logged, as a
-  hidden field's do (see Tracked changes). Odoo tracks none of them itself;
-  a module that tracks one has its changes left out.
+  A field of one of these names on these models is masked whichever module
+  defines it. The tracked changes of every such cost or total stay out of
+  the history, whichever row they are of and on whichever record they are
+  logged, as a hidden field's do (see Tracked changes). Odoo tracks none of
+  them itself; a module that tracks one has its changes left out.
 * **Links** into a denied model, and the fields that copy a denied field: a
   related field whose path crosses one, and a computed field that shows a
   namesake field one link away. Copies of the VAT number go with it, denied
@@ -755,24 +756,24 @@ is seen by everyone who can see the record, not only by the asker.
 * **Tracked changes**: Odoo writes them into the message's text, each field
   named by its label. Hidden are the changes of a denied field, of a field
   the employee may not read, of an employee's cost, and of any field of a
-  denied model. Such a
-  field's label, in any installed language, hides a change on the messages
-  of its own model, on those of every model linked with it by a relational
-  field either way that tracks no readable field of that label (Odoo logs a
-  record's changes on a linked one, as a bank account's on its holder), and
-  on a message without a model. ``record_history`` leaves out those change
-  lines, and a tracking message that names such a label loses its text (of
-  the message, its mails and its translations). A VAT number goes by every
-  country's label of it, as Odoo names it after its company's country.
-  Odoo tracks a property as *<field>: <property>*: the properties of a
-  hidden properties field, and any many2one property into a denied model,
-  are hidden alike, by the definitions as they are now. A tracked link
-  into a model whose names the list may mask (see Copies of a name), a
-  many2one property's too, goes by its label the same way: its tracking
-  message loses its text, and ``record_history`` shows the change with its
-  old and new values as *a name on the AI deny list*, and those names
-  masked in the other texts it shows. With ``mail_tracking`` installed,
-  its tracking values of hidden fields stay out too.
+  denied model. Such a field's label, in any installed language, hides a
+  change on the messages of its own model, on those of every model linked
+  with it by a relational field either way that tracks no readable field of
+  that label (Odoo logs a record's changes on a linked one, as a bank
+  account's on its holder), and on a message without a model.
+  ``record_history`` leaves out those change lines, and a tracking message
+  that names such a label loses its text (of the message, its mails and its
+  translations). A VAT number goes by every country's label of it, as Odoo
+  names it after its company's country. Odoo tracks a property as
+  *<field>: <property>*: the properties of a hidden properties field, and
+  any many2one property into a denied model, are hidden alike, by the
+  definitions as they are now. A tracked link into a model whose names the
+  list may mask (see Copies of a name), a many2one property's too, goes by
+  its label the same way: its tracking message loses its text, and
+  ``record_history`` shows the change with its old and new values as *a name
+  on the AI deny list*, and those names masked in the other texts it shows.
+  With ``mail_tracking`` installed, its tracking values of hidden fields
+  stay out too.
 
 ``deny_models_extra`` and ``deny_fields_extra`` add patterns, and so may a
 module through ``_deny_list_models`` and ``_deny_list_fields``; narrowing
