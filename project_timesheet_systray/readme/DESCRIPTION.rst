@@ -1,14 +1,10 @@
 A **Timelog** item in the header of the web client runs the timesheet timer
-of ``project_timesheet_time_control`` on the user's tasks. A timer is a
+of ``hr_timesheet_time_control`` on the user's tasks. A timer is a
 timesheet line of the user with a start time and no duration yet. In a
 project whose *Timesheets* is off, such a line is a timer only if the user
 created it and no later line they logged themselves, started by now, follows
 it: one they logged time after was left behind, not left running, and stays
 as it is.
-
-On 19.0 the module is not installable yet: it waits for its port onto
-``hr_timesheet_time_control``, the name OCA gives
-``project_timesheet_time_control`` from 19.0.
 
 * With a timer running, the item shows its elapsed time, and its panel the
   task and its project; *Stop* ends the timesheet line. A timer on a project
@@ -28,21 +24,23 @@ On 19.0 the module is not installable yet: it waits for its port onto
   themselves runs, as above. A timesheet approver or administrator stops
   only their own timer here. The task's name opens the task only where they
   read it in the companies selected in the browser tab.
-* With none running, the panel lists the user's tasks in unfolded stages of
-  projects with *Timesheets* on, the most recently logged first, five at a
-  time with *Show more* for the rest. Each shows the name of its project,
-  even a project the user has no access to. *Start timer* on one stops
-  every timer of the user and starts a timesheet line on the task, for the
-  user's employee in the task's company, or in their *Default Company* for
-  a task without a company, which Odoo 18 leaves on a task of a project
-  without one. A task whose project had *Timesheets* turned off since the
-  list was loaded is refused.
+* With none running, the panel lists the user's open tasks of projects with
+  *Timesheets* on, the most recently logged first, five at a time with
+  *Show more* for the rest. A task is open until its state is *Done* or
+  *Cancelled*, as Odoo's *Open* filter reads it: one left open in a folded
+  stage is listed. Each shows the name of its project, even a project the
+  user has no access to. *Start timer* on one stops every timer of the user
+  and starts a timesheet line on the task, for the user's employee in the
+  task's company, or in their *Default Company* for a task without a
+  company, which Odoo leaves on a task of a project without one. A task
+  whose project had *Timesheets* turned off since the list was loaded is
+  refused.
 
 The panel opens over chat windows, 340 pixels wide: a long task or project
 name is cut short on its line. On a phone it spans the width of the screen,
 under the item.
 
-In a project visible to *Invited internal users (private)*, the rule of
+In a project visible to *Invited internal users*, the rule of
 *Timesheets / User: own timesheets only* lets a user log time only as a
 follower of the project or of the task. Where a line is refused and the
 user does not follow the task, such as an assignee who unfollowed it,
@@ -50,17 +48,16 @@ user does not follow the task, such as an assignee who unfollowed it,
 get the notifications of the task again, as any follower does, until they
 unfollow it. A start that fails changes nothing: the stopped timers run
 on and the follow is taken back. *Start work* on a task form and *Resume
-work* on a timesheet line of a task (``project_timesheet_time_control``) do
-the same. Their
-*Previous timer* is the user's own running timer, also one the rules hide
-from them or one on a project with no task, and it ends on the start; where
-more than one runs, they ask, as
-``project_timesheet_time_control`` does, to stop them first, from the
-Timelog or with *Stop* on each running line of the user's timesheets. A line
-added by hand in the task's *Timesheets* tab does not follow the task again:
-it stays refused until the user follows the task from its chatter.
+work* on a timesheet line of a task (``hr_timesheet_time_control``) do the
+same. Their *Previous timer* is the user's own running timer, also one the
+rules hide from them or one on a project with no task, and it ends on the
+start; where more than one runs, they ask, as ``hr_timesheet_time_control``
+does, to stop them first, from the Timelog or with *Stop* on each running
+line of the user's timesheets. A line added by hand in the task's
+*Timesheets* tab does not follow the task again: it stays refused until the
+user follows the task from its chatter.
 
-The time controls of ``project_timesheet_time_control`` on task and project
+The time controls of ``hr_timesheet_time_control`` on task and project
 forms find the user's running timer also on a project the user cannot read
 (from a task form), and where the rules on timesheet lines hide it from the
 user (they unfollowed its task while it ran): the form shows *Stop work*,
