@@ -1,6 +1,6 @@
 # ai_claude and ai_assistant on 20.0 follow the Odoo 20 core where it differs from 16.0
 
-Status: accepted (2026-11-24)
+Status: accepted (2026-11-24), amended (2026-12-21: the database kept since 2026-12-02 installed both modules fresh)
 
 The 16.0 branch built the two modules first. Its record, `docs/adr/0018-the-ai-assistant-is-ai-assistant-on-ai-claude-made-an-organisation-s-own-by-a-module-that-extends-it.md` there, holds why the Claude layer and the employee assistant are two modules, how an organisation's own module extends them, and how they adopt the records another module holds. This one states where the 20.0 port departs from 16.0.
 
@@ -46,6 +46,7 @@ The port keeps what the modules do: the Claude chain with its tool loop, breaker
 
 **Consequences.**
 
+- 2026-12-21: the database that has to be kept since 2026-12-02 (ADR 0001) installed `ai_claude` and `ai_assistant` fresh, with no holder module of their records, as this record assumes.
 - A database that holds these records under another module is not taken over: on this branch the modules install fresh, and a holder on 20.0 would take a hook of its own.
 - Tracked changes are told apart by label wherever `mail_tracking` is not installed: a hidden field's change logged on another record shows there when that record's model tracks a readable field of the same label or has no relational field to or from the hidden field's model, and a readable field's change is left out where a hidden field of its model shares its label. With `mail_tracking`, its tracking values are filtered exactly, by field.
 - A message is masked by the bank accounts its record links to when the tools run: a mail sent before the record's account, or the account's number, changed keeps its text.
