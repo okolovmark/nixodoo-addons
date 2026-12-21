@@ -336,6 +336,41 @@ function checkIntro() {
     }
 }
 
+/**
+ * Go to the link's visually hidden hint as find-in-page or a screen reader does, on a chat too short for the
+ * intro (a phone held sideways): only the messages may scroll, as the boxes around them cannot scroll back.
+ */
+function checkHintScrollsWithMessages() {
+    const messages = document.querySelector(`${APP} .o_ai_assistant_messages`);
+    const hint = messages.querySelector(".o_ai_assistant_mode_link .visually-hidden");
+    const chat = messages.closest(".o_ai_assistant_chat");
+    chat.style.maxHeight = "200px";
+    hint.scrollIntoView();
+    const scrolledBoxes = [];
+    for (let box = messages.parentElement; box; box = box.parentElement) {
+        if (box.scrollTop) {
+            scrolledBoxes.push(`${box.tagName}.${box.classList[0]} by ${box.scrollTop} px`);
+        }
+    }
+    const isMessagesScrolled = messages.scrollTop > 0;
+    chat.style.maxHeight = "";
+    messages.scrollTop = 0;
+    if (scrolledBoxes.length) {
+        throw new Error(`Going to the link's hint scrolls a box around the messages: ${scrolledBoxes.join(", ")}.`);
+    }
+    if (!isMessagesScrolled) {
+        throw new Error(
+            "Going to the link's hint leaves the messages unscrolled: the hint is placed outside them, or the chat is tall enough for the intro."
+        );
+    }
+}
+
+const goToTheHint = {
+    content: "Going to the link's hidden hint scrolls the messages alone",
+    trigger: `${APP} .o_ai_assistant_intro .o_ai_assistant_mode_link`,
+    run: checkHintScrollsWithMessages,
+};
+
 const pickAnExample = [
     {
         content: "Pick an example",
@@ -376,6 +411,7 @@ tours.add("ai_assistant_mode_intro_tour", {
             trigger: `${APP}:has(.o_ai_assistant_sidebar:visible) .o_ai_assistant_intro .o_ai_assistant_intro_label:contains("Test drafting")`,
             run: checkIntro,
         },
+        goToTheHint,
         ...pickAnExample,
     ],
 });
@@ -411,6 +447,7 @@ tours.add("ai_assistant_mode_intro_phone_tour", {
             trigger: `${APP} .o_ai_assistant_intro .o_ai_assistant_intro_label:contains("Test drafting")`,
             run: checkIntro,
         },
+        goToTheHint,
         ...pickAnExample,
     ],
 });
