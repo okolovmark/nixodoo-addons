@@ -75,13 +75,17 @@ sub-tasks; the others are left out rather than refused, so the task is
 closed. Odoo copies no UAT user; one that another module copies is kept on
 the same terms.
 
-A member row keeps its project and its user. Members are added by an Admin
-of the project, or by a Project Administrator to a Standard project and as
-the first Admins, themselves or other users, of a project made Public or
-Private. The refusals of the module name no record the user cannot read,
-and a refused create names its task by its name alone, without the key it
-drew; Odoo's own record access error lists the refused records to an
-internal user with Technical Features.
+A member row keeps its project and its user. The Admins of a Public or
+Private project and Settings administrators add, change and remove its
+members. A Project Administrator keeps the members of a Standard project,
+which the form does not show, and names the first Admins, themselves or
+other users, in the save that makes a project Public or Private, a new
+project included. Once such a project has an Admin, a Project
+Administrator who is not one of its Admins no longer adds, changes or
+removes its members. The refusals of the module name no record the user
+cannot read, and a refused create names its task by its name alone,
+without the key it drew; Odoo's own record access error lists the refused
+records to an internal user with Technical Features.
 
 On the task form of such a project, the Assignees are read-only for anyone
 but an Admin, and the UAT users for anyone who may not set them, by the
@@ -129,6 +133,25 @@ superuser, ``sudo()`` and Settings administrators pass the rows and the
 role checks; the rules on the members and their last Admin, on the people
 of a Private project, on the project that develops this Odoo and on the
 share wizards hold for them too.
+
+Another module puts a model of its own under the roles by overriding hooks
+of ``res.users`` and adding access rows whose domain calls
+``user._project_member_access_domain`` for that model:
+
+* ``_get_project_member_access_paths``: each model with its path to the
+  project, ``""`` for the project itself;
+* ``_get_project_member_access_own``: the user's own records, by default a
+  task the user created, is assigned to or tests; a model without assignees
+  overrides it;
+* ``_get_project_member_access_allow``: the records the user's role allows
+  an operation on, for an internal user who is no Settings administrator.
+
+Settings administrators, portal users, *outside* and the permission rows
+stay as above. ``_get_project_member_access_readable``,
+``_get_project_member_access_held`` and
+``_get_project_member_access_outside`` give the parts of the default
+domains. ``project_decision_record_member_access`` uses these hooks for
+decision records.
 
 ``readme/access_model.puml`` draws the model and the rows; the design
 record is ``docs/adr/0013-a-project-s-access-is-a-mode-and-member-roles.md``
