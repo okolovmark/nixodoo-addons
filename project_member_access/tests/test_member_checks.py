@@ -52,6 +52,33 @@ class TestMemberChecks(MemberAccessCommon):
         self.private_reader_task.with_user(self.editor).write({"user_ids": [Command.set(self.reader.ids)]})
         self.assertEqual(self.private_reader_task.user_ids, self.reader)
 
+    def test_every_form_of_an_assignee_change_takes_an_admin(self):
+        """Core's write replaces the assignees by ids given without commands or in a tuple,
+        and clears them by False; the same assignees in any form are no change.
+        """
+        task = self._create_task(self.public_project, self.contributor).with_env(self.env)
+        assignees = self.reader | self.editor
+        task.user_ids = assignees
+        self._lead(self.public_project, self.contributor)
+        changes = (
+            [self.reader.id],
+            (self.reader.id,),
+            False,
+            [Command.set(self.reader.ids)],
+            [Command.clear()],
+            [Command.create({"name": "Created", "login": "member_access_created"})],
+        )
+        for user_ids in changes:
+            with (
+                self.subTest(user_ids=user_ids),
+                self.assertRefused(AccessError, "Only an Admin of Public changes the assignees"),
+            ):
+                task.with_user(self.contributor).write({"user_ids": user_ids})
+        for user_ids in (assignees.ids, tuple(assignees.ids), [Command.link(self.reader.id)]):
+            with self.subTest(user_ids=user_ids):
+                task.with_user(self.contributor).write({"user_ids": user_ids, "name": "Same assignees"})
+                self.assertEqual(task.user_ids, assignees)
+
     def test_an_update_masks_no_removal_of_people(self):
         """Core's write links no user an update names, where the cache adds it, and lets a
         user update their own user with no values.
@@ -291,6 +318,14 @@ class TestMemberChecks(MemberAccessCommon):
                 with self.assertRefused(AccessError, "Sub-tasks you may not edit would leave Private", "Carried"):
                     parent.with_user(self.reader).write({"project_id": project.id})
 
+    def test_a_task_given_a_parent_outside_does_not_carry_sub_tasks_one_may_not_edit(self):
+        own_sub_task = self._create_task(
+            self.private_project, name="Own", parent_id=self.private_task.id, user_ids=[Command.set(self.reader.ids)]
+        )
+        self._create_carried_sub_task(own_sub_task)
+        with self.assertRefused(AccessError, "Sub-tasks you may not edit would leave Private", "Carried"):
+            own_sub_task.with_user(self.reader).write({"parent_id": self.standard_task.id})
+
     def test_a_parent_moved_out_carries_the_sub_tasks_one_edits(self):
         for user in self.editor | self.admin:
             with self.subTest(user=user.login):
@@ -298,6 +333,13 @@ class TestMemberChecks(MemberAccessCommon):
                 sub_task = self._create_carried_sub_task(parent)
                 parent.with_user(user).write({"project_id": self.standard_project.id})
                 self.assertEqual((parent | sub_task).project_id, self.standard_project)
+
+    def test_a_parent_moved_between_standard_projects_carries_its_sub_tasks(self):
+        other_standard_project = self.env["project.project"].create({"name": "Other Standard"})
+        parent = self._create_task(self.standard_project, self.outsider)
+        sub_task = self._create_carried_sub_task(parent)
+        parent.with_user(self.outsider).write({"project_id": other_standard_project.id})
+        self.assertEqual((parent | sub_task).project_id, other_standard_project)
 
     def test_a_project_the_user_does_not_read_is_not_named(self):
         # core reads the new parent or project as the user, so its refusal comes first and names neither
@@ -393,6 +435,12 @@ class TestMemberChecks(MemberAccessCommon):
         self.assertTrue(task.key.startswith("ZQMEMBER-"), "keys are on, so the refusals had a key to leave out")
         with self.assertRefused(AccessError, "Only an assignee of %s, or" % task.display_name):
             task.with_user(self.contributor).write({"uat_user_ids": [Command.set(self.reader.ids)]})
+
+    def test_a_contributor_duplicates_a_task_with_uat_users(self):
+        task = self._create_task(self.public_project, self.contributor).with_env(self.env)
+        task.uat_user_ids = self.reader
+        task_copy = task.with_user(self.contributor).copy()
+        self.assertFalse(task_copy.uat_user_ids, "a copy takes no UAT users")
 
     def test_moving_a_task_with_uat_users_in_takes_an_editor(self):
         task = self._create_task(self.standard_project, uat_user_ids=[Command.set(self.reader.ids)])
