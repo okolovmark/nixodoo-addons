@@ -18,6 +18,7 @@ from . import test_project_key_rename
 from . import test_pull_request
 from . import test_questions
 from . import test_stage_log
+from . import test_stage_log_past
 from . import test_task_brief
 from . import test_task_copy
 from . import test_task_key_routes

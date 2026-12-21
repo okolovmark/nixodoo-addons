@@ -65,7 +65,8 @@ class ProjectTaskStageLog(models.Model):
     )
     date = fields.Datetime(required=True)
     user_id = fields.Many2one("res.users", help="Who made the change. Empty when it is not known.")
-    # Only live is written on this branch: the others are on the rows of a database upgraded from 16.0.
+    # Live on every recorded change; the others on the past the install hook and the migration of 20.0.2.33.0
+    # fill in (hooks.fill_stage_log), and on the rows of a database upgraded from 16.0.
     source = fields.Selection(
         [
             ("live", "Recorded"),
