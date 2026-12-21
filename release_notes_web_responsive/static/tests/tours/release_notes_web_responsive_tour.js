@@ -1,15 +1,15 @@
 import { registry } from "@web/core/registry";
 
 registry.category("web_tour.tours").add("release_notes_web_responsive_tour", {
-    url: "/odoo",
+    url: "/odoo/action-release_notes.release_note_action",
     steps: () => [
         {
             content: "The icon of web_responsive's apps menu counts the new note",
             trigger: ".o_grid_apps_menu__button .o_release_notes_counter:contains(1)",
         },
         {
-            content: "The web client has opened its first action, whose end closes web_responsive's menu",
-            trigger: ".o_action_manager .o_action",
+            content: "The release notes list is in: its action, which closes web_responsive's menu, has mounted",
+            trigger: ".o_action_manager .o_view_controller",
         },
         {
             content: "Open web_responsive's apps menu",
@@ -37,7 +37,7 @@ registry.category("web_tour.tours").add("release_notes_web_responsive_tour", {
 });
 
 registry.category("web_tour.tours").add("release_notes_web_responsive_phone_tour", {
-    url: "/odoo",
+    url: "/odoo/action-release_notes.release_note_action",
     steps: () => [
         {
             content: "The icon of web_responsive's apps menu counts the new note",
@@ -54,8 +54,8 @@ registry.category("web_tour.tours").add("release_notes_web_responsive_phone_tour
             },
         },
         {
-            content: "The web client has opened its first action, whose end closes web_responsive's menu",
-            trigger: ".o_action_manager .o_action",
+            content: "The release notes list is in: its action, which closes web_responsive's menu, has mounted",
+            trigger: ".o_action_manager .o_view_controller",
         },
         {
             content: "Open web_responsive's apps menu",

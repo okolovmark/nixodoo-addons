@@ -1,6 +1,10 @@
 from odoo import Command, fields
 from odoo.tests import HttpCase, new_test_user, tagged
 
+# A given action, not the user's home: the action web_responsive closes its menu after has to be in
+# before the tour opens the menu, and the home differs with the modules installed.
+ACTION_URL = "/odoo/action-release_notes.release_note_action"
+
 
 @tagged("post_install", "-at_install")
 class TestAnnouncementInWebResponsive(HttpCase):
@@ -24,7 +28,7 @@ class TestAnnouncementInWebResponsive(HttpCase):
         )
 
     def test_web_responsive_menu_announces_and_skip_marks_seen(self):
-        self.start_tour("/odoo", "release_notes_web_responsive_tour", login="rnwr_tour_user")
+        self.start_tour(ACTION_URL, "release_notes_web_responsive_tour", login="rnwr_tour_user")
         self.note.invalidate_recordset(["seen_user_ids"])
         self.assertIn(self.user, self.note.seen_user_ids)
 
@@ -36,4 +40,4 @@ class TestAnnouncementInWebResponsiveOnPhone(TestAnnouncementInWebResponsive):
 
     def test_web_responsive_menu_announces_and_skip_marks_seen(self):
         """The desktop tour is the parent's: on a phone the navbar shows one counter, not the sidebar's too."""
-        self.start_tour("/odoo", "release_notes_web_responsive_phone_tour", login="rnwr_tour_user")
+        self.start_tour(ACTION_URL, "release_notes_web_responsive_phone_tour", login="rnwr_tour_user")
