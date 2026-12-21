@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from odoo import Command
+from odoo.exceptions import ValidationError
 from odoo.tests.common import TransactionCase
 
 
@@ -116,6 +117,16 @@ class TeamDashboardCommon(TransactionCase):
                 "company_id": cls.env.company.id,
             },
         )
+
+    def _create_employees_out_of_their_manager_s_companies(self, vals_list):
+        """Create employees whose manager's user does not open their company, or skip the test where a module
+        of the database refuses that, as a rule that a manager's user must open their reports' companies does:
+        there the case cannot occur."""
+        try:
+            with self.env.cr.savepoint():
+                return self.env["hr.employee"].create(vals_list)
+        except ValidationError as error:
+            self.skipTest("this database refuses a manager whose user does not open a report's company: %s" % error)
 
     def _stagger_create_dates(self, tasks):
         """Back-date the creation of the tasks a day apart, in their order: a transaction creates them
