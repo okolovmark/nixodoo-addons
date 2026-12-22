@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo noupdate="1">
+    <record id="mail_activity_type_to_read" model="mail.activity.type">
+        <field name="name">To Read</field>
+        <field name="icon">fa-book</field>
+        <field name="res_model">account.decision</field>
+    </record>
+</odoo>

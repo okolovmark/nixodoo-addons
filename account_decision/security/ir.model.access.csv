@@ -1,0 +1,8 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_account_decision_invoice,account.decision.invoice,model_account_decision,account.group_account_invoice,1,0,0,0
+access_account_decision_readonly,account.decision.readonly,model_account_decision,account.group_account_readonly,1,0,0,0
+access_account_decision_user,account.decision.user,model_account_decision,account.group_account_user,1,1,1,0
+access_account_decision_manager,account.decision.manager,model_account_decision,account.group_account_manager,1,1,1,1
+access_account_decision_replace_manager,account.decision.replace.manager,model_account_decision_replace,account.group_account_manager,1,1,1,1
+access_account_decision_ask_to_read_user,account.decision.ask.to.read.user,model_account_decision_ask_to_read,account.group_account_user,1,1,1,1
+access_account_decision_ask_to_read_manager,account.decision.ask.to.read.manager,model_account_decision_ask_to_read,account.group_account_manager,1,1,1,1

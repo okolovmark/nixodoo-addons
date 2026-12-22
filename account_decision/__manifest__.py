@@ -1,0 +1,21 @@
+{
+    "name": "Accounting Decisions",
+    "summary": "Accounting decisions of a company: the question, the current practice, what was decided, by whom and from which day, replaced forward only",
+    "version": "16.0.1.0.0",
+    "category": "Accounting/Accounting",
+    "author": "Mark Okolov",
+    "website": "https://github.com/okolovmark/nixodoo-addons",
+    "license": "LGPL-3",
+    "depends": ["account", "project_ai_driven"],
+    "data": [
+        "security/ir.model.access.csv",
+        "security/account_decision_security.xml",
+        "data/ir_sequence_data.xml",
+        "data/mail_activity_type_data.xml",
+        "wizards/account_decision_ask_to_read_views.xml",
+        "wizards/account_decision_replace_views.xml",
+        "views/account_decision_views.xml",
+        "views/project_task_views.xml",
+    ],
+    "uninstall_hook": "uninstall_hook",
+}

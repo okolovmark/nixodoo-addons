@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="account_decision_view_form" model="ir.ui.view">
+        <field name="name">account.decision.view.form</field>
+        <field name="model">account.decision</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button
+                        name="action_mark_as_read"
+                        string="Mark as Read"
+                        type="object"
+                        class="oe_highlight"
+                        attrs="{'invisible': [('is_to_read', '=', False)]}"
+                        data-hotkey="l"
+                    />
+                    <button
+                        name="action_decide"
+                        string="Decide"
+                        type="object"
+                        class="oe_highlight"
+                        attrs="{'invisible': ['|', ('is_manageable', '=', False), '&amp;', ('id', '!=', False), ('state', '!=', 'open')]}"
+                        confirm="Decide this accounting decision? This cannot be undone: Company, Decided by, Decision Date and Start Date can no longer be changed, and only another decision can replace it."
+                        data-hotkey="v"
+                    />
+                    <button
+                        name="action_replace"
+                        string="Replace"
+                        type="object"
+                        attrs="{'invisible': ['|', '|', ('id', '=', False), ('state', '!=', 'decided'), ('is_manageable', '=', False)]}"
+                        data-hotkey="u"
+                    />
+                    <button
+                        name="action_ask_to_read"
+                        string="Ask to Read"
+                        type="object"
+                        attrs="{'invisible': [('id', '=', False)]}"
+                        groups="account.group_account_user,account.group_account_manager"
+                        data-hotkey="k"
+                    />
+                    <field name="state" widget="statusbar" />
+                </header>
+                <sheet>
+                    <field name="id" invisible="1" />
+                    <field name="company_id" invisible="1" />
+                    <field name="is_manageable" invisible="1" />
+                    <field name="is_editable" invisible="1" />
+                    <field name="is_to_read" invisible="1" />
+                    <field name="is_never_applied" invisible="1" />
+                    <field name="is_question_shown" invisible="1" />
+                    <field name="is_current_practice_shown" invisible="1" />
+                    <div
+                        name="never_applied"
+                        class="alert alert-warning"
+                        role="alert"
+                        attrs="{'invisible': [('is_never_applied', '=', False)]}"
+                    >
+                        This decision never applied: it was replaced from its Start Date or an earlier day.
+                    </div>
+                    <div class="oe_title">
+                        <div class="text-muted fw-bold">
+                            <field name="key" />
+                        </div>
+                        <h1>
+                            <field
+                                name="name"
+                                placeholder="e.g. Which account do we use for freight on purchases?"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                            />
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field
+                                name="is_already_decided"
+                                attrs="{'invisible': ['|', ('id', '!=', False), ('is_manageable', '=', False)]}"
+                            />
+                            <field
+                                name="company_id"
+                                options="{'no_create': True}"
+                                groups="base.group_multi_company"
+                                attrs="{'readonly': ['|', ('is_editable', '=', False), '&amp;', ('id', '!=', False), ('state', '!=', 'open')]}"
+                            />
+                            <field
+                                name="account_ids"
+                                widget="many2many_tags"
+                                options="{'no_create': True}"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                            />
+                            <field
+                                name="example_move_id"
+                                options="{'no_create': True}"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                            />
+                            <field
+                                name="task_ids"
+                                widget="many2many_tags"
+                                options="{'no_create': True}"
+                                groups="project.group_project_user"
+                                attrs="{'readonly': [('is_editable', '=', False)]}"
+                            />
+                        </group>
+                        <group
+                            attrs="{'invisible': [('state', '=', 'open'), ('is_manageable', '=', False)]}"
+                        >
+                            <field
+                                name="decided_by_id"
+                                attrs="{'readonly': ['|', ('is_manageable', '=', False), '&amp;', ('id', '!=', False), ('state', '!=', 'open')], 'required': [('state', '=', 'decided')]}"
+                            />
+                            <field
+                                name="date_decided"
+                                attrs="{'readonly': ['|', ('is_manageable', '=', False), '&amp;', ('id', '!=', False), ('state', '!=', 'open')], 'required': [('state', '=', 'decided')]}"
+                            />
+                            <field
+                                name="date_start"
+                                attrs="{'readonly': ['|', ('is_manageable', '=', False), '&amp;', ('id', '!=', False), ('state', '!=', 'open')], 'required': [('state', '=', 'decided')]}"
+                            />
+                            <field name="date_end" attrs="{'invisible': [('date_end', '=', False)]}" />
+                            <field name="replaced_by_id" attrs="{'invisible': [('replaced_by_id', '=', False)]}" />
+                        </group>
+                    </group>
+                    <group string="Replaces" attrs="{'invisible': [('former_ids', '=', [])]}">
+                        <field name="former_ids" nolabel="1" colspan="2">
+                            <tree>
+                                <field name="key" />
+                                <field name="name" />
+                                <field name="date_start" />
+                                <field name="date_end" />
+                            </tree>
+                            <kanban class="o_kanban_mobile">
+                                <templates>
+                                    <t t-name="kanban-box">
+                                        <div class="oe_kanban_global_click">
+                                            <div class="text-muted small">
+                                                <field name="key" />
+                                            </div>
+                                            <strong>
+                                                <field name="name" />
+                                            </strong>
+                                            <div>Start Date: <field name="date_start" /></div>
+                                            <div>Valid Until: <field name="date_end" /></div>
+                                        </div>
+                                    </t>
+                                </templates>
+                            </kanban>
+                        </field>
+                    </group>
+                    <group
+                        string="Decision"
+                        attrs="{'invisible': [('state', '=', 'open'), ('is_manageable', '=', False)]}"
+                    >
+                        <field
+                            name="decision"
+                            nolabel="1"
+                            colspan="2"
+                            placeholder="e.g. Book freight on purchases to the Freight account."
+                            attrs="{'readonly': ['|', ('is_manageable', '=', False), ('is_editable', '=', False)], 'required': [('state', '=', 'decided')]}"
+                        />
+                    </group>
+                    <separator
+                        name="question_heading"
+                        string="Question"
+                        attrs="{'invisible': [('is_question_shown', '=', False)]}"
+                    />
+                    <group attrs="{'invisible': [('is_question_shown', '=', False)]}">
+                        <field
+                            name="question"
+                            nolabel="1"
+                            colspan="2"
+                            placeholder="e.g. A supplier bills freight on its own line. Which account does the line go to?"
+                            attrs="{'readonly': [('is_editable', '=', False)], 'required': [('state', '=', 'open')]}"
+                        />
+                    </group>
+                    <separator
+                        name="current_practice_heading"
+                        string="Current Practice"
+                        attrs="{'invisible': [('state', '!=', 'open')]}"
+                    />
+                    <separator
+                        name="former_practice_heading"
+                        string="Practice Before the Decision"
+                        attrs="{'invisible': ['|', ('state', '=', 'open'), ('is_current_practice_shown', '=', False)]}"
+                    />
+                    <group attrs="{'invisible': [('is_current_practice_shown', '=', False)]}">
+                        <field
+                            name="current_practice"
+                            nolabel="1"
+                            colspan="2"
+                            placeholder="e.g. We book the line to the account of the goods it came with."
+                            attrs="{'readonly': [('is_editable', '=', False)], 'required': [('state', '=', 'open')]}"
+                        />
+                    </group>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids" />
+                    <field name="activity_ids" />
+                    <field name="message_ids" />
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <record id="account_decision_view_tree" model="ir.ui.view">
+        <field name="name">account.decision.view.tree</field>
+        <field name="model">account.decision</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="key" />
+                <field name="name" />
+                <field name="company_id" groups="base.group_multi_company" optional="show" />
+                <field
+                    name="state"
+                    widget="badge"
+                    decoration-info="state == 'open'"
+                    decoration-success="state == 'decided'"
+                    decoration-muted="state == 'replaced'"
+                />
+                <field name="date_start" optional="show" />
+                <field name="date_end" optional="show" />
+                <field name="account_ids" widget="many2many_tags" optional="show" />
+                <field name="decided_by_id" optional="hide" />
+                <field name="date_decided" optional="hide" />
+            </tree>
+        </field>
+    </record>
+
+    <!-- The phone opens the kanban: a list there cuts keys and titles short. -->
+    <record id="account_decision_view_kanban" model="ir.ui.view">
+        <field name="name">account.decision.view.kanban</field>
+        <field name="model">account.decision</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_mobile" records_draggable="0">
+                <templates>
+                    <t t-name="kanban-box">
+                        <div class="oe_kanban_global_click">
+                            <div class="o_kanban_record_top">
+                                <div class="o_kanban_record_headings">
+                                    <div class="text-muted small">
+                                        <field name="key" />
+                                    </div>
+                                    <strong class="o_kanban_record_title">
+                                        <field name="name" />
+                                    </strong>
+                                </div>
+                            </div>
+                            <div class="o_kanban_record_body">
+                                <field name="company_id" groups="base.group_multi_company" />
+                            </div>
+                            <div class="o_kanban_record_bottom">
+                                <div class="oe_kanban_bottom_left flex-column align-items-start">
+                                    <div t-if="record.date_start.raw_value">Start Date: <field
+                                            name="date_start"
+                                        /></div>
+                                    <div t-if="record.date_end.raw_value">Valid Until: <field name="date_end" /></div>
+                                </div>
+                                <div class="oe_kanban_bottom_right">
+                                    <field
+                                        name="state"
+                                        widget="badge"
+                                        decoration-info="state == 'open'"
+                                        decoration-success="state == 'decided'"
+                                        decoration-muted="state == 'replaced'"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="account_decision_view_search" model="ir.ui.view">
+        <field name="name">account.decision.view.search</field>
+        <field name="model">account.decision</field>
+        <field name="arch" type="xml">
+            <search>
+                <field
+                    name="name"
+                    string="Decision"
+                    filter_domain="['|', '|', '|', '|', ('key', 'ilike', self), ('name', 'ilike', self), ('question', 'ilike', self), ('current_practice', 'ilike', self), ('decision', 'ilike', self)]"
+                />
+                <field name="account_ids" />
+                <field name="decided_by_id" />
+                <filter string="To Read by Me" name="to_read" domain="[('is_to_read', '=', True)]" />
+                <separator />
+                <filter string="Open Question" name="open" domain="[('state', '=', 'open')]" />
+                <filter string="Decided" name="decided" domain="[('state', '=', 'decided')]" />
+                <filter string="Replaced" name="replaced" domain="[('state', '=', 'replaced')]" />
+                <separator />
+                <filter
+                    invisible="1"
+                    string="Late Activities"
+                    name="activities_overdue"
+                    domain="[('my_activity_date_deadline', '&lt;', context_today().strftime('%Y-%m-%d'))]"
+                />
+                <filter
+                    invisible="1"
+                    string="Today Activities"
+                    name="activities_today"
+                    domain="[('my_activity_date_deadline', '=', context_today().strftime('%Y-%m-%d'))]"
+                />
+                <filter
+                    invisible="1"
+                    string="Future Activities"
+                    name="activities_upcoming_all"
+                    domain="[('my_activity_date_deadline', '&gt;', context_today().strftime('%Y-%m-%d'))]"
+                />
+                <group expand="0" string="Group By">
+                    <filter
+                        string="Company"
+                        name="group_company"
+                        context="{'group_by': 'company_id'}"
+                        groups="base.group_multi_company"
+                    />
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="account_decision_action" model="ir.actions.act_window">
+        <field name="name">Accounting Decisions</field>
+        <field name="res_model">account.decision</field>
+        <field name="view_mode">tree,kanban,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No accounting decisions match</p>
+            <p>
+                Clear the filters to see every decision you may read. Accountants create open questions with the
+                current practice, and an Adviser records what was decided and from which day it applies.
+            </p>
+        </field>
+    </record>
+
+    <!-- Not under the Accounting entry of the app: only readers of journal entries see that one, not Billing. -->
+    <menuitem
+        id="account_decision_menu"
+        name="Accounting Decisions"
+        parent="account.menu_finance"
+        action="account_decision_action"
+        sequence="15"
+        groups="account.group_account_invoice,account.group_account_readonly"
+    />
+</odoo>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo noupdate="1">
+    <record id="sequence_account_decision" model="ir.sequence">
+        <field name="name">Accounting Decision</field>
+        <field name="code">account.decision</field>
+        <field name="implementation">no_gap</field>
+        <field name="prefix">ACD-</field>
+        <field name="company_id" eval="False" />
+    </record>
+</odoo>
