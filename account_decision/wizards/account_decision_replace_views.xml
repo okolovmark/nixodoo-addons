@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="account_decision_replace_view_form" model="ir.ui.view">
+        <field name="name">account.decision.replace.view.form</field>
+        <field name="model">account.decision.replace</field>
+        <field name="arch" type="xml">
+            <form>
+                <field name="decision_id" invisible="1" />
+                <field name="company_id" invisible="1" />
+                <group>
+                    <field name="replacement_id" options="{'no_create': True}" />
+                    <field name="date_end" attrs="{'invisible': [('date_end', '=', False)]}" />
+                </group>
+                <div
+                    name="corrections"
+                    class="alert alert-warning"
+                    role="alert"
+                    attrs="{'invisible': [('corrected_ids', '=', [])]}"
+                >
+                    <field name="correction_note" />
+                </div>
+                <field name="corrected_ids" attrs="{'invisible': [('corrected_ids', '=', [])]}">
+                    <tree>
+                        <field name="key" />
+                        <field name="name" />
+                        <field name="date_start" />
+                        <field name="date_end" string="Valid Until Now" />
+                    </tree>
+                    <kanban class="o_kanban_mobile">
+                        <templates>
+                            <t t-name="kanban-box">
+                                <div>
+                                    <div class="text-muted small">
+                                        <field name="key" />
+                                    </div>
+                                    <strong>
+                                        <field name="name" />
+                                    </strong>
+                                    <div>Start Date: <field name="date_start" /></div>
+                                    <div>Valid Until Now: <field name="date_end" /></div>
+                                </div>
+                            </t>
+                        </templates>
+                    </kanban>
+                </field>
+                <footer>
+                    <button
+                        name="action_replace"
+                        string="Replace Decision"
+                        type="object"
+                        class="btn-primary"
+                        data-hotkey="q"
+                    />
+                    <button string="Cancel" special="cancel" class="btn-secondary" data-hotkey="z" />
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

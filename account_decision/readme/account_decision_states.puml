@@ -1,0 +1,20 @@
+@startuml account_decision_states
+' States of account.decision (account_decision).
+' Preview: Alt+D (PlantUML extension)
+
+hide empty description
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+
+state "Open Question" as Open : changed by Accountants and Advisers\ndeleted by Advisers
+state "Decided" as Decided : wording, accounts, example and tasks changed by Advisers\ncompany, decider and both dates locked
+state "Replaced" as Replaced : final, read-only\nreplaced_by_id and date_end set
+
+[*] --> Open : create\n(Accountant or Adviser)
+[*] --> Decided : create with Already Decided\n(Adviser)
+Open --> Decided : Decide (Adviser)\nneeds decision, decider,\ndecision date and start date
+Decided --> Replaced : Replace (Adviser)\nby a Decided decision of the same company\ndate_end: the day before it starts
+Open --> [*] : delete\n(Adviser)
+
+note "Each change is logged in the chatter.\nReaders comment in every state." as N1
+@enduml
