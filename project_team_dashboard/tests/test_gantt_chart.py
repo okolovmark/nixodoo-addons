@@ -611,8 +611,31 @@ class TestGanttChartData(TeamDashboardCommon):
             "baseline_date_end",
             "baseline_shift_days",
             "stage_history",
+            "planned_day_start",
+            "planned_day_end",
+            "size_label",
+            "task_type_label",
+            "priority_label",
+            "tag_names",
         }
         self.assertEqual(set(task_data.keys()), expected_keys)
+
+    def test_planned_dates_to_the_microsecond_are_sent_to_the_second(self):
+        """The client reads the format of read(), without microseconds."""
+        task = self.Task.create(
+            {
+                "name": "Precise Plan",
+                "project_id": self.project.id,
+                "planned_date_start": datetime(2026, 11, 17, 8, 0, 0, 250000),
+                "planned_date_end": datetime(2026, 11, 19, 8, 0, 0, 750000),
+            },
+        )
+        result = self.Project.get_gantt_chart_data(self.project.id)
+        task_data = next(t for t in result["tasks"] if t["id"] == task.id)
+        self.assertEqual(
+            (task_data["planned_date_start"], task_data["planned_date_end"]),
+            ("2026-11-17 08:00:00", "2026-11-19 08:00:00"),
+        )
 
     def test_task_data_carries_stage_for_grouping(self):
         task = self.Task.create(

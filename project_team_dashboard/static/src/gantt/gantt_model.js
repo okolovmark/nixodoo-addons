@@ -19,7 +19,16 @@ const FALLBACK_COLORS = [CLOSED_STAGE_COLOR, "rgba(170,183,184,0.3)"];
 const ELBOW_STUB = 10;
 const LABEL_MIN_WIDTH = 140;
 
+/** The chart's columns in their order; one with `isAlwaysShown` is no choice of the user's. */
 export const GANTT_COLUMNS = [
+    {
+        key: "priority",
+        label: _t("Priority"),
+        name: _t("Priority"),
+        width: 64,
+        isAlwaysShown: true,
+        help: _t("Priority: the priority of the task"),
+    },
     {
         key: "assignees",
         label: _t("Assignees"),
@@ -28,11 +37,18 @@ export const GANTT_COLUMNS = [
         help: _t("Assignees: people the task is assigned to"),
     },
     {
-        key: "deadline",
-        label: _t("Deadline"),
-        name: _t("Deadline"),
-        width: 90,
-        help: _t("Deadline: date the task is due, in red when overdue and the task is still open"),
+        key: "start",
+        label: _t("Start"),
+        name: _t("Start"),
+        width: 80,
+        help: _t("Start: the day the task is planned to start"),
+    },
+    {
+        key: "end",
+        label: _t("End"),
+        name: _t("End"),
+        width: 80,
+        help: _t("End: the day the task is planned to end, in red when past and the task is still open"),
     },
     {
         key: "planned_hours",
@@ -50,7 +66,24 @@ export const GANTT_COLUMNS = [
         numeric: true,
         help: _t("Spent hours: hours logged in timesheets"),
     },
+    {
+        key: "progress",
+        label: _t("Progress"),
+        name: _t("Progress"),
+        width: 72,
+        numeric: true,
+        help: _t("Progress: hours logged against the estimate, sub-tasks included"),
+    },
     { key: "stage", label: _t("Stage"), name: _t("Stage"), width: 100, help: _t("Stage: current stage of the task") },
+    { key: "size", label: _t("Size"), name: _t("Size"), width: 48, help: _t("Size: follows the estimate in hours") },
+    {
+        key: "task_type",
+        label: _t("Task Type"),
+        name: _t("Task Type"),
+        width: 104,
+        help: _t("Task Type: the kind of work the task is"),
+    },
+    { key: "tags", label: _t("Tags"), name: _t("Tags"), width: 120, help: _t("Tags: the tags of the task") },
 ];
 
 const GROUP_COLUMN = { user: "assignees", stage: "stage" };
@@ -394,27 +427,19 @@ export function matchesFacets(task, facets) {
     });
 }
 
-/** The tasks matching every facet, with the parent and sub-tasks of each match kept for context. */
+/** The tasks matching every facet. */
 export function filterTasksByFacets(tasks, facets) {
-    if (!facets.length) {
-        return tasks;
-    }
-    const taskIds = new Set(tasks.map((task) => task.id));
-    const shownIds = new Set();
-    for (const task of tasks) {
-        if (matchesFacets(task, facets)) {
-            shownIds.add(task.id);
-            if (task.parent_id && taskIds.has(task.parent_id)) {
-                shownIds.add(task.parent_id);
-            }
-            for (const childId of task.child_ids || []) {
-                if (taskIds.has(childId)) {
-                    shownIds.add(childId);
-                }
-            }
-        }
-    }
-    return tasks.filter((task) => shownIds.has(task.id));
+    return facets.length ? tasks.filter((task) => matchesFacets(task, facets)) : tasks;
+}
+
+/** The assignees an Assignee search names, all of them when none names a single one. */
+export function searchedAssignees(task, facets) {
+    const users = task.user_list || [];
+    const assigneeFacets = facets.filter((facet) => facet.field === "user_names");
+    const searchedUsers = users.filter((user) =>
+        assigneeFacets.some((facet) => matchesFacets({ user_names: user.name }, [facet]))
+    );
+    return searchedUsers.length ? searchedUsers : users;
 }
 
 /** The distinct values a facet on `field` can take, an assignee list split per person. */
@@ -459,7 +484,9 @@ export function analyzeDependencies(tasks) {
 
 export function activeColumns(columnKeys, groupBy) {
     const groupColumn = GROUP_COLUMN[groupBy];
-    return GANTT_COLUMNS.filter((column) => column.key !== groupColumn && columnKeys.includes(column.key));
+    return GANTT_COLUMNS.filter(
+        (column) => column.key !== groupColumn && (column.isAlwaysShown || columnKeys.includes(column.key))
+    );
 }
 
 export function isGroupColumn(columnKey, groupBy) {
@@ -485,29 +512,35 @@ function formatHours(hours) {
     return hours ? hours.toFixed(1) : "";
 }
 
+function formatDay(day) {
+    return day ? toLocaleDateString(deserializeDate(day)) : "";
+}
+
+const CELL_TEXTS = {
+    priority: (task) => task.priority_label,
+    assignees: (task) => task.user_names,
+    start: (task) => formatDay(task.planned_day_start),
+    end: (task) => formatDay(task.planned_day_end),
+    planned_hours: (task) => formatHours(task.planned_hours),
+    spent_hours: (task) => formatHours(task.effective_hours),
+    progress: (task) => (typeof task.progress === "number" ? `${Math.round(task.progress)}%` : ""),
+    stage: (task) => task.stage_name,
+    size: (task) => task.size_label,
+    task_type: (task) => task.task_type_label,
+    tags: (task) => task.tag_names,
+};
+
 function columnCells(task, columns, today) {
+    const isEndPast = Boolean(task.planned_day_end) && !task.is_closed && task.planned_day_end < today;
     return columns.map((column) => {
-        let text = "";
-        let isOverdue = false;
-        if (column.key === "assignees") {
-            text = task.user_names || "";
-        } else if (column.key === "deadline" && task.date_deadline) {
-            text = toLocaleDateString(deserializeDate(task.date_deadline));
-            isOverdue = !task.is_closed && task.date_deadline < today;
-        } else if (column.key === "planned_hours") {
-            text = formatHours(task.planned_hours);
-        } else if (column.key === "spent_hours") {
-            text = formatHours(task.effective_hours);
-        } else if (column.key === "stage") {
-            text = task.stage_name || "";
-        }
+        const text = CELL_TEXTS[column.key](task) || "";
         return {
             key: column.key,
             text,
             title: text ? `${column.name}: ${text}` : "",
             width: column.width,
             isNumeric: !!column.numeric,
-            isOverdue,
+            isOverdue: column.key === "end" && isEndPast,
         };
     });
 }
@@ -550,6 +583,11 @@ function taskTooltip(task, prefix, isPoint) {
     return lines;
 }
 
+/** The tasks and, with the stage history shown, their visits: what the chart draws in a stage's colour. */
+function stagedEntries(tasks, showStageHistory) {
+    return showStageHistory ? tasks.flatMap((task) => [task, ...(task.stage_history || [])]) : tasks;
+}
+
 /**
  * Shape the server's Gantt payload into vis-timeline groups and items, plus what the chart draws
  * around them. Labels and bar contents are descriptors the templates render: no HTML is built here.
@@ -571,7 +609,7 @@ export function buildGanttModel(data, options) {
         historyEdges: [],
         stageLegend: [],
         analysis: { edges: {} },
-        canLink: allTasks.some((task) => task.can_write),
+        canLink: tasks.some((task) => task.can_write),
         isEmpty: !tasks.length && !unscheduled.length,
     };
     if (model.isEmpty) {
@@ -583,21 +621,11 @@ export function buildGanttModel(data, options) {
     const { groups, items } = model;
     let order = 0;
 
-    const colorSourceTasks = [...allTasks];
-    if (options.showStageHistory) {
-        for (const task of allTasks) {
-            for (const visit of task.stage_history || []) {
-                colorSourceTasks.push({
-                    stage_id: visit.stage_id,
-                    stage_name: visit.stage_name,
-                    stage_sequence: visit.stage_sequence,
-                    is_closed: visit.is_closed,
-                });
-            }
-        }
-    }
-    model.stageLegend = assignStageColors(colorSourceTasks);
-    const stageColors = new Map(model.stageLegend.map((stage) => [stage.stageId, [stage.solid, stage.light]]));
+    // coloured from every loaded task: a search changes no stage's colour
+    const stages = assignStageColors(stagedEntries(allTasks, options.showStageHistory));
+    const shownStageIds = new Set(stagedEntries(tasks, options.showStageHistory).map((entry) => entry.stage_id || 0));
+    model.stageLegend = stages.filter((stage) => shownStageIds.has(stage.stageId));
+    const stageColors = new Map(stages.map((stage) => [stage.stageId, [stage.solid, stage.light]]));
     const colorsOf = (stageId) => stageColors.get(stageId || 0) || FALLBACK_COLORS;
     const prefixOf = (task) => (options.isMultiProject && task.project_name ? `${task.project_name} | ` : "");
     // right to left, a bar starts on its right: its progress fills from there
@@ -722,10 +750,11 @@ export function buildGanttModel(data, options) {
         const tasksByUser = new Map();
         const unassigned = [];
         for (const task of tasks) {
-            if (!(task.user_list || []).length) {
+            const users = searchedAssignees(task, facets);
+            if (!users.length) {
                 unassigned.push(task);
             }
-            for (const user of task.user_list || []) {
+            for (const user of users) {
                 if (!tasksByUser.has(user.id)) {
                     tasksByUser.set(user.id, { name: user.name, tasks: [] });
                 }

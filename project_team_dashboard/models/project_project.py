@@ -1,15 +1,11 @@
 import base64
-import io
-import re
-from datetime import UTC, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
-
-import xlsxwriter
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.fields import Domain
-from odoo.tools import format_date, get_lang
+from odoo.tools import get_lang
 
 # Their holders read every timesheet or every employee anyway: they may open any manager or department.
 EVERY_TEAM_GROUPS = ("hr_timesheet.group_hr_timesheet_approver", "hr.group_hr_user")
@@ -326,7 +322,6 @@ class ProjectProject(models.Model):
                 "is_overdue": end_day < today,
                 "user_names": ", ".join(task.user_ids.mapped("name")),
                 "user_list": [{"id": user.id, "name": user.name} for user in task.user_ids],
-                "progress": self._get_progress_percentage(task),
                 "planned_hours": task.allocated_hours,
                 "remaining_hours": task.remaining_hours,
                 "depend_on_ids": [
@@ -383,187 +378,36 @@ class ProjectProject(models.Model):
         return result
 
     @api.model
-    def export_gantt_excel(self, project_ids):
-        """Generate an Excel Gantt chart and return it as base64-encoded data."""
+    def export_gantt_excel(self, project_ids, rows=None, options=None):
+        """Write the rows the Gantt chart drew to an xlsx: {data (base64), filename}, or {error} to show.
+
+        `rows` come in display order with every group expanded: {kind, level, task_id, label,
+        start_day, end_day, color, overdue, milestone}, the days being the local ISO days the chart
+        draws and `milestone` whether it drew a point; with show_baseline, task rows also carry
+        baseline_start/baseline_end.
+        `options`: {show_baseline, stage_legend: [{name, color}], scale, columns: [{start_day, label,
+        group}], chart_columns}, the columns being the chart's time axis at its scale over every row's
+        days, in order, and chart_columns the keys of the chart's own columns, in its order.
+        Rows of tasks the user cannot read are left out. A page loaded before the chart sent its rows
+        calls without them, and is told to reload.
+        """
         self.check_access("read")
         if not project_ids:
             return {"error": self.env._("No projects selected")}
-
-        gantt_data = self.get_gantt_chart_data(project_ids=project_ids, show_completed=False)
-        tasks_with_dates = [
-            task for task in gantt_data["tasks"] if task.get("planned_date_start") and task.get("planned_date_end")
-        ]
-        if not tasks_with_dates:
-            return {"error": self.env._("No tasks with planned dates")}
-        bar_ends_by_task_id = {task["id"]: self._get_gantt_bar_ends(task) for task in tasks_with_dates}
-        tasks_with_dates.sort(key=lambda task: bar_ends_by_task_id[task["id"]])
-        bar_days_by_task_id = {
-            task_id: (bar_start.date(), bar_end.date()) for task_id, (bar_start, bar_end) in bar_ends_by_task_id.items()
-        }
-
-        min_date = min(start_day for start_day, _end_day in bar_days_by_task_id.values()) - timedelta(days=1)
-        max_date = max(end_day for _start_day, end_day in bar_days_by_task_id.values()) + timedelta(days=1)
-
-        output = io.BytesIO()
-        workbook = xlsxwriter.Workbook(output, {"in_memory": True})
-        worksheet = workbook.add_worksheet(self._get_gantt_sheet_title())
-
-        header_fmt = workbook.add_format(
-            {
-                "bold": True,
-                "bg_color": "#875A7B",
-                "font_color": "#FFFFFF",
-                "border": 1,
-                "text_wrap": True,
-                "valign": "vcenter",
-                "align": "center",
-                "font_size": 10,
-            }
-        )
-        task_fmt = workbook.add_format({"border": 1, "text_wrap": True, "valign": "vcenter", "font_size": 9})
-        date_fmt = workbook.add_format({"border": 1, "valign": "vcenter", "font_size": 9, "num_format": "dd mmm"})
-        pct_fmt = workbook.add_format(
-            {"border": 1, "valign": "vcenter", "font_size": 9, "num_format": "0%", "align": "center"}
-        )
-        bar_in_progress = workbook.add_format({"bg_color": "#2ecb71", "border": 1})
-        bar_done = workbook.add_format({"bg_color": "#27ae60", "border": 1})
-        bar_backlog = workbook.add_format({"bg_color": "#5dade2", "border": 1})
-        bar_overdue = workbook.add_format({"bg_color": "#ec7063", "border": 1})
-        bar_other = workbook.add_format({"bg_color": "#aab7b8", "border": 1})
-        bar_milestone = workbook.add_format(
-            {
-                "bg_color": "#8e44ad",
-                "font_color": "#FFFFFF",
-                "border": 1,
-                "bold": True,
-                "align": "center",
-                "font_size": 9,
-            }
-        )
-        empty_fmt = workbook.add_format({"border": 0})
-        day_header_values = {
-            "bold": True,
-            "border": 1,
-            "font_size": 8,
-            "align": "center",
-            "valign": "vcenter",
-            "rotation": 90,
-        }
-        date_header_fmt = workbook.add_format(dict(day_header_values, bg_color="#F0F0F0"))
-        today_header_fmt = workbook.add_format(dict(day_header_values, bg_color="#FDEBD0"))
-
-        fixed_columns = (
-            (self.env._("Key"), 12),
-            (self.env._("Task"), 35),
-            (self.env._("Type"), 14),
-            (self.env._("Assignee"), 18),
-            (self.env._("Start"), 11),
-            (self.env._("End"), 11),
-            (self.env._("Progress"), 9),
-            (self.env._("Stage"), 14),
-        )
-        fixed_count = len(fixed_columns)
-        total_days = (max_date - min_date).days + 1
-
-        worksheet.set_row(0, 60)
-        for column_index, (title, width) in enumerate(fixed_columns):
-            worksheet.set_column(column_index, column_index, width)
-            worksheet.write(0, column_index, title, header_fmt)
-        today = fields.Date.to_date(gantt_data["today"])
-        for day_index in range(total_days):
-            day = min_date + timedelta(days=day_index)
-            worksheet.set_column(fixed_count + day_index, fixed_count + day_index, 3)
-            worksheet.write(
-                0,
-                fixed_count + day_index,
-                format_date(self.env, day, date_format="dd MMM"),
-                today_header_fmt if day == today else date_header_fmt,
-            )
-
-        for row_index, task in enumerate(tasks_with_dates, start=1):
-            worksheet.set_row(row_index, 22)
-            start_date, end_date = bar_days_by_task_id[task["id"]]
-
-            progress = task.get("progress", 0) or 0
-            planned_hours = task.get("planned_hours", 0)
-            remaining_hours = task.get("remaining_hours", 0)
-            if not progress and planned_hours:
-                progress = ((planned_hours - remaining_hours) / planned_hours) * 100
-            progress = max(0, min(100, progress))
-
-            task_type = (task.get("task_type", "") or "").replace("_", " ").title()
-            is_milestone = task_type.lower() == "milestone" or task.get("is_deadline_only")
-
-            worksheet.write(row_index, 0, task.get("key", ""), task_fmt)
-            worksheet.write(row_index, 1, task.get("name", ""), task_fmt)
-            worksheet.write(row_index, 2, task_type, task_fmt)
-            worksheet.write(row_index, 3, task.get("user_names", ""), task_fmt)
-            # the bar pads a missing date, which is not the task's: its cell stays empty
-            for column_index, day, has_date in (
-                (4, start_date, task["has_planned_date_start"]),
-                (5, end_date, task["has_planned_date_end"]),
-            ):
-                if has_date:
-                    worksheet.write_datetime(row_index, column_index, datetime.combine(day, time.min), date_fmt)
-                else:
-                    worksheet.write_blank(row_index, column_index, None, date_fmt)
-            worksheet.write(row_index, 6, progress / 100.0, pct_fmt)
-            worksheet.write(row_index, 7, task.get("stage_name", ""), task_fmt)
-
-            if is_milestone:
-                bar_fmt = bar_milestone
-            elif task.get("is_closed"):
-                bar_fmt = bar_done
-            elif task.get("is_overdue"):
-                bar_fmt = bar_overdue
-            elif task.get("is_in_progress"):
-                bar_fmt = bar_in_progress
-            elif task.get("is_backlog"):
-                bar_fmt = bar_backlog
-            else:
-                bar_fmt = bar_other
-
-            is_end_only = task["has_planned_date_end"] and not task["has_planned_date_start"]
-            milestone_date = end_date if is_end_only else start_date
-            for day_index in range(total_days):
-                day = min_date + timedelta(days=day_index)
-                column_index = fixed_count + day_index
-                if is_milestone:
-                    if day == milestone_date:
-                        worksheet.write(row_index, column_index, "◆", bar_fmt)
-                    else:
-                        worksheet.write(row_index, column_index, "", empty_fmt)
-                elif start_date <= day <= end_date:
-                    worksheet.write(row_index, column_index, "", bar_fmt)
-                else:
-                    worksheet.write(row_index, column_index, "", empty_fmt)
-
-        worksheet.freeze_panes(1, fixed_count)
-        workbook.close()
-        output.seek(0)
-        data = base64.b64encode(output.read()).decode("utf-8")
-
+        GanttExcel = self.env["project.gantt.excel"]
+        input_error = GanttExcel._input_error(rows, options)
+        if input_error:
+            return {"error": input_error}
+        readable_rows, tasks_by_id = GanttExcel._readable_rows(rows)
+        rows_error = GanttExcel._readable_rows_error(readable_rows)
+        if rows_error:
+            return {"error": rows_error}
+        content = GanttExcel._workbook_content(readable_rows, tasks_by_id, options)
+        # named after the first of them the user reads
         first_readable_project = (self.browse(project_ids) & self.search([("id", "in", project_ids)]))[:1]
         project_name = first_readable_project.name or "Gantt"
         filename = "Gantt_%s.xlsx" % project_name.replace(" ", "_")[:30]
-        return {"data": data, "filename": filename}
-
-    @api.model
-    def _get_gantt_sheet_title(self):
-        """The translated title as Excel takes it: Odoo's patched add_worksheet drops the characters
-        Excel refuses and cuts it to 31, but leaves the apostrophes Excel refuses at either end."""
-        sheet_title = re.sub(r"[\[\]:*?/\\]", "", self.env._("Gantt Chart"))[:31].strip("'")
-        return sheet_title or "Gantt Chart"
-
-    @api.model
-    def _get_gantt_bar_ends(self, task_data):
-        """Return the start and end, naive in the user's timezone, of the bar of task_data, a task
-        of the Gantt payload: the moments the chart draws it from and to."""
-        bar_ends = [fields.Datetime.to_datetime(task_data[key]) for key in ("planned_date_start", "planned_date_end")]
-        if task_data["is_deadline_only"]:
-            # the payload puts a deadline-only bar at midnight of its local day already
-            return tuple(bar_ends)
-        return tuple(bar_end.replace(tzinfo=UTC).astimezone(self.env.tz).replace(tzinfo=None) for bar_end in bar_ends)
+        return {"data": base64.b64encode(content).decode(), "filename": filename}
 
     @api.model
     def get_team_dashboard_by_manager(self, user_id, date_start=None, date_end=None, max_depth=0):

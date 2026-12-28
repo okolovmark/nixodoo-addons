@@ -332,7 +332,31 @@ class ProjectTask(models.Model):
             "can_write": self.id in writable_ids,
             "depend_on_lags": lags,
             "is_planned_from_subtasks": self.is_planned_from_subtasks,
+            **self._gantt_column_values(),
         }
+
+    def _gantt_column_values(self):
+        """The values of the chart's own columns, the planned dates as the reader's days, empty for a
+        date the task does not have."""
+        return {
+            "planned_day_start": fields.Date.to_string(self._gantt_local_date(self.planned_date_start)),
+            "planned_day_end": fields.Date.to_string(self._gantt_local_date(self.planned_date_end)),
+            # core 20 no longer stops the progress of an overrun task at 100%
+            "progress": min(self.env["project.project"]._get_progress_percentage(self), 100),
+            **self._gantt_label_values(),
+        }
+
+    def _gantt_label_values(self):
+        """Size, Task Type, Priority and Tags as the task form shows them, empty for no task."""
+        return {
+            "size_label": self._gantt_selection_label("tshirt_estimate"),
+            "task_type_label": self._gantt_selection_label("task_type"),
+            "priority_label": self._gantt_selection_label("priority_level"),
+            "tag_names": ", ".join(self.tag_ids.mapped("name")),
+        }
+
+    def _gantt_selection_label(self, field_name):
+        return self._fields[field_name].convert_to_export(self[field_name], self)
 
     def _gantt_stage_history(self):
         if not self:
