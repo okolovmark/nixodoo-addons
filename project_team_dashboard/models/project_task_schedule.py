@@ -341,6 +341,7 @@ class ProjectTask(models.Model):
     def _keep_schedule_changes(self, former_values, is_start_kept):
         """After a write: date the closing of the tasks just closed, forget the one of those reopened,
         and keep the dates that changed, or came into a project scheduled automatically, as chosen."""
+        work_times = WorkTimes()
         for task in self.sudo().with_context(is_schedule_nested=True):
             was_scheduled, *former_dates, was_closed = former_values.get(task.id, (False, False, False, False))
             if task.is_closed != was_closed:
@@ -348,13 +349,13 @@ class ProjectTask(models.Model):
             start, end = task.planned_date_start, task.planned_date_end
             if not was_scheduled or [start, end] != former_dates:
                 is_start_moved = not was_scheduled or (start or end) != (former_dates[0] or former_dates[1])
-                task._keep_chosen_dates(is_start_kept=is_start_kept or not is_start_moved)
+                task._keep_chosen_dates(is_start_kept or not is_start_moved, work_times)
 
-    def _keep_chosen_dates(self, is_start_kept=False):
+    def _keep_chosen_dates(self, is_start_kept=False, work_times=None):
         """Keep the dates these tasks have now as chosen by hand, in the projects scheduled automatically:
         their start as the earliest one, unless it is_start_kept as it is, and their working hours. A
         task planned from its sub-tasks has none of its own."""
-        work_times = WorkTimes()
+        work_times = work_times or WorkTimes()
         for task in self.sudo().with_context(is_schedule_nested=True):
             if not task.project_id.is_auto_scheduled or task.is_planned_from_subtasks:
                 continue
