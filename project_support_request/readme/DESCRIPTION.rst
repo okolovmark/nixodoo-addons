@@ -26,8 +26,8 @@ Odoo, as tasks of the project flagged **Develops This Odoo**
   not ticked. Only the internal UAT users of a task of that project read it
   this way; the task of another project, or of another user, does not open.
 * The filer reads the request as its follower: unfollowing it closes it to
-  them. ``project_member_access`` leaves it open while the project is
-  Public: that module reads a task by the mode and the members of its
+  them. The member roles of ``project_ai_driven`` leave it open while the
+  project is Public: a task is read by the mode and the members of its
   project, not by the company of the project.
 * Reading a task outside this exception follows Odoo's multi-company rule of
   tasks as it stands: an administrator who changes its domain, on the rule

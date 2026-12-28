@@ -50,7 +50,7 @@ its tasks follow the rules of its state.
 
 **Who may do what**
 
-* Project / User, in a project the user reads: read records, post and
+* Project / User, in a Standard project the user reads: read records, post and
   follow, create Drafts, change and delete any Draft.
 * Project / Administrator and Settings administrators, besides: accept,
   supersede and retire records, change Accepted ones, and create a record in
@@ -62,6 +62,25 @@ Import dialog: each keeps its number, and new records continue after the
 highest one. The dialog does not offer Amended By, which is read-only: the
 Amends of the amending record carries the link.
 
-With ``project_member_access`` installed,
-``project_decision_record_member_access`` installs itself and gives the
-members of Public and Private projects their own rights.
+**Roles in a Public or Private project**
+
+==================================== ====== =========== ====== ===== =============
+Action                               Reader Contributor Editor Admin Project
+                                                                     Administrator
+==================================== ====== =========== ====== ===== =============
+Read records, post in the chatter    yes    yes         yes    yes   yes
+Create a Draft                       no     yes         yes    yes   yes
+Change or delete an own Draft        no     yes         yes    yes   yes
+Change or delete another's Draft     no     no          yes    yes   yes
+Accept, Supersede, Retire            no     no          yes    yes   yes
+Change an Accepted record            no     no          yes    yes   yes
+Create in any state or with a number no     no          yes    yes   yes
+==================================== ====== =========== ====== ===== =============
+
+Without a role, an internal user is a Reader of a Public project. A Project
+Administrator or a Settings administrator acts on every record of these
+projects, with a role or without one; for tasks, a Project Administrator
+without a role is a Reader.
+
+A role opens nothing a user's groups do not: decision records take Project
+/ User rights.

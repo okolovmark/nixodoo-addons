@@ -1,6 +1,6 @@
 # Decision records are records of their project, keyed per project, moving forward only
 
-Status: accepted (2026-12-10, ported from the 16.0 record of the same number, accepted 2026-12-10)
+Status: accepted (2026-12-10, ported from the 16.0 record of the same number, accepted 2026-12-10), amended (2026-12-28: the member roles are in the module itself, its bridge module is gone)
 
 The 16.0 branch made this change first, in `project_decision_record` 16.0.1.0.0 and its bridge to `project_member_access`. Its record, under the same number there, holds the decision as 16.0 took it; this one states it as it stands on 20.0 and where the port departs from 16.0. The port, 20.0.1.1.0 of both modules, carries the amendments 16.0 made to its record the same day: the form shows only what the user may change, Amended By is read-only, and the bridge declares its model through the hooks of `project_member_access`.
 
@@ -48,6 +48,8 @@ A record has no assignees or UAT users, so "own" is its creator, and only while 
 The bridge adds two `ir.access` restrictions, rows without a group, one for create and one for write and delete, each `outside OR allow` from `res.users._project_member_access_domain`, and no permission: a record's permissions read its project, which `project_member_access` opens to whoever the mode and the members let in. It declares its model through the hooks of `project_member_access` (ADR 0013): `_get_project_member_access_paths` adds the model, with `project_id` as its path to the project; `_get_project_member_access_own` makes a record one's own as above; `_get_project_member_access_allow` lets Project Administrators act on every record and Contributors create, while changing and deleting keep the default, an own record or the Editor role. On `project.project` it widens `_may_manage_decision_records` with the project's Editors and Admins, has `_may_create_decision_records` evaluate the create restriction on a new record of the project, so the form and a refused create follow the restriction itself, and words the refusal, which names the roles that may create.
 
 Rejected: the roles in the module itself. A database without `project_member_access` would have to install it for this module's sake.
+
+2026-12-28: the roles are in the module itself and the bridge is gone, as the members of a project are part of `project_ai_driven` now (ADR 0013), which this module depends on. The rules above stand. A pre-migration takes over the two restrictions of the bridge.
 
 **What differs from 16.0.**
 

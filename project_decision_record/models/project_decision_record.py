@@ -120,8 +120,8 @@ class ProjectDecisionRecord(models.Model):
     @api.depends_context("uid")
     def _compute_is_editable(self):
         """A saved Draft follows its write access rows. A new one follows the create
-        right and its project's _may_create_decision_records: another module may shape that hook by
-        role. The form computes a saved record as a new record with that one as its origin.
+        right and its project's _may_create_decision_records. The form computes a saved record as a
+        new record with that one as its origin.
         """
         may_create = self.browse().has_access("create")
         saved_drafts = self.filtered(lambda record: record._origin and record.state == "draft")._origin
@@ -428,6 +428,11 @@ class ProjectDecisionRecord(models.Model):
             "date": format_datetime(self.env, fields.Datetime.now()),
         }
         return Markup("<p>%s</p><pre>%s</pre>") % (heading, body_diff)
+
+    def _notify_get_recipients(self, message, **kwargs):
+        recipients_data = super()._notify_get_recipients(message, **kwargs)
+        # Sudo: a follower of a decision record may not read its project.
+        return self.sudo().project_id._filter_reading_recipients(self, recipients_data)
 
     def _get_not_installed_modules_message(self):
         return self.env._("Only an installed module can be added to a decision record. Not installed: %s")

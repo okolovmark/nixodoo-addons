@@ -1,6 +1,8 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
+from odoo.addons.project_ai_driven.models.project_member import RESTRICTED_ACCESS_MODES
+
 
 class ProjectProject(models.Model):
     _inherit = "project.project"
@@ -39,19 +41,28 @@ class ProjectProject(models.Model):
 
     def _may_manage_decision_records(self):
         """Whether the current user accepts, supersedes and retires the project's decision records,
-        changes them once accepted, and creates them in another state or with a number of their own.
+        changes them once accepted, and creates them in another state or with a number of their own:
+        a Project Administrator, and in a Public or Private project its Editors and Admins.
         """
         self.ensure_one()
         user = self.env.user
-        return self.env.su or user._is_system() or user.has_group("project.group_project_manager")
+        return (
+            self.env.su
+            or user._is_system()
+            or user.has_group("project.group_project_manager")
+            or (self.access_mode in RESTRICTED_ACCESS_MODES and user in self.editor_user_ids)
+        )
 
     def _may_create_decision_records(self):
         """Whether the current user may create a decision record in the project, beyond the create
-        right: the form tells it before the save, and the create is refused on it. Every user who
-        reads the project may here.
+        right: the form tells it before the save, and the create is refused on it. It is the create
+        access row, evaluated on a new record of the project.
         """
         self.ensure_one()
-        return True
+        if self.env.su:
+            return True
+        create_domain = self.env.user._project_member_access_domain("project.decision.record", "create")
+        return bool(self.env["project.decision.record"].new({"project_id": self.id}).filtered_domain(create_domain))
 
     def _check_may_create_decision_records(self):
         """Refuse the current user a new decision record of the project before its number is drawn:
@@ -62,9 +73,14 @@ class ProjectProject(models.Model):
             raise AccessError(self._get_decision_record_create_refusal())
 
     def _get_decision_record_create_refusal(self):
-        """The reason a refused create gives, in the terms of the module that refuses it."""
         self.ensure_one()
-        return self.env._("You cannot create decision records in the project %s.") % self.name
+        return (
+            self.env._(
+                "Only a Contributor, Editor or Admin of the project %s can create decision records in it. Ask an"
+                " Admin of the project for the role."
+            )
+            % self.name
+        )
 
     def _check_decision_record_key(self):
         self.ensure_one()

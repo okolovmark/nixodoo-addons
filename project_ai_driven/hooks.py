@@ -341,3 +341,51 @@ def clear_estimates_that_are_not_numbers(env):
     env.flush_all()
     _logger.info("Estimates that were not a number set to zero: %d tasks", len(tasks))
     return len(tasks)
+
+
+def take_over_module(cr, former_module, module):
+    """Give module what former_module owns in this database, and set former_module uninstalled: its code
+    is in module now. Runs before the data files of module load, so they update the records they name.
+
+    The stored extension views of former_module are blanked, as 0.0.0/pre-migration.py blanks those of
+    project_ai_driven: the update rewrites them, and until then they would extend views blanked already.
+    """
+    cr.execute(
+        "SELECT id FROM ir_module_module WHERE name = %s AND state NOT IN ('uninstalled', 'uninstallable')",
+        [former_module],
+    )
+    if not cr.rowcount:
+        return
+    former_id = cr.fetchone()[0]
+    cr.execute("SELECT id FROM ir_module_module WHERE name = %s", [module])
+    module_id = cr.fetchone()[0]
+    cr.execute(
+        """
+        UPDATE ir_ui_view
+           SET arch_db = jsonb_build_object('en_US', '<data/>'),
+               arch_fs = NULL
+          FROM ir_model_data imd
+         WHERE imd.model = 'ir.ui.view'
+           AND imd.res_id = ir_ui_view.id
+           AND imd.module = %s
+           AND ir_ui_view.mode = 'extension'
+        """,
+        [former_module],
+    )
+    # both modules name the models and the fields both extend: module keeps its own names for them
+    for table, column, former, heir in (
+        ("ir_model_data", "module", former_module, module),
+        ("ir_model_constraint", "module", former_id, module_id),
+        ("ir_model_relation", "module", former_id, module_id),
+    ):
+        cr.execute(
+            f"""
+            DELETE FROM {table} former
+                  USING {table} kept
+                  WHERE former.{column} = %s AND kept.{column} = %s AND kept.name = former.name
+            """,
+            [former, heir],
+        )
+        cr.execute(f"UPDATE {table} SET {column} = %s WHERE {column} = %s", [heir, former])
+    cr.execute("UPDATE ir_module_module SET state = 'uninstalled', latest_version = NULL WHERE id = %s", [former_id])
+    _logger.info("%s took over the records of %s", module, former_module)

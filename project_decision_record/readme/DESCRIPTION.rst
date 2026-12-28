@@ -72,15 +72,28 @@ states.
 
 A user finds, reads, changes, creates and deletes a project's records only
 when they can read the project, archived or not: every access row on
-projects, the company row included, applies to its records. The rights of
-each group are in *Usage*.
+projects, the company row included, applies to its records. Inside a Public
+or Private project (``project_ai_driven``) the roles of its members decide
+who creates, changes, accepts, supersedes and retires them; reading follows
+the project. The rights of each group and role are in *Usage*.
 
-``project.project._may_create_decision_records`` says whether the current
-user may create a record in a project beyond the create right; here every
-user who reads the project may. A module that narrows it words the refusal
-in ``_get_decision_record_create_refusal``. The form and the create follow
-the same answer, a refused create draws no number, and the superuser is
-never refused.
+* A user's own Draft is one they created, and only while they hold the
+  Contributor role or higher: a Reader changes no Draft, not even one they
+  created before their role was lowered.
+* A create refused for a missing role says why, and draws no number from
+  the project's sequence. The superuser is never refused.
+* The notifications of a record of such a project, by email or in the
+  Discuss inbox, reach only the followers and recipients who can read it, as
+  a task's do.
+
+Two ``ir.access`` restrictions, rows without a group, one for create and one
+for write and delete, say it: ``outside OR allow``, from
+``res.users._project_member_access_domain``. The module puts its model under
+the roles through the hooks ``project_ai_driven`` describes
+(*How the Access works*): ``_get_project_member_access_paths``,
+``_get_project_member_access_own`` and ``_get_project_member_access_allow``.
+``project.project._may_create_decision_records`` evaluates the create row on
+a new record of the project, for the form and the create alike.
 
 **Editable by Me** (``is_editable``), computed for the current user, makes
 the form's title, body and links read-only to a user who may not change

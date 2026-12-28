@@ -4,7 +4,6 @@ from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import Form, tagged
 
-from ..models.project_project import ProjectProject
 from .common import DecisionRecordCommon
 
 
@@ -106,16 +105,10 @@ class TestDecisionRecordAccess(DecisionRecordCommon):
     def test_create_refused_where_the_project_says_no_draws_no_number(self):
         self._create_record(user=self.user_dev)
         project_cls = type(self.project)
-        # a module installed alongside may word the refusal its own way
-        base_refusal = ProjectProject._get_decision_record_create_refusal
         with patch.object(project_cls, "_may_create_decision_records", return_value=False):
-            with patch.object(project_cls, "_get_decision_record_create_refusal", base_refusal):
-                with self.assertRaises(AccessError) as refusal:
-                    self._create_record(user=self.user_dev)
+            with self.assertRaisesRegex(AccessError, "Editor or Admin of the project %s" % self.project.name):
+                self._create_record(user=self.user_dev)
             self.assertEqual(self._create_record().key, "PROJ-ADR-2", "the superuser is never refused")
-        self.assertEqual(
-            refusal.exception.args[0], "You cannot create decision records in the project %s." % self.project.name
-        )
 
     def test_form_fields_readonly_unless_editable(self):
         accepted = self._create_record("Accepted", state="accepted")

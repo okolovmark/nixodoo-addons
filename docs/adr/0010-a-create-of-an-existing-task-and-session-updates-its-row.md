@@ -19,7 +19,7 @@ Rejected: the unique constraint alone, with each caller searching for its row an
 - The access of a row is the domains of its two access rights, `access_task_session_read` (`[('task_id', 'access', 'read')]`) and `access_task_session_write` (`[('task_id', 'access', 'write')]`), as for the other lines (ADR 0007), not `project.task.access.mixin`. A row is read with its task and created, changed and deleted with write access to it. A create that finds the row of its pair updates it only where the caller may write the task; on 16.0 reading the task is enough.
 - Odoo 20 checks a create's access after its insert, so the read check before the lookup is what keeps the unique constraint from answering for a task the caller cannot read. A write of `task_id` also checks write access on the task it names (`check_task_line_move`, ADR 0007).
 - The unique constraint is a `models.Constraint`, `project_task_session_task_session_unique`; the name of a row is its `display_name`, computed from the outcome or the session.
-- 16.0 drops a project given with the values of a row found where `project_member_access` is installed; that module has no 20.0 version, and this module keeps no such rule.
+- 16.0 drops a project given with the values of a row found where `project_member_access` is installed; that rule is not on 20.0.
 
 **Consequences.**
 

@@ -1,6 +1,6 @@
 # A project's access is a mode and member roles, decided by access restrictions inside Public and Private projects only
 
-Status: accepted (2026-11-17), amended (2026-11-20: a task is read by the mode and members of its project, its company left to the task's own restriction; the next occurrence of a recurring task in a Private project takes its member assignees only)
+Status: accepted (2026-11-17), amended (2026-11-20: a task is read by the mode and members of its project, its company left to the task's own restriction; the next occurrence of a recurring task in a Private project takes its member assignees only; 2026-12-28: the modes and the members live in `project_ai_driven`, and `project_member_access` is gone)
 
 The 16.0 branch decided this first. Its record, `docs/adr/0013-a-project-s-access-is-a-mode-and-member-roles.md` there, holds the alternatives it weighed; this one states the decision as it stands on 20.0 and what differs.
 
@@ -61,6 +61,13 @@ A member row keeps its project and its user: a change is a removal and an additi
 - A refusal of the module names no record the user cannot read; reading is checked before the role checks. Odoo's own record access error lists the refused records to an internal user with Technical Features.
 - A search on tasks carries the restriction's subqueries on the project's user sets for every internal user who is neither a Project Administrator nor a Settings administrator.
 
-Reversal cost: uninstall `project_member_access`; its rows, members and fields go and every project is Standard again. A project's mode and members are lost.
-
 **2026-12-15** (20.0.1.3.0): holdout scenarios and their results (project_ai_driven 20.0.2.31.0) are lines like test cases: read with their task, written, created and deleted by whoever may write it; a library scenario follows its bug task, a result the task it ran on.
+
+**2026-12-28** (`project_ai_driven` 20.0.2.34.0): the modes, the members, their rows and their checks are part of `project_ai_driven`, and `project_member_access` is deleted.
+
+- Every module here that reads a member role depends on `project_ai_driven` already. A role read by a second module took a bridge module of its own, as `project_decision_record` had one, and the Gantt chart was about to need another.
+- A database without the module gets the modes with the update, every project in Standard, and pays the restriction's subqueries on every task search.
+- A database that has it keeps its modes and members: a pre-migration hands the records of the old module to the new one and sets the old one uninstalled. No empty module stays behind for a release, as one did on 16.0 (ADR 0001): the update does not need its files.
+- 16.0, 17.0, 18.0 and 19.0 keep the separate modules.
+
+Reversal cost: splitting the module again, with the same handover the other way.

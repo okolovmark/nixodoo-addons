@@ -155,8 +155,8 @@ Week*, *Last Week* and *This Month*. A row has:
 A user finds and reads only the rows they open on the screen; the others
 are left out of searches, counts, groups and name searches, and reading
 one by its id raises an access error. A project row follows the project's
-own access (its visibility and team members, or its members where
-``project_member_access`` is installed); a manager row is the user's own
+own access (its visibility and team members, or its members when it is
+Public or Private); a manager row is the user's own
 or that of a manager below one of their employees; a department row is
 that of the user's department or one they manage. Timesheet approvers,
 every project manager among them, and HR officers find every manager and
