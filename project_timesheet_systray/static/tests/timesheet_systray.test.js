@@ -1,9 +1,11 @@
 import { defineMailModels } from "@mail/../tests/mail_test_helpers";
-import { beforeEach, expect, test } from "@odoo/hoot";
+import { after, beforeEach, expect, test } from "@odoo/hoot";
 import { queryAllTexts, queryFirst } from "@odoo/hoot-dom";
-import { advanceTime, animationFrame } from "@odoo/hoot-mock";
+import { advanceTime, animationFrame, mockDate } from "@odoo/hoot-mock";
 import {
     contains,
+    getService,
+    MockServer,
     mockService,
     mountWithCleanup,
     onRpc,
@@ -12,6 +14,7 @@ import {
 } from "@web/../tests/web_test_helpers";
 
 import { user } from "@web/core/user";
+import { BURST_DELAY, MAX_AGE, RETRY_DELAY } from "@project_ai_driven/header_item/pushed_refresh_hook";
 import { TimesheetSystray } from "@project_timesheet_systray/timesheet_systray/timesheet_systray";
 
 defineMailModels();
@@ -19,6 +22,7 @@ defineMailModels();
 const SYSTRAY_URL = "/project_timesheet_systray/systray";
 const START_URL = "/project_timesheet_systray/start";
 const STOP_URL = "/project_timesheet_systray/stop";
+const TIMER_NOTIFICATION = "project_timesheet_systray/timer_changed";
 const NO_TIMER = { available: true, running: false, timesheet: false, tasks: [], total_tasks: 0, message: "" };
 
 function runningTimer(timesheet = {}) {
@@ -53,6 +57,36 @@ function taskList(count) {
     return { ...NO_TIMER, tasks, total_tasks: count };
 }
 
+/** Hides or shows the tab, as a switch to another tab of the browser and back. */
+async function setTabVisibility(visibilityState) {
+    Object.defineProperty(document, "visibilityState", { value: visibilityState, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await animationFrame();
+}
+
+/** The server's word that the user's timer changed, each a step once the tab has it. */
+async function pushTimerChange(times = 1) {
+    const unsubscribe = getService("bus_service").subscribe(TIMER_NOTIFICATION, () => expect.step("pushed"));
+    for (let i = 0; i < times; i++) {
+        MockServer.env["bus.bus"]._sendone(serverState.userId, TIMER_NOTIFICATION, {});
+    }
+    await expect.waitForSteps(Array(times).fill("pushed"));
+    unsubscribe();
+    await advanceTime(BURST_DELAY + 100);
+    await animationFrame();
+}
+
+/** Mounts the item on `answer()`, each question a step. */
+async function mountCountedTimelog(answer) {
+    onRpc(SYSTRAY_URL, () => {
+        expect.step("asked");
+        return answer();
+    });
+    await mountWithCleanup(TimesheetSystray);
+    await expect.waitForSteps(["asked"]);
+    await animationFrame();
+}
+
 async function openTimelog() {
     await mountWithCleanup(TimesheetSystray);
     await animationFrame();
@@ -61,6 +95,7 @@ async function openTimelog() {
 
 beforeEach(() => {
     mockService("notification", { add: (message, options) => expect.step(`${options.type}: ${message}`) });
+    after(() => delete document.visibilityState);
 });
 
 test("its routes get the companies the tab works in", async () => {
@@ -225,4 +260,134 @@ test("with no task in progress the panel says so", async () => {
     await openTimelog();
 
     expect(queryFirst(".o_timesheet_systray_menu")).toHaveText("No tasks in progress");
+});
+
+test("an open tab asks nothing on a clock", async () => {
+    await mountCountedTimelog(() => runningTimer());
+
+    await advanceTime(6 * MAX_AGE);
+
+    expect.verifySteps([]);
+});
+
+test("a pushed change shows at once, a burst of them on one question", async () => {
+    let answer = taskList(1);
+    await mountCountedTimelog(() => answer);
+    expect(".o_timesheet_systray_timer").toHaveCount(0);
+
+    answer = runningTimer();
+    await pushTimerChange(3);
+
+    expect.verifySteps(["asked"]);
+    expect(".o_timesheet_systray_timer").toHaveCount(1);
+});
+
+test("a hidden tab asks once it is shown, and only if something changed", async () => {
+    let answer = taskList(1);
+    await mountCountedTimelog(() => answer);
+
+    await setTabVisibility("hidden");
+    answer = runningTimer();
+    await pushTimerChange();
+    await advanceTime(RETRY_DELAY * 2);
+    expect.verifySteps([]);
+    expect(".o_timesheet_systray_timer").toHaveCount(0);
+
+    await setTabVisibility("visible");
+    expect.verifySteps(["asked"]);
+    expect(".o_timesheet_systray_timer").toHaveCount(1);
+
+    await setTabVisibility("hidden");
+    await setTabVisibility("visible");
+    expect.verifySteps([]);
+});
+
+test("a tab shown after a long time asks, pushed or not", async () => {
+    await mountCountedTimelog(() => runningTimer());
+    await setTabVisibility("hidden");
+    await advanceTime(MAX_AGE + 1000);
+    expect.verifySteps([]);
+
+    await setTabVisibility("visible");
+
+    expect.verifySteps(["asked"]);
+});
+
+test("a change pushed while the panel is open waits until it closes", async () => {
+    await mountCountedTimelog(() => taskList(1));
+    await contains(".o_timesheet_systray").click();
+    expect.verifySteps(["asked"]);
+
+    await pushTimerChange();
+    expect.verifySteps([]);
+
+    await contains(".o_timesheet_systray").click();
+    await animationFrame();
+    expect(".o_timesheet_systray_menu").toHaveCount(0);
+    expect.verifySteps(["asked"]);
+});
+
+test("a question the server did not answer keeps what is shown and is asked again after a minute", async () => {
+    let isDown = false;
+    let answer = runningTimer();
+    await mountCountedTimelog(() => {
+        if (isDown) {
+            throw new Error("The server is down");
+        }
+        return answer;
+    });
+    isDown = true;
+    answer = taskList(1);
+    await pushTimerChange();
+    expect.verifySteps(["asked"]);
+    expect(".o_timesheet_systray_timer").toHaveCount(1);
+
+    isDown = false;
+    await advanceTime(RETRY_DELAY + 100);
+    await animationFrame();
+
+    expect.verifySteps(["asked"]);
+    expect(".o_timesheet_systray_timer").toHaveCount(0);
+    await advanceTime(RETRY_DELAY * 3);
+    expect.verifySteps([]);
+});
+
+test("a slow answer never takes the place of a later one", async () => {
+    const answers = [taskList(1)];
+    await mountCountedTimelog(() => answers.shift());
+    const slowAnswer = Promise.withResolvers();
+    answers.push(slowAnswer.promise, runningTimer());
+
+    await pushTimerChange();
+    expect.verifySteps(["asked"]);
+    await pushTimerChange();
+    expect.verifySteps(["asked"]);
+    expect(".o_timesheet_systray_timer").toHaveCount(1);
+
+    slowAnswer.resolve(taskList(1));
+    await animationFrame();
+    await animationFrame();
+    expect(".o_timesheet_systray_timer").toHaveCount(1);
+});
+
+test("a user without Timesheets rights is asked about once", async () => {
+    await mountCountedTimelog(() => ({ ...NO_TIMER, available: false }));
+
+    await setTabVisibility("hidden");
+    await advanceTime(MAX_AGE + 1000);
+    await setTabVisibility("visible");
+
+    expect.verifySteps([]);
+});
+
+test("the timer follows the clock where the browser slowed the tab's ticks", async () => {
+    mockDate("2026-03-02 10:00:00");
+    await mountCountedTimelog(() => runningTimer());
+    expect(".o_timesheet_systray_timer").toHaveText("01:02:05");
+
+    mockDate("2026-03-02 10:30:00");
+    await advanceTime(1000);
+    await animationFrame();
+
+    expect(".o_timesheet_systray_timer").toHaveText(/^01:32:0[56]$/);
 });

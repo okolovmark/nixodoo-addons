@@ -62,6 +62,14 @@ Odoo, as tasks of the project flagged **Develops This Odoo**
   calls the module's method are left out: they are archived. A rule with a group is a permission and keeps its operations.
   The uninstall also archives the copies made of the module's own rule and
   any other rule using its domain.
+* The item does not ask the server on a clock. The server tells the browser
+  over the bus when a request of the user is filed, deleted, archived or
+  moved to another project, or gets another stage, task type or UAT user,
+  and the tabs on screen load the counts at once. A hidden tab loads them
+  when it is shown, and so does a tab shown again after more than ten
+  minutes: a stage folded or unfolded, or the flag moved to another
+  project, shows then, or when the panel opens. A load the server did not
+  answer is tried again after a minute.
 * Without an active project carrying the flag the item is hidden.
 * Only internal users file and list requests: for any other user, a portal
   user for one, the item's routes name no project, list nothing and refuse
