@@ -1987,6 +1987,106 @@ class TestAiDenyList(AssistantCase):
             payload, is_error = self._search_read(self.administrator, "ir.attachment", [["id", "=", reason.id]])
         self.assertEqual((payload["records"], is_error), ([], False))
 
+    def _shown_ids(self, model, records):
+        payload, is_error = self._search_read(self.administrator, model, [["id", "in", records.ids]], ["id"])
+        self.assertFalse(is_error, payload)
+        return sorted(row["id"] for row in payload["records"])
+
+    def test_the_mails_of_a_request_stay_hidden_with_what_hangs_on_them(self):
+        reason = "AI private reason"
+        template = self.env["mail.template"].create(
+            {
+                "name": "AI Request Mail",
+                "model_id": self.env["ir.model"]._get_id("res.partner"),
+                "subject": "AI request",
+                "body_html": "<p>%s</p>" % reason,
+                "email_to": "approver@example.com",
+                "auto_delete": False,
+            }
+        )
+        mail = self.env["mail.mail"].browse(template.send_mail(self.partner.id))
+        from_template = mail.mail_message_id
+        self.assertEqual(
+            (from_template.model, from_template.message_type), ("res.partner", "email_outgoing"), "Odoo's own type"
+        )
+        # Odoo shows a user notification to its author and its recipient only.
+        author = self.administrator.partner_id
+        values = {
+            "model": "res.partner",
+            "res_id": self.partner.id,
+            "body": "<p>%s</p>" % reason,
+            "author_id": author.id,
+        }
+        other_types = ("email", "user_notification", "auto_comment", "out_of_office")
+        other_mails = self.env["mail.message"].create([{**values, "message_type": name} for name in other_types])
+        note = self.env["mail.message"].create(
+            {**values, "message_type": "comment", "body": "<p>AI note on the request</p>"}
+        )
+        mails = from_template | other_mails
+        reactions = self.env["mail.message.reaction"].create(
+            [
+                {"message_id": message.id, "content": "ok", "partner_id": self.administrator.partner_id.id}
+                for message in (from_template, note)
+            ]
+        )
+        attachment = self.env["ir.attachment"].create(
+            {"name": "ai-mailed.txt", "res_model": "mail.message", "res_id": from_template.id, "raw": b"AI mailed"}
+        )
+        from_template.attachment_ids = [Command.link(attachment.id)]
+
+        def history():
+            content, is_error = self._tools(self.administrator)._execute(
+                "record_history", {"model": "res.partner", "res_id": self.partner.id}
+            )
+            self.assertFalse(is_error, content)
+            return content
+
+        self.assertEqual(self._shown_ids("mail.message", mails | note), sorted((mails | note).ids))
+        self.assertEqual(self._shown_ids("mail.mail", mail), mail.ids)
+        self.assertEqual(self._shown_ids("mail.message.reaction", reactions), sorted(reactions.ids))
+        self.assertEqual(self._shown_ids("ir.attachment", attachment), attachment.ids)
+        self.assertIn(reason, history())
+        # No module here adds a request model: contacts stand in for one.
+        with patch.object(type(self._tools(self.administrator)), "_request_models", return_value=("res.partner",)):
+            self.assertEqual(self._shown_ids("mail.message", mails | note), note.ids)
+            self.assertEqual(self._shown_ids("mail.mail", mail), [])
+            self.assertEqual(self._shown_ids("mail.message.reaction", reactions), reactions[1].ids)
+            self.assertEqual(self._shown_ids("ir.attachment", attachment), [])
+            self.assertNotIn(reason, history())
+            self.assertIn("AI note on the request", history())
+
+    def test_a_module_s_own_rule_hides_messages_with_what_hangs_on_them(self):
+        hidden, shown = self.env["mail.mail"].create(
+            [
+                {
+                    "subject": "AI mail",
+                    "body": body,
+                    "body_html": body,
+                    "message_type": "email_outgoing",
+                    # Odoo shows a message that names no record to its author and its recipients.
+                    "author_id": self.administrator.partner_id.id,
+                }
+                for body in ("<p>AI approve at /made-up-approval/7</p>", "<p>AI newsletter</p>")
+            ]
+        )
+        messages = hidden.mail_message_id | shown.mail_message_id
+        reactions = self.env["mail.message.reaction"].create(
+            [
+                {"message_id": message.id, "content": "ok", "partner_id": self.administrator.partner_id.id}
+                for message in messages
+            ]
+        )
+        self.assertEqual(self._shown_ids("mail.mail", hidden | shown), sorted((hidden | shown).ids))
+        self.assertEqual(self._shown_ids("mail.message", messages), sorted(messages.ids))
+        with patch.object(
+            type(self._tools(self.administrator)),
+            "_shown_message_domain",
+            return_value=Domain("model", "!=", False) | Domain("body", "not like", "/made-up-approval/"),
+        ):
+            self.assertEqual(self._shown_ids("mail.mail", hidden | shown), shown.ids)
+            self.assertEqual(self._shown_ids("mail.message", messages), shown.mail_message_id.ids)
+            self.assertEqual(self._shown_ids("mail.message.reaction", reactions), reactions[1].ids)
+
     def test_a_scheduled_message_s_text_is_masked_and_matched_as_a_posted_one_s(self):
         bank = self.env["res.partner.bank"].create(
             {"account_number": "BE71096123456769", "partner_id": self.partner.id}
@@ -5121,6 +5221,55 @@ class TestAiDenyListEmployeeCosts(AssistantCase):
                     unbilled_project.id: dict.fromkeys(estimates, 0),
                 },
             )
+
+    def test_a_sale_s_margin_without_sale_margin_is_no_employee_s_cost(self):
+        if not self.env["ir.module.module"].search_count(
+            [("name", "=", "sale_timesheet_margin"), ("state", "=", "installed")]
+        ):
+            self.skipTest("sale_timesheet_margin is not installed")
+        manager = self.env.ref("base.user_admin")
+        service = self.env["product.product"].create({"name": "AI Sold Service", "type": "service", "list_price": 100})
+        order = self.env["sale.order"].create(
+            {"partner_id": self.partner.id, "order_line": [Command.create({"product_id": service.id})]}
+        )
+        line = order.order_line
+        self.env["account.analytic.line"].create(
+            {
+                "name": "AI sold",
+                "project_id": self.project.id,
+                "employee_id": self.env["hr.employee"].create({"name": "AI Sold Employee", "hourly_cost": 40}).id,
+                "unit_amount": 2,
+                "so_line": line.id,
+                "is_so_line_edited": True,
+            }
+        )
+        self.assertTrue(line.timesheet_ids)
+        self.env.flush_all()
+        margins = ["margin", "margin_percent"]
+        sales = (
+            ("sale.order.line", line),
+            ("sale.order", order),
+            ("sale.report", self.env["sale.report"].browse(line.id)),
+        )
+        for model, records in sales:
+            with self.subTest(model=model):
+                by_margin = [["id", "in", records.ids], ["margin", ">", 0]]
+                self.assertEqual(
+                    self._read_rows(manager, model, records, margins),
+                    {records.id: dict.fromkeys(margins, EMPLOYEE_COST_LABEL)},
+                )
+                self.assertEqual(self._found_ids(model, by_margin, manager), [])
+                _content, is_error = self._search_read(manager, model, by_margin[:1], order="margin")
+                self.assertTrue(is_error)
+                # The margin of a module that does without sale_margin.
+                registry = self.env.registry
+                with patch.object(registry, "_init_modules", registry._init_modules - {"sale_margin"}):
+                    own_rows = self._own_rows(manager, records, margins)
+                    self.assertTrue(own_rows[records.id]["margin"])
+                    self.assertEqual(self._read_rows(manager, model, records, margins), own_rows)
+                    self.assertEqual(self._found_ids(model, by_margin, manager), records.ids)
+                    content, is_error = self._search_read(manager, model, by_margin[:1], order="margin")
+                    self.assertFalse(is_error, content)
 
     def _read_rows(self, user, model, records, fields):
         """{id: {field: value}} of `records` as the search_read tool returns them to `user`."""
