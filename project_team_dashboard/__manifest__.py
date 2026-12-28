@@ -1,7 +1,7 @@
 {
     "name": "Project Team Dashboard",
     "summary": "A Team Dashboard of workload cards, a multi-project Gantt chart with dependency lags and baselines, a Backlog list, and planned dates that roll up from sub-tasks",
-    "version": "20.0.1.6.1",
+    "version": "20.0.1.7.0",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -20,7 +20,7 @@
             "project_team_dashboard/static/src/**/*.css",
         ],
         "web.assets_unit_tests": [
-            "project_team_dashboard/static/tests/**/*.test.js",
+            "project_team_dashboard/static/tests/**/*.js",
         ],
     },
 }

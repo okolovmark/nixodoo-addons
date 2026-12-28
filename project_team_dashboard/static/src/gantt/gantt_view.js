@@ -24,6 +24,7 @@ import { useService } from "@web/core/utils/hooks";
 import { renderToElement } from "@web/core/utils/render";
 
 import { GanttDependencyPopover } from "./gantt_dependency_popover";
+import { buildGanttExportColumns, buildGanttExportRows } from "./gantt_excel_export";
 import {
     ARROW_STYLES,
     GANTT_COLUMNS,
@@ -121,7 +122,7 @@ export class GanttView extends Component {
             { key: "user", label: _t("User"), title: _t("Group by assignee"), icon: "group" },
             { key: "stage", label: _t("Stage"), title: _t("Group by stage"), icon: "view_kanban" },
         ];
-        this.columnChoices = GANTT_COLUMNS;
+        this.columnChoices = GANTT_COLUMNS.filter((column) => !column.isAlwaysShown);
         this.loadId = 0;
         this.timeline = null;
         this.model = null;
@@ -499,18 +500,57 @@ export class GanttView extends Component {
     }
 
     async exportExcel() {
-        const projectIds = [...this.settings.projectIds];
-        if (!projectIds.length) {
-            this.notification.add(_t("Please select a project first."), { title: _t("Export"), type: "warning" });
+        const refusal = this.excelExportRefusal();
+        if (refusal) {
+            this.notification.add(refusal, { title: _t("Export"), type: "warning" });
             return;
         }
-        const result = await this.orm.call("project.project", "export_gantt_excel", [projectIds]);
+        const rows = this.excelExportRows();
+        const result = await this.orm.call("project.project", "export_gantt_excel", [
+            [...this.settings.projectIds],
+            rows,
+            this.excelExportOptions(rows),
+        ]);
         if (result.error) {
             this.notification.add(result.error, { title: _t("Export"), type: "warning" });
             return;
         }
         const bytes = Uint8Array.from(atob(result.data), (char) => char.charCodeAt(0));
         downloadFile(new Blob([bytes], { type: XLSX_MIMETYPE }), result.filename, XLSX_MIMETYPE);
+    }
+
+    excelExportRefusal() {
+        if (this.state.isLoading) {
+            return _t("The Gantt chart is still loading. Export again once it is shown.");
+        }
+        if (!this.settings.projectIds.length) {
+            return _t("Please select a project first.");
+        }
+        return "";
+    }
+
+    excelExportRows() {
+        if (!this.timeline) {
+            return [];
+        }
+        return buildGanttExportRows(this.groupsDataSet.get(), this.itemsDataSet.get(), {
+            tasks: this.state.data.tasks,
+            stageLegend: this.state.stageLegend,
+            showBaseline: this.settings.showBaseline,
+        });
+    }
+
+    excelExportOptions(rows) {
+        const { scale, showBaseline, groupBy } = this.settings;
+        const axisMoment = rows.length && weekStartMoment(this.vis.moment, localization.weekStart);
+        return {
+            show_baseline: showBaseline,
+            stage_legend: this.state.stageLegend.map((stage) => ({ name: stage.name, color: stage.solid })),
+            scale,
+            columns: rows.length ? buildGanttExportColumns(rows, scale, showBaseline, axisMoment) : [],
+            // the picked columns also when the chart is too narrow to show them
+            chart_columns: activeColumns(this.state.columns, groupBy).map((column) => column.key),
+        };
     }
 
     openTasksWithoutDates() {

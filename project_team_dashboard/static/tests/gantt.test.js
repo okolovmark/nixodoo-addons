@@ -93,6 +93,9 @@ function makeTask(values) {
         is_overdue: false,
         user_names: "Alice",
         user_list: [{ id: 7, name: "Alice" }],
+        planned_day_start: "2026-11-16",
+        planned_day_end: "2026-11-18",
+        priority_label: "High",
         progress: 0,
         planned_hours: 0,
         remaining_hours: 0,
@@ -124,7 +127,7 @@ function makeTasks() {
             planned_hours: 10,
             remaining_hours: 6,
             progress: 40,
-            date_deadline: "2026-11-17",
+            planned_day_end: "2026-11-17",
             is_overdue: true,
         }),
         makeTask({
@@ -218,7 +221,7 @@ function makePayload(values = {}) {
         today: "2026-11-18",
         tasks_without_dates: 1,
         user_tz: "Europe/Brussels",
-        columns: ["deadline"],
+        columns: ["end"],
         is_project_manager: true,
         unscheduled: [UNSCHEDULED_TASK],
         ...values,
@@ -586,11 +589,11 @@ describe("gantt model", () => {
         expect(findGanttTasks(many, "task")).toHaveLength(8);
     });
 
-    test("facets keep the matches with their parent and sub-tasks, values are split per person", () => {
+    test("facets keep the matches alone, values are split per person", () => {
         const tasks = makeTasks();
         const shown = filterTasksByFacets(tasks, [{ field: "user_names", value: "bob" }]);
         expect(shown.map((task) => task.id)).toEqual([2, 3]);
-        expect(filterTasksByFacets(tasks, [{ field: "key", value: "PROJ-1" }]).map((task) => task.id)).toEqual([1]);
+        expect(filterTasksByFacets(tasks, [{ field: "key", value: "PROJ-3" }]).map((task) => task.id)).toEqual([3]);
         expect(searchValues(tasks, "user_names")).toEqual(["Alice", "Bob"]);
         expect(searchValues(tasks, "task_type")).toEqual(["milestone"]);
     });
@@ -603,10 +606,11 @@ describe("gantt model", () => {
     });
 
     test("the grouping column is never shown and columns give way to narrow charts", () => {
-        expect(activeColumns(["assignees", "deadline"], "user").map((column) => column.key)).toEqual(["deadline"]);
-        expect(activeColumns(["assignees", "stage"], "task").map((column) => column.key)).toEqual(["assignees", "stage"]);
-        const columns = activeColumns(["deadline", "planned_hours"], "task");
-        expect(shownColumnsWidth(columns, 1200)).toBe(174);
+        const activeKeys = (columnKeys, groupBy) => activeColumns(columnKeys, groupBy).map((column) => column.key);
+        expect(activeKeys(["assignees", "end"], "user")).toEqual(["priority", "end"]);
+        expect(activeKeys(["assignees", "stage"], "task")).toEqual(["priority", "assignees", "stage"]);
+        const columns = activeColumns(["end", "planned_hours"], "task");
+        expect(shownColumnsWidth(columns, 1200)).toBe(228);
         expect(shownColumnsWidth(columns, 400)).toBe(0);
     });
 
@@ -635,7 +639,7 @@ describe("gantt model", () => {
     });
 
     test("grouped by assignee, each person's tasks form a tree and a shared task is in both", () => {
-        const model = buildGanttModel(makePayload(), { groupBy: "user", facets: [], columns: ["deadline"] });
+        const model = buildGanttModel(makePayload(), { groupBy: "user", facets: [], columns: ["end"] });
         const byId = Object.fromEntries(model.groups.map((group) => [group.id, group]));
         expect(model.groups.map((group) => group.id)).toEqual([
             "user_7",
@@ -656,11 +660,12 @@ describe("gantt model", () => {
         expect(byId.ut_8_2.label.isNestedLeaf).toBe(false);
         expect(byId.unscheduled.showNested).toBe(false);
         expect(byId.ut_7_1.label.cells).toEqual([
+            { key: "priority", text: "High", title: "Priority: High", width: 64, isNumeric: false, isOverdue: false },
             {
-                key: "deadline",
+                key: "end",
                 text: "Nov 17",
-                title: "Deadline: Nov 17",
-                width: 90,
+                title: "End: Nov 17",
+                width: 80,
                 isNumeric: false,
                 isOverdue: true,
             },
@@ -1124,7 +1129,7 @@ describe("GanttView", () => {
             await mountGantt();
             const expectNamesLayout = () => {
                 const chartWidth = queryOne(".o_gantt_timeline").offsetWidth;
-                const columnsWidth = shownColumnsWidth(activeColumns(["deadline"], "user"), chartWidth);
+                const columnsWidth = shownColumnsWidth(activeColumns(["end"], "user"), chartWidth);
                 const names = queryOne(`.o_gantt_timeline .vis-panel.${isRtl ? "vis-right" : "vis-left"}`);
                 expect(names.offsetWidth).toBeCloseTo(sidebarMaxWidth(chartWidth, columnsWidth), { margin: 1 });
                 const namesRect = names.getBoundingClientRect();
@@ -1137,9 +1142,9 @@ describe("GanttView", () => {
                 expect(isRtl ? namesRect.left - centerRect.right : centerRect.left - namesRect.right).toBeCloseTo(0, {
                     margin: 1,
                 });
-                const bodyCell = queryFirst(".o_gantt_cell[data-column='deadline']", { root: names });
+                const bodyCell = queryFirst(".o_gantt_cell[data-column='end']", { root: names });
                 const bodyRect = bodyCell.getBoundingClientRect();
-                const headerCell = queryOne(".o_gantt_timeline .o_gantt_cols_header .o_gantt_cell");
+                const headerCell = queryOne(".o_gantt_timeline .o_gantt_cols_header .o_gantt_cell:last-child");
                 const headerRect = headerCell.getBoundingClientRect();
                 expect(headerRect.left).toBeCloseTo(bodyRect.left, { margin: 1 });
                 expect(headerRect.right).toBeCloseTo(bodyRect.right, { margin: 1 });
@@ -1312,12 +1317,23 @@ describe("GanttView", () => {
         await mountGantt();
         expect(queryAll(".o_gantt_timeline .o_gantt_cell[data-column='planned_hours']")).toHaveLength(0);
         await contains(".o_gantt_columns_toggle").click();
-        expect(queryAllTexts(".o_gantt_column_option")).toEqual(["Assignees", "Deadline", "Estimate", "Spent hours", "Stage"]);
+        expect(queryAllTexts(".o_gantt_column_option")).toEqual([
+            "Assignees",
+            "Start",
+            "End",
+            "Estimate",
+            "Spent hours",
+            "Progress",
+            "Stage",
+            "Size",
+            "Task Type",
+            "Tags",
+        ]);
         // grouped by person, the assignees column would repeat the group
         expect(".o_gantt_column_option:contains(Assignees) input").toHaveAttribute("disabled");
         await contains(".o_gantt_column_option:contains(Estimate)").click();
         await animationFrame();
-        expect(writes).toEqual([[[serverState.userId], { gantt_columns: "deadline,planned_hours" }]]);
+        expect(writes).toEqual([[[serverState.userId], { gantt_columns: "end,planned_hours" }]]);
         expect(".o_gantt_column_option:contains(Estimate) input").toBeChecked();
         expect(".o_gantt_timeline .vis-label .o_gantt_cell[data-column='planned_hours']").toHaveCount(5);
         await contains(".o_gantt_column_option:contains(Assignees)").click();
@@ -1336,7 +1352,8 @@ describe("GanttView", () => {
         await click(".o_gantt_search_value:contains(Bob)");
         await animationFrame();
         expect(".o_gantt_search .o_tag").toHaveText("Assignee: Bob");
-        expect(labelTexts()).toEqual(["Alice", "↳ PROJ-2 Build", "Bob", "PROJ-2 Build", "↳ PROJ-3 Build API"]);
+        // the shared build is drawn under the assignee searched for alone
+        expect(labelTexts()).toEqual(["Bob", "PROJ-2 Build", "↳ PROJ-3 Build API"]);
         await click(".o_gantt_search_input");
         await press("Backspace");
         await animationFrame();
@@ -1453,8 +1470,9 @@ describe("GanttView", () => {
     test("the Excel export downloads the file the server builds", async () => {
         const downloads = [];
         serveGanttData([]);
-        onRpc("project.project", "export_gantt_excel", ({ args }) => {
-            expect(args).toEqual([[1]]);
+        onRpc("project.project", "export_gantt_excel", ({ args: [projectIds, rows] }) => {
+            expect(projectIds).toEqual([1]);
+            expect(rows.filter((row) => row.kind === "task").map((row) => row.task_id)).toEqual([1, 2, 2, 3, 4]);
             return { data: btoa("xlsx bytes"), filename: "Website - Gantt.xlsx" };
         });
         patchWithCleanup(downloadFile, {
@@ -1851,16 +1869,16 @@ describe("GanttView", () => {
         await animationFrame();
         expect(".o_gantt_column_option:contains(Estimate) input").toBeChecked();
         expect(".o_gantt_column_option:contains(Stage) input").toBeChecked();
-        expect(saves).toEqual(["deadline,planned_hours"]);
+        expect(saves).toEqual(["end,planned_hours"]);
 
         firstSave.resolve();
         await animationFrame();
-        expect(saves).toEqual(["deadline,planned_hours", "deadline,planned_hours,stage"]);
+        expect(saves).toEqual(["end,planned_hours", "end,planned_hours,stage"]);
         expect(".o_gantt_timeline .vis-label .o_gantt_cell[data-column='stage']").toHaveCount(5);
     });
 
     test("a reload answering while a column save is on its way keeps the columns chosen", async () => {
-        let storedColumns = "deadline";
+        let storedColumns = "end";
         const save = Promise.withResolvers();
         serveGanttData([], () => makePayload({ columns: storedColumns.split(",") }));
         onRpc("res.users", "write", async ({ args }) => {
@@ -1873,14 +1891,14 @@ describe("GanttView", () => {
         await contains(".o_gantt_column_option:contains(Estimate)").click();
         await gantt.loadData({ keepWindow: true });
         await animationFrame();
-        expect(gantt.state.columns).toEqual(["deadline", "planned_hours"]);
+        expect(gantt.state.columns).toEqual(["end", "planned_hours"]);
         expect(".o_gantt_timeline .vis-label .o_gantt_cell[data-column='planned_hours']").toHaveCount(5);
 
         save.resolve();
         await animationFrame();
         await gantt.loadData({ keepWindow: true });
         await animationFrame();
-        expect(gantt.state.columns).toEqual(["deadline", "planned_hours"]);
+        expect(gantt.state.columns).toEqual(["end", "planned_hours"]);
     });
 
     test("a column save the server refuses puts the stored columns back and shows why", async () => {
@@ -1892,7 +1910,7 @@ describe("GanttView", () => {
         await contains(".o_gantt_columns_toggle").click();
         await contains(".o_gantt_column_option:contains(Estimate)").click();
         await animationFrame();
-        expect(gantt.state.columns).toEqual(["deadline"]);
+        expect(gantt.state.columns).toEqual(["end"]);
         expect(".o_gantt_timeline .vis-label .o_gantt_cell[data-column='planned_hours']").toHaveCount(0);
         expect(".o_notification_content").toHaveText("You cannot change these preferences.");
     });
@@ -1900,7 +1918,7 @@ describe("GanttView", () => {
     test("the columns cannot be toggled before the first load gives the stored ones", async () => {
         const firstLoad = Promise.withResolvers();
         const saves = [];
-        serveGanttData([], () => firstLoad.promise.then(() => makePayload({ columns: ["deadline", "stage"] })));
+        serveGanttData([], () => firstLoad.promise.then(() => makePayload({ columns: ["end", "stage"] })));
         onRpc("res.users", "write", ({ args }) => {
             saves.push(args[1].gantt_columns);
             return true;
@@ -1918,7 +1936,7 @@ describe("GanttView", () => {
         await contains(".o_gantt_columns_toggle").click();
         await contains(".o_gantt_column_option:contains(Estimate)").click();
         await animationFrame();
-        expect(saves).toEqual(["deadline,planned_hours,stage"]);
+        expect(saves).toEqual(["end,planned_hours,stage"]);
     });
 
     test("a chart gone before its first load ends draws nothing", async () => {

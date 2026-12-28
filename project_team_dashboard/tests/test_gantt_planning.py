@@ -411,12 +411,6 @@ class TestProjectBaseline(GanttPlanningCommon):
 
 @tagged("post_install", "-at_install")
 class TestGanttColumnsPreference(GanttPlanningCommon):
-    def test_new_user_gets_default_columns(self):
-        self.assertEqual(
-            self.user_dev1._get_gantt_columns(),
-            ["assignees", "deadline", "planned_hours", "spent_hours"],
-        )
-
     def test_plain_user_writes_own_columns(self):
         self.user_floor.with_user(self.user_floor).write({"gantt_columns": "stage,unknown,assignees"})
         self.assertEqual(self.user_floor._get_gantt_columns(), ["assignees", "stage"])

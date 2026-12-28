@@ -181,7 +181,7 @@ stage, *Show Closed* to add the Done and Cancelled tasks, faceted search
 (Assignee, Task, Key, Stage, Type) with a jump to any shown task by key or
 name, several projects at once. A task with a single planned date gets a
 one-day bar, and its tooltip shows that date alone. Bars take the colour
-of their stage (grey for a stage whose tasks shown are all closed, legend
+of their stage (grey for a stage whose loaded tasks are all closed, legend
 built from the stages shown) and show the task's progress; an open task
 whose bar ends before today gets a red outline. Grouped by user, a bar
 whose planned dates overlap another task of the same person (a task and
@@ -189,28 +189,67 @@ its own sub-tasks do not count) gets a red dashed outline, unless it is
 overdue, and its tooltip names the tasks it overlaps; the legend's
 *Overlap* entry explains the outline. Dependencies are drawn as orange
 elbow connectors from the predecessor's end into the successor's start.
-**Export Excel** downloads the open tasks of those projects that have
-planned dates or a deadline as
-an .xlsx Gantt chart, sorted by start, with today's column marked and the
-day headers in the user's language ("05 mars" in French); a planned date
-the task does not have leaves its Start or End cell empty. The file is
-named after the first of those projects. The search facets and grouping
-are not applied. The chart is drawn with vis-timeline 7.7.0, which the
-module ships (``static/lib/vis-timeline``, MIT License) and loads on the
-first chart shown; the library injects its own styles.
+**Export Excel** downloads the chart as it is drawn. The chart is drawn
+with vis-timeline 7.7.0, which the module ships
+(``static/lib/vis-timeline``, MIT License) and loads on the first chart
+shown; the library injects its own styles.
 
-* **Attribute columns**: the left pane can show Assignees, Deadline,
-  Estimate, Spent hours and Stage next to the task name, as a fixed-width
-  grid with a header row; hours are right-aligned, and the Deadline is red
-  when past on an open task. The choice is stored per user
-  (``res.users.gantt_columns``); the first four are on by default. Columns
-  are shown only while their total width plus 140 px for the task name
-  fits in 60% of the chart width (all five need a chart about 1010 px
-  wide); otherwise they are hidden. The pane re-measures after a window
-  resize or a column change. A cell tooltip reads "<Column>: <value>"; a
-  header tooltip explains the column. The column that repeats the grouping
-  is left out: Assignees in Group by User, Stage in Group by Stage; its
-  checkbox is greyed out there but keeps the stored choice.
+* **Attribute columns**: next to the task name the left pane shows
+  **Priority**, then the columns the user ticked among Assignees, Start,
+  End, Estimate, Spent hours, Progress, Stage, Size, Task Type and Tags, in
+  this order, as a fixed-width grid with a header row; hours and progress
+  are right-aligned.
+
+  * Start and End are the task's planned start and end as days of the
+    viewer's time zone, empty where the task has none, as on a task with
+    only a deadline. End is red once past on an open task.
+  * Progress is the hours logged on the task and its sub-tasks against its
+    Estimate, at most 100%; 0% without an Estimate.
+  * Priority, Size and Task Type read as on the task form, in the viewer's
+    language.
+
+  The choice is stored per user (``res.users.gantt_columns``); Assignees,
+  End, Estimate, Spent hours and Stage are on by default. A stored
+  ``deadline``, a column the chart had before, shows End. Columns are
+  shown only while their total width plus 140 px for the task name fits in
+  60% of the chart width (the default ones need a chart 1100 px wide, all
+  of them about 1810 px); otherwise they are hidden, Priority too. The
+  pane re-measures after a window resize or a column change. A cell
+  tooltip reads "<Column>: <value>"; a header tooltip explains the column.
+  The column that repeats the grouping is left out: Assignees in Group by
+  User, Stage in Group by Stage; its checkbox is greyed out there but
+  keeps the stored choice.
+* **Search**: the chart shows only the tasks that match every search, and
+  the legend only their stages; a stage keeps its colour. A matching
+  sub-task whose parent does not match is a top-level row labelled
+  "sub-task of <parent key>". Grouped by user, a task is drawn under the
+  assignees an Assignee search names, under all of them without such a
+  search or when it names no single one.
+* **Excel export** (``project.gantt.excel``): the .xlsx file holds every
+  row of the chart in its order, also the rows of a collapsed group and
+  those out of view: the grouping with its headers, the search, *Show
+  Closed*, the *Stage History* rows, and *Unscheduled (N)* at the end. It
+  is named after the first of the projects the user can read.
+
+  * Columns: Key and Task, indented by level (up to 15), then the
+    columns of the chart, also the ones a narrow chart hides, then
+    Baseline Start and Baseline End with *Show Baseline*. End is red once
+    past on an open task; a *Stage History* row has the days of its visit.
+  * Time columns: a day, a week or a month each, as the chart's scale,
+    from one before the first day to one after the last, under their month
+    (their year at Month), named in the user's language. A week starts on
+    the first day of the week of that language and is cut at the 1st of a
+    month, as on the chart. Today's column is marked.
+  * Bars: in the colours of the stages, with the legend above the header,
+    outlined red when overdue; a diamond where the chart draws a point;
+    the baseline as a line under the bar. A bar fills every column it
+    touches.
+
+  The browser sends the rows and time columns it drew to
+  ``project.project.export_gantt_excel``, which checks them, leaves out the
+  tasks the user cannot read and takes the values of the chart's columns
+  from the tasks. A chart of more than 50,000 rows, or of more columns than a sheet
+  holds, is refused with a message.
 * **Moving bars**: a bar moves and resizes by whole days and keeps the time
   of day of its dates. A move writes only the planned dates the task has;
   a resize that drags the edge of a missing date sets it. The bars of
@@ -248,8 +287,7 @@ first chart shown; the library injects its own styles.
   opens them as a list.
 * **Milestones**: Milestone-type tasks and tasks with only a deadline are
   drawn as a diamond on their date (the planned start, the planned end of
-  a task that has no start, or the deadline), and exported as milestones
-  on that date in the Excel Gantt chart. A Milestone shown with its
+  a task that has no start, or the deadline), in the Excel file too. A Milestone shown with its
   sub-task rows and spanning more than one date is drawn as a bar.
 * **Keyboard, languages and colours**: the open icon of a task row and the
   names under *Unscheduled (N)* are buttons reached with Tab and pressed
@@ -287,7 +325,8 @@ methods of the dashboard and the chart (``get_team_dashboard_data``,
 ``get_team_dashboard_by_manager``, ``get_team_dashboard_by_department``,
 ``get_gantt_chart_data``) answer with the keys of the 16.0 branch:
 ``planned_hours`` carries the allocated hours, ``kanban_state`` the task's
-state, and ``progress`` is a percentage. ``readme/gantt_data_model.puml``
+state, and ``progress`` is a percentage. ``get_gantt_chart_data`` adds the
+values of the chart's own columns. ``readme/gantt_data_model.puml``
 draws the models of the Gantt chart; the design record is
 ``docs/adr/0015-project-team-dashboard-on-20-0-follows-the-odoo-20-core-where-it-differs-from-16-0.md``
 in this repository.

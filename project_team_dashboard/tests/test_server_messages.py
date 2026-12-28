@@ -1,6 +1,6 @@
 import base64
 import io
-from datetime import datetime, timedelta
+from datetime import timedelta
 from unittest.mock import patch
 
 import openpyxl
@@ -9,8 +9,11 @@ from odoo import Command, fields
 from odoo.tests import tagged
 from odoo.tools.translate import code_translations
 
+from odoo.addons.project_team_dashboard.models.res_users import GANTT_COLUMN_KEYS
+
 from .common import TeamDashboardCommon
 
+EVERY_CHART_COLUMN = ("priority",) + GANTT_COLUMN_KEYS
 FRENCH = {
     "Project not found": "Projet introuvable",
     "Unassigned": "Non assigné",
@@ -19,12 +22,19 @@ FRENCH = {
     "Gantt Chart": "Diagramme de Gantt",
     "Key": "Clé",
     "Task": "Tâche",
-    "Type": "Type de tâche",
-    "Assignee": "Responsable",
+    "Priority": "Priorité",
+    "Assignees": "Responsables",
     "Start": "Début",
     "End": "Fin",
+    "Estimate h": "Estimé h",
+    "Spent h": "Passé h",
     "Progress": "Avancement",
     "Stage": "Étape",
+    "Size": "Taille",
+    "Task Type": "Type de tâche",
+    "Tags": "Étiquettes",
+    "Baseline Start": "Début de référence",
+    "Baseline End": "Fin de référence",
     "User not found": "Utilisateur introuvable",
     "No employee record found for this user": "Aucun employé pour cet utilisateur",
     "Department not found": "Département introuvable",
@@ -46,7 +56,7 @@ class TestServerMessagesTranslated(TeamDashboardCommon):
         )
         cls.Project = cls.env["project.project"].with_context(lang="fr_FR")
         now = fields.Datetime.now()
-        cls.env["project.task"].create(
+        cls.task = cls.env["project.task"].create(
             {
                 "name": "Nobody's task",
                 "project_id": cls.project.id,
@@ -110,32 +120,40 @@ class TestServerMessagesTranslated(TeamDashboardCommon):
             "Département hors des sociétés choisies",
         )
 
+    def _export(self, project_ids, rows):
+        days = [{"start_day": day, "label": day[-2:], "group": "novembre 2026"} for day in ("2026-11-16", "2026-11-17")]
+        options = {"scale": "day", "columns": days, "chart_columns": list(EVERY_CHART_COLUMN), "show_baseline": True}
+        return self.Project.export_gantt_excel(project_ids, rows, options)
+
+    def _export_sheet(self):
+        row = {"kind": "task", "task_id": self.task.id, "start_day": "2026-11-16", "end_day": "2026-11-17"}
+        result = self._export([self.project.id], [row])
+        return openpyxl.load_workbook(io.BytesIO(base64.b64decode(result["data"]))).active
+
     def test_export_errors_sheet_and_column_titles(self):
-        self.assertEqual(self.Project.export_gantt_excel([])["error"], "Aucun projet sélectionné")
-        self.assertEqual(self.Project.export_gantt_excel([self.project_plain.id])["error"], "Aucune tâche planifiée")
-        result = self.Project.export_gantt_excel([self.project.id])
-        sheet = openpyxl.load_workbook(io.BytesIO(base64.b64decode(result["data"]))).active
+        self.assertEqual(self._export([], [])["error"], "Aucun projet sélectionné")
+        self.assertEqual(self._export([self.project.id], [])["error"], "Aucune tâche planifiée")
+        sheet = self._export_sheet()
         self.assertEqual(sheet.title, "Diagramme de Gantt")
         self.assertEqual(
-            [cell.value for cell in sheet[1]][:8],
-            ["Clé", "Tâche", "Type de tâche", "Responsable", "Début", "Fin", "Avancement", "Étape"],
-        )
-
-    def test_the_day_headers_name_the_months_in_the_user_language(self):
-        project = self.env["project.project"].create({"name": "Month Turn"})
-        self.env["project.task"].create(
-            {
-                "name": "Across the month end",
-                "project_id": project.id,
-                "planned_date_start": datetime(2026, 1, 30, 12),
-                "planned_date_end": datetime(2026, 2, 2, 12),
-            }
-        )
-        result = self.Project.export_gantt_excel([project.id])
-        sheet = openpyxl.load_workbook(io.BytesIO(base64.b64decode(result["data"]))).active
-        self.assertEqual(
-            [cell.value for cell in sheet[1]][8:],
-            ["29 janv.", "30 janv.", "31 janv.", "01 févr.", "02 févr.", "03 févr."],
+            [cell.value for cell in sheet[1]][:15],
+            [
+                "Clé",
+                "Tâche",
+                "Priorité",
+                "Responsables",
+                "Début",
+                "Fin",
+                "Estimé h",
+                "Passé h",
+                "Avancement",
+                "Étape",
+                "Taille",
+                "Type de tâche",
+                "Étiquettes",
+                "Début de référence",
+                "Fin de référence",
+            ],
         )
 
     def test_a_sheet_title_too_long_or_with_characters_excel_refuses_is_cut_to_one_it_takes(self):
@@ -155,6 +173,4 @@ class TestServerMessagesTranslated(TeamDashboardCommon):
                     {("project_team_dashboard", "fr_FR"): {**FRENCH, "Gantt Chart": translation}},
                 ),
             ):
-                result = self.Project.export_gantt_excel([self.project.id])
-                sheet = openpyxl.load_workbook(io.BytesIO(base64.b64decode(result["data"]))).active
-                self.assertEqual(sheet.title, sheet_title)
+                self.assertEqual(self._export_sheet().title, sheet_title)

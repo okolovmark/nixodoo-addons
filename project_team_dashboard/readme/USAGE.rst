@@ -59,8 +59,8 @@ Team Dashboard
    earlier or later with the arrows around **Today**, press **Fit All** to
    see every task, **Group** by user (the default), task or stage, press
    **Show Closed** to include Done and Cancelled tasks, add more projects
-   with *Add project…*, and press **Export Excel** for an .xlsx (the
-   export always leaves out closed tasks).
+   with *Add project…*, and press **Export Excel** for an .xlsx of the
+   chart as it is drawn.
 
 Opening a task and coming back through the breadcrumb, or switching
 between the cards and the chart, keeps the mode, team, period and the
@@ -95,16 +95,26 @@ rows you may open, and ``data`` comes only when you name it.
 Plan in the Gantt chart
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-* Columns: open the columns menu and tick the attribute columns to show;
-  hover a column name there or in the header for what it holds. On a
-  narrow screen the columns are hidden until the window is wide enough for
-  them, or until fewer are ticked. Grouped by User or Stage, the column
-  with the same information (Assignees or Stage) is not shown.
+* Columns: open the columns menu and tick the attribute columns to show
+  after **Priority**, which always shows; hover a column name there or in
+  the header for what it holds. An empty Start or End means the task has
+  no planned start or end. On a narrow screen the columns are hidden until
+  the window is wide enough for them, or until fewer are ticked. Grouped
+  by User or Stage, the column with the same information (Assignees or
+  Stage) is not shown.
 * Find a task: type its key or part of its name in the search box and pick
   it under *Go to task* (or press Enter for the first one); the chart
   scrolls to its bar, selects it and briefly highlights its row. Pick a
   field there (Assignee, Task, Key, Stage, Type) to narrow the chart to
-  one of its values.
+  the tasks with one of its values; each further search narrows it more.
+  Remove a search with its cross.
+* Export: set the chart up as the file should be, with the scale (Week or
+  Month suit a long plan), the grouping, the search, the columns, *Show
+  Closed*, *Stage History* and *Show Baseline*, then press **Export
+  Excel**. A message says why when there is no file: no project selected,
+  the chart still loading, no task with planned dates, or too many rows or
+  columns for one sheet (choose Week or Month, or narrow the chart with a
+  search).
 * Link tasks: hover the predecessor's bar, or select it (tap it on a touch
   screen), and drag the handle shown just past its end (right of the bar,
   left of it in a right-to-left language) onto the dependent task. Click

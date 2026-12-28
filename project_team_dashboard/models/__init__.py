@@ -1,4 +1,5 @@
 from . import project_baseline
+from . import project_gantt_excel
 from . import project_project
 from . import project_task
 from . import project_task_dependency_lag
