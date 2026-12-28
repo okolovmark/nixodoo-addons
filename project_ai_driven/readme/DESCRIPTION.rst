@@ -1262,6 +1262,15 @@ domains. ``project_decision_record`` uses these hooks for its records.
 record is ``docs/adr/0013-a-project-s-access-is-a-mode-and-member-roles.md``
 in this repository.
 
+**Header items of other modules** (``usePushedRefresh``)
+
+``@project_ai_driven/header_item/pushed_refresh_hook`` keeps the data of an
+item in the header of the web client up to date without a question to the
+server on a clock, for ``project_timesheet_systray`` and
+``project_support_request``. The item names a bus notification, which the
+server sends when the data changed, and the function that loads the data.
+Only the tabs on screen load it; a hidden tab waits until it is shown.
+
 **Coming from 16.0**
 
 The module's models, fields and selection values carry the names of the

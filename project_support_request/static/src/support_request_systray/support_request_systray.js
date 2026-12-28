@@ -1,4 +1,5 @@
-import { Component, onMounted, onWillStart, onWillUnmount, proxy } from "@odoo/owl";
+import { Component, onWillStart, proxy } from "@odoo/owl";
+import { usePushedRefresh } from "@project_ai_driven/header_item/pushed_refresh_hook";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { useDropdownState } from "@web/core/dropdown/dropdown_hooks";
 import { deserializeDateTime } from "@web/core/l10n/dates";
@@ -10,7 +11,6 @@ import { useService } from "@web/core/utils/hooks";
 const { DateTime } = luxon;
 
 const PAGE_SIZE = 5;
-const REFRESH_INTERVAL = 60000;
 const PRIORITY_CLASSES = {
     0: "text-muted opacity-50",
     1: "text-muted",
@@ -29,7 +29,7 @@ export class SupportRequestSystray extends Component {
     setup() {
         this.action = useService("action");
         this.notification = useService("notification");
-        this.dropdown = useDropdownState();
+        this.dropdown = useDropdownState({ onClose: () => this.refresh.loadIfStale() });
         this.state = proxy({
             configured: false,
             activeTab: "bugs",
@@ -47,19 +47,33 @@ export class SupportRequestSystray extends Component {
             priorityLabels: {},
         });
 
+        this.refresh = usePushedRefresh({
+            notificationType: "project_support_request/requests_changed",
+            fetch: () => {
+                this.state.loading = true;
+                return rpc("/project_support_request/systray", { tab: this.state.activeTab });
+            },
+            onLoaded: (result) => {
+                this.state.configured = result.configured;
+                this.state.bugsCount = result.bugs_count || 0;
+                this.state.othersCount = result.others_count || 0;
+                this.state.tickets = result.tickets || [];
+                this.state.total = result.total || 0;
+                this.state.loading = false;
+            },
+            onFailed: () => {
+                this.state.configured = false;
+                this.state.tickets = [];
+                this.state.loading = false;
+            },
+            isPaused: () => this.dropdown.isOpen,
+        });
+
         // Not awaited: the header does not wait for the item.
         onWillStart(() => {
             this.fetchConfig();
             this.fetchData();
         });
-        onMounted(() => {
-            this.refreshInterval = setInterval(() => {
-                if (!this.dropdown.isOpen) {
-                    this.fetchData();
-                }
-            }, REFRESH_INTERVAL);
-        });
-        onWillUnmount(() => clearInterval(this.refreshInterval));
     }
 
     async fetchConfig() {
@@ -72,20 +86,8 @@ export class SupportRequestSystray extends Component {
         }
     }
 
-    async fetchData() {
-        this.state.loading = true;
-        try {
-            const result = await rpc("/project_support_request/systray", { tab: this.state.activeTab });
-            this.state.configured = result.configured;
-            this.state.bugsCount = result.bugs_count || 0;
-            this.state.othersCount = result.others_count || 0;
-            this.state.tickets = result.tickets || [];
-            this.state.total = result.total || 0;
-        } catch {
-            this.state.configured = false;
-            this.state.tickets = [];
-        }
-        this.state.loading = false;
+    fetchData() {
+        return this.refresh.load();
     }
 
     get openCount() {
