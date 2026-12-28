@@ -180,11 +180,6 @@ export function shiftByWholeDays(original, moved) {
     return DateTime.fromJSDate(new Date(original)).plus({ days: wholeDaysBetween(original, moved) }).toJSDate();
 }
 
-function dayNumber(isoDate) {
-    const [year, month, day] = isoDate.substring(0, 10).split("-").map(Number);
-    return Date.UTC(year, month - 1, day) / DAY_MS;
-}
-
 function byPlannedStart(a, b) {
     return (a.planned_date_start || "").localeCompare(b.planned_date_start || "");
 }
@@ -462,21 +457,20 @@ export function formatTaskType(value) {
 }
 
 export function analyzeDependencies(tasks) {
-    const taskById = new Map(tasks.map((task) => [task.id, task]));
+    const taskIds = new Set(tasks.map((task) => task.id));
     const edges = {};
     for (const task of tasks) {
         const lags = task.depend_on_lags || {};
         for (const predecessorId of task.depend_on_ids || []) {
-            const predecessor = taskById.get(predecessorId);
-            if (!predecessor) {
+            if (!taskIds.has(predecessorId)) {
                 continue;
             }
-            const lag = lags[predecessorId] || 0;
-            const info = { lag, violated: false };
-            if (predecessor.plan_date_end && task.plan_date_start) {
-                info.violated = dayNumber(task.plan_date_start) < dayNumber(predecessor.plan_date_end) + lag;
-            }
-            edges[`${predecessorId}_${task.id}`] = info;
+            // the server counts the lag in the worked days of the task's assignees
+            const minDay = (task.depend_on_min_days || {})[predecessorId];
+            edges[`${predecessorId}_${task.id}`] = {
+                lag: lags[predecessorId] || 0,
+                violated: Boolean(minDay && task.planned_day_start && task.planned_day_start < minDay),
+            };
         }
     }
     return { edges };
@@ -608,6 +602,7 @@ export function buildGanttModel(data, options) {
         edges: [],
         historyEdges: [],
         stageLegend: [],
+        hasTimeOff: false,
         analysis: { edges: {} },
         canLink: tasks.some((task) => task.can_write),
         isEmpty: !tasks.length && !unscheduled.length,
@@ -801,7 +796,48 @@ export function buildGanttModel(data, options) {
     model.analysis = analyzeDependencies(tasks);
     model.edges = dependencyEdges(tasks, items, options.groupBy === "user");
     model.range = dateRange(items);
+    const timeOffItems = buildTimeOffItems(items, taskMap, data.time_off || {}, options.groupBy);
+    model.hasTimeOff = timeOffItems.length > 0;
+    items.push(...timeOffItems);
     return model;
+}
+
+/**
+ * The shades behind the rows: the time off of the row's person grouped by user, else the time when all
+ * the task's assignees are off. Time off every row has, a public holiday, is one shade across the chart.
+ */
+function buildTimeOffItems(items, taskMap, timeOffByName, groupBy) {
+    const rows = items
+        .filter((item) => item.isTaskBar)
+        .map((item) => {
+            const isPersonRow = groupBy === "user" && item.userId;
+            const name = isPersonRow ? `user_${item.userId}` : taskMap[item.taskId].time_off;
+            return { group: item.group, timeOff: timeOffByName[name] };
+        });
+    const rowCounts = new Map();
+    for (const { timeOff } of rows) {
+        for (const period of timeOff || []) {
+            rowCounts.set(period.join(), (rowCounts.get(period.join()) || 0) + 1);
+        }
+    }
+    const shade = (id, [start, end], group) => ({
+        id: `off_${id}_${start}`,
+        ...(group && { group }),
+        type: "background",
+        start: utcToDate(start),
+        end: utcToDate(end),
+        className: "gantt-time-off",
+        editable: false,
+        selectable: false,
+        view: { kind: "plain" },
+    });
+    const isShared = (period) => rowCounts.get(period.join()) === rows.length;
+    return [
+        ...(rows[0]?.timeOff || []).filter(isShared).map((period) => shade("all", period)),
+        ...rows.flatMap(({ group, timeOff }) =>
+            (timeOff || []).filter((period) => !isShared(period)).map((period) => shade(group, period, group))
+        ),
+    ];
 }
 
 function baselineItems(items, taskMap) {

@@ -1,6 +1,8 @@
-* The Gantt chart does not reschedule tasks: a violated dependency lag is
-  only drawn red.
-* Dependency lags count calendar days, not working days.
+* Auto-scheduling does not level the load: two tasks of one person can land
+  on the same days.
+* Auto-scheduling looks at the time off known when a task moves: a leave
+  approved later moves the task at the next change of it or of the tasks it
+  depends on.
 * Each project keeps a single baseline; saving a new one deletes the
   previous one, so there is no baseline history.
 * The Gantt attribute columns cannot be sorted.

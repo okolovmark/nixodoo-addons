@@ -143,6 +143,11 @@
                         <span class="o_gantt_legend_dot o_gantt_legend_overlap"/>
                         Overlap
                     </span>
+                    <span t-if="this.state.hasTimeOff" class="o_gantt_legend_time_off_item d-inline-flex align-items-center gap-1"
+                          title="Time off or a public holiday. Grouped by user, of the person of the row; otherwise the time when none of the task's assignees works.">
+                        <span class="o_gantt_legend_dot o_gantt_legend_time_off"/>
+                        Time off
+                    </span>
                     <span class="d-inline-flex align-items-center gap-1">
                         <span class="o_gantt_legend_diamond"/>
                         Milestone
@@ -352,7 +357,7 @@
                 <i class="oi me-1" data-icon="warning" aria-hidden="true"/>
                 Starts before the predecessor ends plus the lag.
             </div>
-            <label class="small mb-1" for="o_gantt_dep_lag">Lag, days</label>
+            <label class="small mb-1" for="o_gantt_dep_lag">Lag, working days</label>
             <input id="o_gantt_dep_lag" type="number" min="0" step="1"
                    class="o_gantt_dep_lag_input form-control form-control-sm"
                    t-att-value="this.state.lag"

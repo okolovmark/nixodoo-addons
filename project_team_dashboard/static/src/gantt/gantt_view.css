@@ -57,6 +57,9 @@
 .o_gantt_view .o_gantt_legend_overlap {
     border: 2px dashed var(--danger);
 }
+.o_gantt_view .o_gantt_legend_time_off {
+    background-color: var(--gray-300);
+}
 .o_gantt_view .o_gantt_legend_diamond {
     display: inline-block;
     width: 8px;
@@ -188,6 +191,10 @@
     transform: rotate(45deg);
 }
 
+.o_gantt_view .vis-item.vis-background.gantt-time-off {
+    background-color: var(--gray-300);
+    opacity: 0.6;
+}
 .o_gantt_view .vis-item.gantt-baseline {
     z-index: 0;
     height: 5px;

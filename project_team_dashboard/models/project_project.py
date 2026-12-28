@@ -181,6 +181,7 @@ class ProjectProject(models.Model):
             "columns": self.env.user._get_gantt_columns(),
             "is_project_manager": self.env.user.has_group("project.group_project_manager"),
             "unscheduled": [],
+            "time_off": {},
         }
 
         if project_ids:
@@ -337,13 +338,10 @@ class ProjectProject(models.Model):
             task_dict.update(task._gantt_task_attributes(writable_ids, lags_by_task.get(task.id, {})))
             baseline_line = baseline_by_task.get(task.id, self.env["project.baseline.line"])
             baseline_end = Task._gantt_local_date(baseline_line.planned_date_end)
-            plan_start = has_planned_dates and Task._gantt_local_date(task.planned_date_start)
             plan_end = has_planned_dates and Task._gantt_local_date(task.planned_date_end)
             task_dict.update(
                 {
                     "is_deadline_only": is_deadline_only,
-                    "plan_date_start": fields.Date.to_string(plan_start),
-                    "plan_date_end": fields.Date.to_string(plan_end),
                     "baseline_date_start": fields.Datetime.to_string(baseline_line.planned_date_start),
                     "baseline_date_end": fields.Datetime.to_string(baseline_line.planned_date_end),
                     "baseline_shift_days": ((plan_end - baseline_end).days if plan_end and baseline_end else False),
@@ -372,9 +370,14 @@ class ProjectProject(models.Model):
                 task_dict["project_name"] = self._get_project_label(task.project_id)
             unscheduled_data.append(task_dict)
 
+        schedule = self._get_gantt_schedule(all_tasks)
+        for task_dict in tasks_data:
+            task_dict.update(schedule["tasks"][task_dict["id"]])
+
         result.update(
             {
                 "tasks": tasks_data,
+                "time_off": schedule["time_off"],
                 "today": fields.Date.to_string(today),
                 "tasks_without_dates": len(unscheduled_data),
                 "unscheduled": unscheduled_data,

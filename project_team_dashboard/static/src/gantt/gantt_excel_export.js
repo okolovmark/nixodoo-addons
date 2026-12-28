@@ -46,7 +46,7 @@ export function buildGanttExportRows(groups, items, { tasks, stageLegend, showBa
     const stageColors = new Map(stageLegend.map((stage) => [stage.stageId, stage.solid]));
     const barsByGroup = new Map();
     const baselinesByGroup = new Map();
-    for (const item of items) {
+    for (const item of items.filter((candidate) => candidate.type !== "background")) {
         const byGroup = String(item.id).startsWith("bl_") ? baselinesByGroup : barsByGroup;
         byGroup.set(item.group, item);
     }

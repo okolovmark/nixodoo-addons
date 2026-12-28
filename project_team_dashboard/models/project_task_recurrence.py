@@ -7,6 +7,14 @@ class ProjectTaskRecurrence(models.Model):
     _inherit = "project.task.recurrence"
 
     @api.model
+    def _create_next_occurrences(self, occurrences_from):
+        """In a project scheduled automatically, the date the interval gives is the earliest start of the
+        next occurrence, which would else follow tasks closed long before it."""
+        tasks = super()._create_next_occurrences(occurrences_from)
+        tasks._with_subtasks()._keep_chosen_dates()
+        return tasks
+
+    @api.model
     def _create_next_occurrences_values(self, recurrence_by_task):
         """Move the planned dates of the next occurrence and of its sub-tasks by the interval, as Odoo
         moves their Deadline. Not through _get_recurring_fields_to_postpone: Odoo reads those as the
@@ -15,6 +23,8 @@ class ProjectTaskRecurrence(models.Model):
         vals_list = super()._create_next_occurrences_values(recurrence_by_task)
         for (task, recurrence), vals in zip(recurrence_by_task.items(), vals_list, strict=True):
             vals.update(recurrence._get_postponed_planned_dates(task.sudo()))
+            # the earliest start of this occurrence is none of the next one
+            vals.pop("planned_not_before", None)
         return vals_list
 
     def _get_postponed_planned_dates(self, task):

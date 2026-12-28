@@ -261,12 +261,19 @@ shown; the library injects its own styles.
   makes the second task depend on the first (core ``depend_on_ids``). Both
   tasks need a project with Task Dependencies on. Clicking an arrow opens a
   popover to set its dependency lag or remove the link.
-* **Dependency lag** (``project.task.dependency.lag``): calendar days per
-  dependency, zero or more; no row means lag 0. The chart only checks it,
-  on the viewer's days: a link whose successor starts before the
-  predecessor's end plus the lag is drawn red with a warning. No date moves
-  automatically. Copying a task keeps the lags of the dependencies that are
+* **Dependency lag** (``project.task.dependency.lag``): working days per
+  dependency, zero or more; no row means lag 0. They are the days the
+  assignees of the dependent task work, as in *Auto-scheduling*: after an
+  end on Thursday evening a lag of 2 lets a task start on Tuesday, for who
+  works Monday to Friday. A link whose successor starts on an earlier day
+  is drawn red with a warning; without a lag it may start on the day its
+  predecessor ends. Copying a task keeps the lags of the dependencies that are
   copied with it; removing a dependency removes its lag.
+* **Time off**: approved time off and public holidays are shaded behind the
+  rows. Grouped by user, a row shows the time off of its person; grouped by
+  task or stage, the time when none of the task's assignees works. The
+  shade has no reason and no kind of leave, as most users may not read the
+  leaves of others. Days off the working schedule are not shaded.
 * **Baseline** (``project.baseline`` / ``project.baseline.line``): *Save
   Baseline* (Project Administrators) stores the planned start, planned end
   and deadline of every open task with at least one of these dates, one
@@ -319,6 +326,49 @@ shown; the library injects its own styles.
   tooltip), and the User grouping outlines no overlap (the legend's
   *Overlap* entry is hidden, as in the Task and Stage groupings). A
   task with no row in the log keeps its own bar.
+
+**Auto-scheduling** (``project.project``, ``is_auto_scheduled``)
+
+In a project with **Auto-schedule Dependent Tasks**, off by default, a task
+starts at the first working moment after the tasks it depends on end, and
+moves later or earlier with them, whoever moved them and wherever: on the
+chart, on a form, by an import. The task keeps the working hours its dates
+had when they were chosen, also when a leave has been added since, and the
+move goes on down the chain.
+
+* **Working time** is the one of the task's assignees: their employee's
+  working schedule, without their time off and public holidays. A moment is
+  worked when at least one of them works. Without an assignee, or for one
+  without an employee, the schedule of the project's company counts.
+* **Not Earlier Than** (``planned_not_before``): a start chosen by hand, on
+  the chart or the form, is kept as the earliest one, and shows on the
+  form. Clear it to let the task follow its predecessors freely. A task that
+  waits for nothing any more goes back to it. Switching
+  the project on keeps the start of every open task this way, so only the
+  tasks that start too early move; the form tells how many before the save.
+* **What moves**: an open task with a planned date, a milestone as a point,
+  a task with one date by that date. A task with sub-tasks moves through
+  its open sub-tasks, each no earlier than the parent may start.
+* **What stays**: a task that has started (an *In Progress Stage* or logged
+  hours), a closed one, one with **Schedule Manually**
+  (``is_manually_scheduled``), one without dates, and one in a project
+  without the switch. Its arrow turns red when it starts too early.
+* **What a task waits for**: the planned end of an open task; the moment a
+  Done task was closed; nothing for a task Cancelled, archived or without a
+  planned end. Of several, the latest decides.
+* A task moves also when the user who caused it may not edit it. A note in
+  its chatter gives the former and the new dates and the key of the task it
+  waits for.
+* The tasks that wait for a task do not wait for its copy, nor for the next
+  occurrence of a recurring task. A next occurrence starts by its interval.
+* Two tasks can wait for each other through their parents, which Odoo does
+  not refuse: these stay where they are.
+
+``project_team_dashboard/work_time.py`` counts the working time and
+``project_task_schedule.py`` holds the order and the rules; the design
+record is
+``docs/adr/0023-auto-scheduling-moves-dependent-tasks-in-working-time-project-by-project.md``
+in this repository.
 
 Project users reach lags and baselines only through the Gantt methods,
 which check their rights on the tasks and projects first. The server

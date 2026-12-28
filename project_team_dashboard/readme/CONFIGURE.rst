@@ -2,7 +2,10 @@ Projects
 ~~~~~~~~
 
 * Tick **Task Dependencies** on the project to link its tasks from the
-  Gantt chart.
+  Gantt chart. Tick **Auto-schedule Dependent Tasks** below it to have
+  dependent tasks move by themselves; the form tells how many move on the
+  save. Give the assignees an employee with a working schedule: tasks are
+  placed in it.
 * On the project's task stages (Project > Configuration > Task Stages,
   developer mode only) tick **In Progress Stage** on the working stages and
   **Backlog Stage** on the backlog stages; the Backlog list and the Team

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="project_project_view_form_auto_schedule" model="ir.ui.view">
+        <field name="name">project.project.form.auto.schedule.inherit.project_team_dashboard</field>
+        <field name="model">project.project</field>
+        <field name="inherit_id" ref="project.edit_project" />
+        <field name="arch" type="xml">
+            <xpath expr="//setting[@id='task_dependencies_setting']" position="after">
+                <setting
+                    class="col-lg-12"
+                    id="auto_schedule_setting"
+                    help="Move a task when the tasks it depends on move, by the working schedule of its assignees"
+                    invisible="not allow_task_dependencies"
+                >
+                    <field name="is_auto_scheduled" />
+                    <div class="alert alert-info mt-2 mb-0" role="status" invisible="not auto_schedule_notice">
+                        <field name="auto_schedule_notice" />
+                    </div>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>

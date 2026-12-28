@@ -84,8 +84,6 @@ function makeTask(values) {
         planned_date_end: "2026-11-18 17:00:00",
         has_planned_date_start: true,
         has_planned_date_end: true,
-        plan_date_start: "2026-11-16",
-        plan_date_end: "2026-11-18",
         stage_id: 11,
         stage_name: "In Progress",
         stage_sequence: 2,
@@ -137,8 +135,6 @@ function makeTasks() {
             child_ids: [3],
             planned_date_start: "2026-11-19 08:00:00",
             planned_date_end: "2026-11-25 17:00:00",
-            plan_date_start: "2026-11-19",
-            plan_date_end: "2026-11-25",
             user_names: "Alice, Bob",
             user_list: [
                 { id: 7, name: "Alice" },
@@ -155,8 +151,6 @@ function makeTasks() {
             parent_label: "PROJ-2",
             planned_date_start: "2026-11-20 08:00:00",
             planned_date_end: "2026-11-22 17:00:00",
-            plan_date_start: "2026-11-20",
-            plan_date_end: "2026-11-22",
             user_names: "Bob",
             user_list: [{ id: 8, name: "Bob" }],
             stage_id: 12,
@@ -170,8 +164,6 @@ function makeTasks() {
             task_type: "milestone",
             planned_date_start: "2026-11-27 08:00:00",
             planned_date_end: "2026-11-27 08:00:00",
-            plan_date_start: "2026-11-27",
-            plan_date_end: "2026-11-27",
             user_names: "",
             user_list: [],
         }),
@@ -187,8 +179,6 @@ function withOneDate(task, realSide) {
     Object.assign(task, {
         [paddedKey]: dateToUtc(utcToDate(task[realKey]).getTime() + padding),
         [`has_${paddedKey}`]: false,
-        plan_date_start: false,
-        plan_date_end: false,
     });
 }
 
@@ -598,11 +588,46 @@ describe("gantt model", () => {
         expect(searchValues(tasks, "task_type")).toEqual(["milestone"]);
     });
 
-    test("a successor starting before its predecessor's end plus the lag is violated", () => {
+    test("a successor starting before the first day the server lets it start on is violated", () => {
         const tasks = makeTasks();
+        tasks[1].planned_day_start = "2026-11-19";
         expect(analyzeDependencies(tasks).edges).toEqual({ "1_2": { lag: 0, violated: false } });
-        tasks[1].depend_on_lags = { 1: 2 };
+        tasks[1].depend_on_min_days = { 1: "2026-11-19" };
+        expect(analyzeDependencies(tasks).edges).toEqual({ "1_2": { lag: 0, violated: false } });
+        Object.assign(tasks[1], { depend_on_lags: { 1: 2 }, depend_on_min_days: { 1: "2026-11-20" } });
         expect(analyzeDependencies(tasks).edges).toEqual({ "1_2": { lag: 2, violated: true } });
+    });
+
+    test("time off is a shade in the rows of the person, or of the task when none of its people works", () => {
+        const leave = ["2026-11-20 00:00:00", "2026-11-21 00:00:00"];
+        const payload = makePayload({ unscheduled: [], time_off: { user_7: [leave], people_7: [leave], people_7_8: [] } });
+        payload.tasks[0].time_off = "people_7";
+        payload.tasks[1].time_off = "people_7_8";
+        const shadesOf = (groupBy) =>
+            buildGanttModel(payload, { groupBy, facets: [], columns: [] })
+                .items.filter((item) => item.type === "background")
+                .map((item) => [item.group, dateToUtc(item.start), dateToUtc(item.end)]);
+        // Alice, 7, has two rows; her task shared with Bob is no time off grouped by task
+        expect(shadesOf("user")).toEqual([
+            ["ut_7_1", ...leave],
+            ["ut_7_2", ...leave],
+        ]);
+        expect(shadesOf("task")).toEqual([["t_1", ...leave]]);
+    });
+
+    test("time off every row has is one shade across the chart, and the chart's range stays the tasks'", () => {
+        const holiday = ["2027-11-01 00:00:00", "2027-11-02 00:00:00"];
+        const leave = ["2026-11-20 00:00:00", "2026-11-21 00:00:00"];
+        const payload = makePayload({ unscheduled: [], time_off: { people_7: [leave, holiday], people_8: [holiday] } });
+        const plainRange = buildGanttModel(payload, { groupBy: "task", facets: [], columns: [] }).range;
+        for (const task of payload.tasks) {
+            task.time_off = task.id === 1 ? "people_7" : "people_8";
+        }
+        const model = buildGanttModel(payload, { groupBy: "task", facets: [], columns: [] });
+        const shades = model.items.filter((item) => item.type === "background");
+        expect(shades.map((shade) => shade.group)).toEqual([undefined, "t_1"]);
+        expect(model.range).toEqual(plainRange);
+        expect(model.hasTimeOff).toBe(true);
     });
 
     test("the grouping column is never shown and columns give way to narrow charts", () => {
@@ -849,8 +874,6 @@ describe("GanttView", () => {
                 name,
                 planned_date_start: `${start} 01:00:00`,
                 planned_date_end: `${end} 00:00:00`,
-                plan_date_start: start,
-                plan_date_end: end,
                 ...values,
             });
         serveGanttData(loads, () =>
@@ -1239,6 +1262,22 @@ describe("GanttView", () => {
         expect(loads).toEqual([]);
         expect(".o_gantt_empty_state").toHaveText("Add a project to see its tasks on the Gantt chart.");
         expect(".o_gantt_timeline .vis-timeline").toHaveCount(0);
+    });
+
+    test("time off is drawn behind the bars and explained in the legend, only when there is some", async () => {
+        let timeOff = [["2026-11-20 00:00:00", "2026-11-21 00:00:00"]];
+        serveGanttData([], () => makePayload({ time_off: { user_7: timeOff } }));
+        const gantt = await mountGantt();
+        expect(".o_gantt_timeline .vis-background .vis-item.gantt-time-off").toHaveCount(2);
+        expect(".o_gantt_legend_time_off_item").toHaveText("Time off");
+        const shade = queryFirst(".o_gantt_timeline .vis-item.gantt-time-off");
+        expect(getComputedStyle(shade).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+        expect(gantt.excelExportRows().filter((row) => row.kind === "task").map((row) => row.start_day)[0]).toBe("2026-11-16");
+        timeOff = [];
+        await gantt.loadData();
+        await animationFrame();
+        expect(".o_gantt_timeline .vis-item.gantt-time-off").toHaveCount(0);
+        expect(".o_gantt_legend_time_off_item").toHaveCount(0);
     });
 
     test("a load the server refuses shows its message", async () => {

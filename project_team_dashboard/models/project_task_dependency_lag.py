@@ -20,8 +20,9 @@ class ProjectTaskDependencyLag(models.Model):
         ondelete="cascade",
     )
     lag_days = fields.Integer(
-        string="Lag, days",
-        help="Minimum number of calendar days between the predecessor's end and this task's start.",
+        string="Lag, working days",
+        help="Worked days between the end of the predecessor and the start of this task, by the working schedule of"
+        " the assignees of this task.",
     )
 
     _task_depends_on_uniq = models.Constraint(

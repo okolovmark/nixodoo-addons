@@ -4,17 +4,22 @@ skinparam classAttributeIconSize 0
 
 class "project.project" as Project {
   baseline_id : Many2one
+  is_auto_scheduled : Boolean
 }
 class "project.task" as Task {
   depend_on_ids : Many2many
   planned_date_start / planned_date_end : Datetime
   is_planned_from_subtasks : Boolean
+  is_manually_scheduled : Boolean
+  planned_not_before : Datetime
+  planned_work_hours : Float
+  closed_on : Datetime
   date_deadline : Datetime
 }
 class "project.task.dependency.lag" as Lag {
   task_id : Many2one
   depends_on_id : Many2one
-  lag_days : Integer (>= 0, calendar days)
+  lag_days : Integer (>= 0, working days)
   unique(task_id, depends_on_id)
 }
 class "project.baseline" as Baseline {
