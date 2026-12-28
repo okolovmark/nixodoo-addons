@@ -1,3 +1,4 @@
+from odoo.tests import new_test_user
 from odoo.tests.common import TransactionCase, tagged
 
 MODULE = "project_team_dashboard"
@@ -31,3 +32,13 @@ class TestPlanningMenu(TransactionCase):
                 menu = self.env.ref("%s.%s" % (MODULE, menu_name))
                 self.assertEqual(menu.action, self.env.ref("%s.%s" % (MODULE, action_name)))
                 self.assertFalse(menu.group_ids)
+
+    def test_a_project_user_without_a_timesheets_right_opens_what_the_menu_shows(self):
+        user = new_test_user(self.env, login="planning_no_timesheets", groups="project.group_project_user")
+        self.assertFalse(user.has_group("hr_timesheet.group_hr_timesheet_user"))
+        dashboard_menu = self.env.ref("%s.menu_ai_driven_project_dashboard" % MODULE)
+        self.assertIn(dashboard_menu.id, self.env["ir.ui.menu"].with_user(user)._visible_menu_ids())
+        project = self.env["project.project"].create({"name": "Planned Project", "privacy_visibility": "employees"})
+        self.env["project.task"].create({"name": "Planned Task", "project_id": project.id, "user_ids": user.ids})
+        data = self.env["project.project"].with_user(user).get_team_dashboard_data(project.id)
+        self.assertEqual([card["user_id"] for card in data["members"]], user.ids)
