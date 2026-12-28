@@ -241,17 +241,28 @@ class ProjectTask(models.Model):
     def create(self, vals_list):
         if self.env.context.get("is_schedule_nested"):
             return super().create(vals_list)
+        former_values = self._get_linked_subtasks(vals_list)._get_schedule_values()
         tasks = super(ProjectTask, self.with_context(is_schedule_nested=True)).create(vals_list).with_env(self.env)
-        tasks._with_subtasks()._record_closing({})
+        is_copied = self.env.context.get("is_schedule_copied")
         for task, vals in zip(tasks, vals_list):
             # a copy brings the choice of its original, an empty one too
-            is_start_kept = vals.get("planned_not_before") or self.env.context.get("is_schedule_copied")
-            task._with_subtasks()._keep_chosen_dates(is_start_kept=is_start_kept)
-        tasks._auto_schedule()
+            is_start_kept = vals.get("planned_not_before") or is_copied
+            task._with_subtasks()._keep_schedule_changes(former_values, is_start_kept)
+        if not is_copied:
+            tasks._auto_schedule()
         return tasks
 
     def copy(self, default=None):
-        return super(ProjectTask, self.with_context(is_schedule_copied=True)).copy(default).with_env(self.env)
+        default = dict(default or {})
+        if default.keys() & DATE_FIELDS:
+            # planned anew: the start chosen for the original is none of the copy
+            default.setdefault("planned_not_before", False)
+            context = {}
+        else:
+            context = {"is_schedule_copied": True}
+        tasks = super(ProjectTask, self.with_context(**context)).copy(default).with_env(self.env)
+        tasks._auto_schedule()
+        return tasks
 
     def write(self, vals):
         """Core writes the state of tasks within a write of their stage or project, and creates sub-tasks:
@@ -260,26 +271,15 @@ class ProjectTask(models.Model):
             return super().write(vals)
         is_family_changed = bool(FAMILY_FIELDS & vals.keys())
         family = self._with_subtasks() if is_family_changed else self.sudo()
+        former_values = (family | self._get_linked_subtasks([vals]))._get_schedule_values()
         # the tasks this write may let go of: they follow what is left to them
         former_relatives = self.sudo().browse()
         for field_name in ("parent_id", "child_ids", "dependent_ids"):
             if field_name in vals:
                 former_relatives |= self.sudo()[field_name]
-        former_dates = {
-            task.id: (task.planned_date_start, task.planned_date_end)
-            for task in family
-            if task.project_id.is_auto_scheduled
-        }
-        former_closed = {task.id: task.is_closed for task in family}
         result = super(ProjectTask, self.with_context(is_schedule_nested=True)).write(vals)
         family = self._with_subtasks() if is_family_changed else self.sudo()
-        family._record_closing(former_closed)
-        for task in family:
-            dates = (task.planned_date_start, task.planned_date_end)
-            former_start, former_end = former_dates.get(task.id, (None, None))
-            if dates != (former_start, former_end):
-                is_start_moved = (dates[0] or dates[1]) != (former_start or former_end)
-                task._keep_chosen_dates(is_start_kept=not is_start_moved or "planned_not_before" in vals)
+        family._keep_schedule_changes(former_values, "planned_not_before" in vals)
         (self | former_relatives.exists().with_env(self.env))._auto_schedule()
         return result
 
@@ -301,7 +301,6 @@ class ProjectTask(models.Model):
             outside_tasks = task_copy.dependent_ids - copies
             if outside_tasks:
                 task_copy.dependent_ids = [Command.unlink(task.id) for task in outside_tasks]
-        copied_tasks._auto_schedule()
 
     def _auto_schedule(self):
         """Move the tasks that depend on these, and these themselves, in the projects that switched it on."""
@@ -316,11 +315,40 @@ class ProjectTask(models.Model):
             tasks |= subtasks
         return tasks
 
-    def _record_closing(self, former_closed):
-        """Date the closing of the tasks that were just closed, and forget the one of those reopened."""
+    def _get_linked_subtasks(self, vals_list):
+        """The present tasks that child_ids commands make sub-tasks, with the sub-tasks of their own."""
+        task_ids = set()
+        for vals in vals_list:
+            for command in vals.get("child_ids") or ():
+                if command[0] in (Command.LINK, Command.UPDATE):
+                    task_ids.add(command[1])
+                elif command[0] == Command.SET:
+                    task_ids.update(command[2])
+        return self.browse(task_ids)._with_subtasks()
+
+    def _get_schedule_values(self):
+        """What a change is told by: {task id: (scheduled automatically, start, end, closed)}."""
+        return {
+            task.id: (
+                task.project_id.is_auto_scheduled,
+                task.planned_date_start,
+                task.planned_date_end,
+                task.is_closed,
+            )
+            for task in self.sudo()
+        }
+
+    def _keep_schedule_changes(self, former_values, is_start_kept):
+        """After a write: date the closing of the tasks just closed, forget the one of those reopened,
+        and keep the dates that changed, or came into a project scheduled automatically, as chosen."""
         for task in self.sudo().with_context(is_schedule_nested=True):
-            if task.is_closed != former_closed.get(task.id, False):
+            was_scheduled, *former_dates, was_closed = former_values.get(task.id, (False, False, False, False))
+            if task.is_closed != was_closed:
                 task.closed_on = task.is_closed and fields.Datetime.now()
+            start, end = task.planned_date_start, task.planned_date_end
+            if not was_scheduled or [start, end] != former_dates:
+                is_start_moved = not was_scheduled or (start or end) != (former_dates[0] or former_dates[1])
+                task._keep_chosen_dates(is_start_kept=is_start_kept or not is_start_moved)
 
     def _keep_chosen_dates(self, is_start_kept=False):
         """Keep the dates these tasks have now as chosen by hand, in the projects scheduled automatically:

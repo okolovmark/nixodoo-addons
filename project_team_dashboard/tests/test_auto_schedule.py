@@ -356,11 +356,28 @@ class TestAutoSchedule(AutoScheduleCommon):
         self.task_b.planned_not_before = False
         task_copy = self.task_a.copy({"planned_date_start": at(MON + WEEK, 9), "planned_date_end": at(WED + WEEK, 18)})
         self.assertFalse(task_copy.dependent_ids)
+        self.assertEqual(self._dates(task_copy), (at(MON + WEEK, 9), at(WED + WEEK, 18)), "as planned anew")
         self.assertEqual(self.task_b.depend_on_ids, self.task_a)
         self.assertEqual(self._dates(self.task_b), (at(THU, 9), at(FRI, 18)))
         follower_copy = self.task_b.copy()
         self.assertEqual(follower_copy.depend_on_ids, self.task_a)
         self.assertFalse(follower_copy.planned_not_before, "it follows as the original does")
+
+    def test_a_copy_of_a_task_moved_later_is_placed_once(self):
+        self.task_a.planned_date_end = at(FRI, 18)
+        task_copy = self.task_b.copy()
+        self.assertEqual(self._dates(task_copy), self._dates(self.task_b))
+        self.assertFalse(task_copy.message_ids.filtered(lambda message: "Auto-scheduling" in message.body))
+
+    def test_a_task_made_a_sub_task_from_its_parent_keeps_its_choice_and_its_closing(self):
+        with freeze_time(at(TUE, 12)):
+            self.task_a.state = "1_done"
+        self.task_b.planned_not_before = at(TUE, 9)
+        with freeze_time(at(FRI, 12)):
+            parent = self._create_task("Parent", False, False, child_ids=[Command.link(self.task_a.id)])
+            parent.child_ids = [Command.link(self.task_b.id)]
+        self.assertEqual(self.task_a.closed_on, at(TUE, 12))
+        self.assertEqual(self.task_b.planned_not_before, at(TUE, 9))
 
     def test_a_next_occurrence_starts_by_its_interval_and_does_not_hold_the_followers(self):
         recurring_task = self._create_task(
@@ -553,6 +570,11 @@ class TestWorkTime(AutoScheduleCommon):
         # the clocks go forward on Sunday 28 March 2027
         friday_evening = datetime(2027, 3, 26, 17)
         self.assertEqual(self._work_time().get_next_moment(friday_evening), datetime(2027, 3, 29, 7))
+
+    def test_a_task_of_several_years_keeps_its_hours(self):
+        work_time = self._work_time()
+        start, end = datetime(2027, 1, 4, 9), datetime(2032, 1, 30, 18)
+        self.assertEqual(work_time.add_hours(start, work_time.get_hours_between(start, end)), end)
 
     def test_a_short_window_reads_one_chunk(self):
         work_time = self._work_time()

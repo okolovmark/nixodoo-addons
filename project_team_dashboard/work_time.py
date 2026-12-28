@@ -8,8 +8,8 @@ from odoo.tools.intervals import Intervals
 # The schedules are read in chunks of whole weeks from a Monday, so that each chunk is read once.
 CHUNK = timedelta(weeks=8)
 FIRST_MONDAY = datetime(2000, 1, 3)
-# A schedule without work for three years is taken for none.
-MAX_CHUNKS = 20
+# A schedule without work for three years on end is taken for none.
+MAX_IDLE_CHUNKS = 20
 
 
 class WorkTime:
@@ -99,18 +99,22 @@ class WorkTime:
         """The last worked moment up to moment, moment itself on a schedule without work."""
         aware_moment = _aware(moment)
         last_index = self._get_chunk_index(aware_moment)
-        for index in range(last_index, last_index - MAX_CHUNKS, -1):
+        for index in range(last_index, last_index - MAX_IDLE_CHUNKS, -1):
             for work_start, work_end in reversed(self._get_chunk(index)):
                 if work_start < aware_moment:
                     return _naive(min(work_end, aware_moment))
         return moment
 
     def _iter_work(self, moment):
-        first_index = self._get_chunk_index(moment)
-        for index in range(first_index, first_index + MAX_CHUNKS):
-            for work_start, work_end in self._get_chunk(index):
+        index = self._get_chunk_index(moment)
+        idle_chunks = 0
+        while idle_chunks < MAX_IDLE_CHUNKS:
+            chunk = self._get_chunk(index)
+            for work_start, work_end in chunk:
                 if work_end > moment:
                     yield max(work_start, moment), work_end
+            index += 1
+            idle_chunks = 0 if chunk else idle_chunks + 1
 
     def _get_chunk_index(self, moment):
         return (moment - _aware(FIRST_MONDAY)) // CHUNK
