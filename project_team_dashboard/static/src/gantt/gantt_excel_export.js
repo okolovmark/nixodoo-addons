@@ -1,5 +1,6 @@
 import { serializeDate } from "@web/core/l10n/dates";
 import { _t } from "@web/core/l10n/translation";
+import { downloadFile } from "@web/core/network/download";
 
 const { DateTime } = luxon;
 
@@ -9,7 +10,14 @@ const COLUMN_FORMATS = {
     month: { label: "MMM", group: "YYYY" },
 };
 export const GANTT_EXPORT_MAX_COLUMNS = 16384;
+const XLSX_MIMETYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const LAST_DAY = "9999-12-31";
+
+/** Downloads a file the server answers as {data (base64), filename}. */
+export function downloadExcel({ data, filename }) {
+    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+    downloadFile(new Blob([bytes], { type: XLSX_MIMETYPE }), filename, XLSX_MIMETYPE);
+}
 
 function localDay(date) {
     return date ? serializeDate(DateTime.fromJSDate(date)) : false;

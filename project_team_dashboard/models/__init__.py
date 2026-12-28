@@ -1,5 +1,6 @@
 from . import project_baseline
 from . import project_gantt_excel
+from . import project_gantt_import
 from . import project_project
 from . import project_project_schedule
 from . import project_task

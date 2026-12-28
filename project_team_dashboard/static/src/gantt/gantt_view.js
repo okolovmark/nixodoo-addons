@@ -15,7 +15,6 @@ import { CheckboxItem } from "@web/core/dropdown/checkbox_item";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { localization } from "@web/core/l10n/localization";
 import { _t } from "@web/core/l10n/translation";
-import { downloadFile } from "@web/core/network/download";
 import { RPCError } from "@web/core/network/rpc";
 import { usePopover } from "@web/core/popover/popover_hook";
 import { user } from "@web/core/user";
@@ -24,7 +23,8 @@ import { useService } from "@web/core/utils/hooks";
 import { renderToElement } from "@web/core/utils/render";
 
 import { GanttDependencyPopover } from "./gantt_dependency_popover";
-import { buildGanttExportColumns, buildGanttExportRows } from "./gantt_excel_export";
+import { buildGanttExportColumns, buildGanttExportRows, downloadExcel } from "./gantt_excel_export";
+import { GanttImportDialog } from "./gantt_import_dialog";
 import {
     ARROW_STYLES,
     GANTT_COLUMNS,
@@ -47,7 +47,6 @@ import { GanttSearch } from "./gantt_search";
 import { visTimeline } from "./vis_timeline";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const XLSX_MIMETYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const FLASH_DURATION = 2500;
 // a milestone is a rotated square: its visible height is its diagonal, not its box
 const MILESTONE_VISUAL_HEIGHT = 25;
@@ -167,6 +166,10 @@ export class GanttView extends Component {
 
     get isProjectManager() {
         return Boolean(this.state.data && this.state.data.is_project_manager);
+    }
+
+    get canImport() {
+        return Boolean(this.state.data && this.state.data.can_import);
     }
 
     /** The legend explains the overlap outline where the bars can carry it. */
@@ -518,8 +521,39 @@ export class GanttView extends Component {
             this.notification.add(result.error, { title: _t("Export"), type: "warning" });
             return;
         }
-        const bytes = Uint8Array.from(atob(result.data), (char) => char.charCodeAt(0));
-        downloadFile(new Blob([bytes], { type: XLSX_MIMETYPE }), result.filename, XLSX_MIMETYPE);
+        downloadExcel(result);
+    }
+
+    importExcel() {
+        const projectIds = [...this.settings.projectIds];
+        let isDialogOpen = true;
+        this.dialog.add(
+            GanttImportDialog,
+            {
+                projectIds,
+                importFile: async (fileContent, decisions) => {
+                    const result = await this.orm.call("project.project", "import_gantt_excel", [
+                        projectIds,
+                        fileContent,
+                        decisions,
+                    ]);
+                    if (result.is_imported) {
+                        const counts = { created: result.created.length, updated: result.updated.length };
+                        this.notification.add(
+                            _t("Imported: %(created)s tasks created, %(updated)s changed.", counts),
+                            { type: "success" }
+                        );
+                        this.loadData({ keepWindow: true });
+                    } else if (!isDialogOpen) {
+                        this.notification.add(_t("The file was not imported. Choose it again to see why."), {
+                            type: "danger",
+                        });
+                    }
+                    return result;
+                },
+            },
+            { onClose: () => (isDialogOpen = false) }
+        );
     }
 
     excelExportRefusal() {

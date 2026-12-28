@@ -111,6 +111,9 @@ class ProjectProject(models.Model):
         return key
 
     def _is_task_key_off(self):
+        # A caller that undoes its tasks takes no key: a sequence does not give a number back.
+        if self.env.context.get("is_task_key_off"):
+            return True
         # The tests of other modules compare display names without keys.
         return config["test_enable"] and not self.env.context.get("test_project_key")
 

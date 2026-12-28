@@ -22,6 +22,8 @@ FRENCH = {
     "Gantt Chart": "Diagramme de Gantt",
     "Key": "Clé",
     "Task": "Tâche",
+    "Project": "Projet",
+    "Parent": "Parent",
     "Priority": "Priorité",
     "Assignees": "Responsables",
     "Start": "Début",
@@ -136,10 +138,12 @@ class TestServerMessagesTranslated(TeamDashboardCommon):
         sheet = self._export_sheet()
         self.assertEqual(sheet.title, "Diagramme de Gantt")
         self.assertEqual(
-            [cell.value for cell in sheet[1]][:15],
+            [cell.value for cell in sheet[1]][:17],
             [
                 "Clé",
                 "Tâche",
+                "Projet",
+                "Parent",
                 "Priorité",
                 "Responsables",
                 "Début",

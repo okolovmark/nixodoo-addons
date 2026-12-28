@@ -40,8 +40,8 @@ CHART_COLUMN_LABELS = {
     "task_type": "Task Type",
     "tags": "Tags",
 }
-KEY_AND_TASK_TITLES = ["Key", "Task"]
-COLUMN_TITLES = KEY_AND_TASK_TITLES + [CHART_COLUMN_LABELS[key] for key in EVERY_CHART_COLUMN]
+TASK_TITLES = ["Key", "Task", "Project", "Parent"]
+COLUMN_TITLES = TASK_TITLES + [CHART_COLUMN_LABELS[key] for key in EVERY_CHART_COLUMN]
 KEY_COLUMN = COLUMN_TITLES.index("Key")
 TASK_COLUMN = COLUMN_TITLES.index("Task")
 TASK_TYPE_COLUMN = COLUMN_TITLES.index("Task Type")
@@ -528,7 +528,7 @@ class TestGanttExcelExport(TeamDashboardCommon):
         self.assertEqual(written_types, form_labels)
 
     def _chart_column(self, chart_columns, key):
-        return len(KEY_AND_TASK_TITLES) + chart_columns.index(key)
+        return len(TASK_TITLES) + chart_columns.index(key)
 
     def test_chart_columns_are_written_in_the_order_sent_under_the_chart_s_labels(self):
         tags = self.env["project.tags"].create({"name": "Firmware %s" % uuid4().hex})
@@ -549,7 +549,7 @@ class TestGanttExcelExport(TeamDashboardCommon):
             with self.subTest(case):
                 sheet = self._sheet([row], self._options([row], chart_columns=chart_columns))
                 titles = self._titles_before_the_time_columns(sheet)
-                self.assertEqual(titles, KEY_AND_TASK_TITLES + [CHART_COLUMN_LABELS[key] for key in chart_columns])
+                self.assertEqual(titles, TASK_TITLES + [CHART_COLUMN_LABELS[key] for key in chart_columns])
                 [written_row] = self._body(sheet)
                 written_cells = {title: cell.value for title, cell in zip(titles, written_row)}
                 self.assertEqual({title: written_cells[title] for title in chart_cells}, chart_cells)
@@ -561,17 +561,23 @@ class TestGanttExcelExport(TeamDashboardCommon):
         sheet = self._sheet([row], self._options([row], chart_columns=chart_columns))
         _header_row, titles = self._header(sheet)
         self.assertEqual([CHART_COLUMN_LABELS[key] for key in hidden_columns if CHART_COLUMN_LABELS[key] in titles], [])
-        self.assertEqual(len(self._titles_before_the_time_columns(sheet)), len(KEY_AND_TASK_TITLES + chart_columns))
+        self.assertEqual(len(self._titles_before_the_time_columns(sheet)), len(TASK_TITLES + chart_columns))
 
-    def test_priority_alone_gives_key_task_and_priority(self):
+    def test_priority_alone_comes_after_the_columns_of_the_task(self):
         row = self._task_row(self.task_a)
         sheet = self._sheet([row], self._options([row], chart_columns=["priority"]))
-        self.assertEqual(self._titles_before_the_time_columns(sheet), ["Key", "Task", "Priority"])
+        self.assertEqual(self._titles_before_the_time_columns(sheet), TASK_TITLES + ["Priority"])
         [written_row] = self._body(sheet)
         priority_labels = dict(self.task_a._fields["priority_level"]._description_selection(self.env))
         self.assertEqual(
-            [cell.value for cell in written_row[:3]],
-            [self.task_a.key, self.task_a.name, priority_labels[self.task_a.priority_level]],
+            [cell.value for cell in written_row[:5]],
+            [
+                self.task_a.key,
+                self.task_a.name,
+                self.Project._get_project_label(self.project),
+                None,
+                priority_labels[self.task_a.priority_level],
+            ],
         )
 
     def test_estimate_and_spent_hours_are_one_decimal_numbers_left_empty_at_zero(self):
@@ -737,7 +743,7 @@ class TestGanttExcelExport(TeamDashboardCommon):
             with self.subTest(chart_columns=len(chart_columns)):
                 options = self._options([row], show_baseline=True, chart_columns=chart_columns)
                 sheet = self._sheet([row], options)
-                baseline_column = len(KEY_AND_TASK_TITLES + chart_columns)
+                baseline_column = len(TASK_TITLES + chart_columns)
                 _header_row, titles = self._header(sheet)
                 self.assertEqual(titles[baseline_column : baseline_column + 2], ["Baseline Start", "Baseline End"])
                 self.assertEqual(self._first_time_column(sheet), baseline_column + 2)
@@ -752,7 +758,7 @@ class TestGanttExcelExport(TeamDashboardCommon):
                 }
                 self.assertEqual(filled, set(bar_indexes))
 
-        column_limit = GANTT_EXCEL_MAX_COLUMNS - len(KEY_AND_TASK_TITLES + ["Priority"])
+        column_limit = GANTT_EXCEL_MAX_COLUMNS - len(TASK_TITLES + ["Priority"])
         one_column_more = self._task_row(self.task_a, length=column_limit - 2)
         result = self._export([one_column_more], self._options([one_column_more], chart_columns=["priority"]))
         self.assertNotIn("data", result)

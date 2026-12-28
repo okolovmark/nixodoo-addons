@@ -180,6 +180,7 @@ class ProjectProject(models.Model):
             "user_tz": str(self.env.tz),
             "columns": self.env.user._get_gantt_columns(),
             "is_project_manager": self.env.user.has_group("project.group_project_manager"),
+            "can_import": False,
             "unscheduled": [],
             "time_off": {},
         }
@@ -196,6 +197,7 @@ class ProjectProject(models.Model):
             return result
 
         is_multi = len(pids) > 1
+        result["can_import"] = any(project._is_managed_by_user() for project in projects)
 
         Task = self.env["project.task"]
 
@@ -416,6 +418,25 @@ class ProjectProject(models.Model):
         project_name = first_readable_project.name or "Gantt"
         filename = "Gantt_%s.xlsx" % project_name.replace(" ", "_")[:30]
         return {"data": base64.b64encode(content).decode(), "filename": filename}
+
+    @api.model
+    def preview_gantt_import(self, project_ids, file_content):
+        """What an import of an Excel file laid out as the Gantt export would do, without doing it; see
+        `project.gantt.import` for the answer."""
+        self.check_access("read")
+        return self.env["project.gantt.import"]._run(project_ids, file_content, {}, is_trial=True)
+
+    @api.model
+    def import_gantt_excel(self, project_ids, file_content, decisions=None):
+        """Import the file, all of it or nothing, with the user's choices for the questions of the preview."""
+        self.check_access("read")
+        return self.env["project.gantt.import"]._run(project_ids, file_content, decisions, is_trial=False)
+
+    @api.model
+    def get_gantt_import_template(self):
+        """An empty file to fill in: {data (base64), filename}."""
+        content = self.env["project.gantt.excel"]._template_content()
+        return {"data": base64.b64encode(content).decode(), "filename": "Gantt_template.xlsx"}
 
     @api.model
     def get_team_dashboard_by_manager(self, user_id, date_start=None, date_end=None, max_depth=0):

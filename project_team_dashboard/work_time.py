@@ -68,6 +68,21 @@ class WorkTime:
         """The first worked moment lag_days worked days after finish."""
         return self.get_next_moment(self.add_days(finish, lag_days) if lag_days else finish)
 
+    def get_day_bounds(self, day, tz):
+        """The first and the last worked moment of a day in the time zone tz, both on that day. 9:00 and
+        18:00 on a day off, or for who has no fixed hours."""
+        day_start, day_end = (
+            datetime.combine(day, bound, tzinfo=tz).astimezone(UTC) for bound in (time.min, time(23, 59))
+        )
+        worked = []
+        for work_start, work_end in self._iter_work(day_start):
+            if work_start >= day_end:
+                break
+            worked += [work_start, min(work_end, day_end)]
+        if not worked or (worked[0], worked[-1]) == (day_start, day_end):
+            worked = [datetime.combine(day, time(hour), tzinfo=tz) for hour in (9, 18)]
+        return _naive(worked[0]), _naive(worked[-1])
+
     def add_hours(self, moment, hours):
         """The moment at which hours of work from moment on are done."""
         remaining = timedelta(hours=hours)
@@ -158,10 +173,13 @@ class WorkTimes:
         self._work_times = {}
 
     def get(self, task):
+        return self.get_of_project(task.user_ids, task.project_id)
+
+    def get_of_project(self, users, project):
         # not the company of who acts: the dates of a task are the same whoever moves it
-        project = task.project_id.sudo()
+        project = project.sudo()
         company = project.company_id or project.user_id.company_id or project.create_uid.company_id
-        return self.get_of_users(task.user_ids, company or task.env.company)
+        return self.get_of_users(users, company or project.env.company)
 
     def get_of_users(self, users, company):
         key = (tuple(sorted(users.ids)), company.id)

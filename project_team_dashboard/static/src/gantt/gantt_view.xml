@@ -54,6 +54,12 @@
                     <i class="oi" data-icon="download" aria-hidden="true"/>
                     <span class="d-none d-md-inline ms-1">Export Excel</span>
                 </button>
+                <button t-if="this.canImport" type="button" class="o_gantt_import_excel btn btn-sm btn-outline-secondary"
+                        title="Change and create tasks from an Excel file" aria-label="Import Excel"
+                        t-on-click="() => this.importExcel()">
+                    <i class="oi" data-icon="upload" aria-hidden="true"/>
+                    <span class="d-none d-md-inline ms-1">Import Excel</span>
+                </button>
                 <button type="button" class="o_gantt_show_baseline btn btn-sm btn-outline-secondary"
                         t-att-class="{ active: this.settings.showBaseline }"
                         t-att-aria-pressed="this.settings.showBaseline ? 'true' : 'false'"
