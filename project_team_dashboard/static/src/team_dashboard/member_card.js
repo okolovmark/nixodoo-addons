@@ -55,6 +55,11 @@ export class TeamDashboardMemberCard extends Component {
         return this.props.mode !== "project";
     }
 
+    /** The server sends false, not 0, to a user who may not read timesheets. */
+    showsLoggedHours(member) {
+        return member.hours_logged_period !== false;
+    }
+
     openTasksText(member) {
         const count = member.total_open_tasks;
         return count === 1 ? _t("1 task") : _t("%(count)s tasks", { count });

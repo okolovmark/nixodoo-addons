@@ -227,6 +227,25 @@ describe("on desktop", () => {
         );
     });
 
+    test("a user who may not read timesheets gets cards without logged hours", async () => {
+        serveDirectory();
+        serveDashboard(() => {
+            const payload = makePayload();
+            for (const member of payload.members) {
+                Object.assign(member, { hours_logged_period: false, hours_logged_today: false });
+            }
+            return payload;
+        });
+        await mountDashboard();
+        expect.verifySteps([projectCall()]);
+
+        expect(".o_team_dashboard_member").toHaveCount(2);
+        expect(".o_team_dashboard_hours_period").toHaveCount(0);
+        expect(".o_team_dashboard_hours_today").toHaveCount(0);
+        expect(`${MEMBER} .card-header small.text-muted`).toHaveText("4 tasks · 10.5h remaining");
+        expect(`${MEMBER} .o_team_dashboard_planned_hours`).toHaveText("16.5h estimated");
+    });
+
     test("cards show the queues, hours, deadline, ETA and the unassigned card", async () => {
         serveDirectory();
         serveDashboard();

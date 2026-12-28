@@ -477,11 +477,49 @@ class TestTeamBoardAccess(TeamBoardCase):
                 board.check_access("read")
                 self.assertNotIn("error", board.read(["data"])[0]["data"])
 
-    def test_a_user_who_cannot_read_timesheets_finds_no_project_row(self):
-        self._forbid_reading("account.analytic.line", self.user_no_timesheets)
-        with self.assertRaises(AccessError):
-            self.env["project.project"].with_user(self.user_no_timesheets).get_team_dashboard_data(self.project.id)
-        self.assertEqual(self._found_subjects(self.user_no_timesheets), {("department", self.department_own.id)})
+    @freeze_time(NOW)
+    def test_a_user_who_cannot_read_timesheets_opens_a_project_without_logged_hours(self):
+        user = self.user_no_timesheets
+        self._forbid_reading("account.analytic.line", user)
+        self.assertEqual(
+            self._found_subjects(user),
+            {
+                ("project", self.project.id),
+                ("project", self.project_plain.id),
+                ("department", self.department_own.id),
+            },
+        )
+        board = self._board(user, self.project, "project")
+        data = self._screen_data(user, "project", self.project.id, *map(str, board._get_period_dates()))
+        self.assertEqual(board.data, data)
+        cards = {card["user_id"]: card for card in data["members"]}
+        self.assertIn(self.user_dev1.id, cards)
+        for card in data["members"]:
+            with self.subTest(member=card["user_name"]):
+                self.assertIs(card["hours_logged_period"], False)
+                self.assertIs(card["hours_logged_today"], False)
+        reader_cards = {
+            card["user_id"]: card for card in self._board(self.user_member, self.project, "project").data["members"]
+        }
+        hour_keys = ("hours_logged_period", "hours_logged_today")
+        self.assertEqual(
+            {key: value for key, value in cards[self.user_dev1.id].items() if key not in hour_keys},
+            {key: value for key, value in reader_cards[self.user_dev1.id].items() if key not in hour_keys},
+            "the rest of the card is that of a user with a Timesheets right",
+        )
+
+    def test_invoicing_rights_read_no_logged_hours(self):
+        if not self.env.ref("sale_timesheet.account_analytic_line_rule_billing_user", raise_if_not_found=False):
+            self.skipTest("sale_timesheet, which gives Invoicing the analytic lines of no project, is not installed")
+        user = self.user_no_timesheets
+        self._forbid_reading("account.analytic.line", user)
+        user.group_ids |= self.env.ref("account.group_account_invoice")
+        self.assertTrue(self.env["account.analytic.line"].with_user(user).has_access("read"), "Odoo's own right")
+        data = self.env["project.project"].with_user(user).get_team_dashboard_data(self.project.id)
+        self.assertEqual({card["hours_logged_period"] for card in data["members"]}, {False})
+        self.assertIs(data["members"][0]["hours_logged_today"], False)
+        member_data = self.env["project.project"].with_user(self.user_member).get_team_dashboard_data(self.project.id)
+        self.assertIsInstance(member_data["members"][0]["hours_logged_period"], float)
 
     @freeze_time(NOW)
     def test_a_project_row_reads_for_a_user_who_cannot_read_employees(self):
