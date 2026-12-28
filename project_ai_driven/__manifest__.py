@@ -25,6 +25,7 @@
     "assets": {
         "web.assets_backend": [
             "project_ai_driven/static/src/css/project_ai_driven.css",
+            "project_ai_driven/static/src/header_item/**/*",
         ],
         "project.webclient": [
             "project_ai_driven/static/src/project_sharing/**/*",
