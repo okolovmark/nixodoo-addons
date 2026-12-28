@@ -445,8 +445,8 @@ class TestGanttPlanningPayload(GanttPlanningCommon):
         task_b_data = self._task_data(self._payload(), self.task_b)
         self.assertEqual(task_b_data["depend_on_lags"], {self.task_a.id: 4})
         self.assertEqual(task_b_data["date_deadline"], "2026-03-20")
-        self.assertEqual(task_b_data["plan_date_start"], "2026-03-09")
-        self.assertEqual(task_b_data["plan_date_end"], "2026-03-13")
+        self.assertEqual(task_b_data["planned_day_start"], "2026-03-09")
+        self.assertEqual(task_b_data["planned_day_end"], "2026-03-13")
         self.assertIn("effective_hours", task_b_data)
         self.assertEqual(task_b_data["project_id"], self.project.id)
 
@@ -504,7 +504,6 @@ class TestGanttPlanningPayload(GanttPlanningCommon):
         self.assertTrue(deadline_data["is_deadline_only"])
         self.assertEqual(deadline_data["planned_date_start"][:10], "2026-03-25")
         self.assertEqual(deadline_data["planned_date_start"], deadline_data["planned_date_end"])
-        self.assertFalse(deadline_data["plan_date_start"], "Deadline-only tasks stay out of the lag check")
         self.assertNotIn(deadline_task.id, [entry["id"] for entry in payload["unscheduled"]])
         self.assertFalse(self._task_data(payload, self.task_a)["is_deadline_only"])
 

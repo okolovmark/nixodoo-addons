@@ -1,7 +1,7 @@
 {
     "name": "Project Team Dashboard",
-    "summary": "A Team Dashboard of workload cards, a multi-project Gantt chart with dependency lags and baselines, a Backlog list, and planned dates that roll up from sub-tasks",
-    "version": "20.0.1.7.0",
+    "summary": "A Team Dashboard of workload cards, a multi-project Gantt chart with auto-scheduled dependencies and baselines, a Backlog list, and planned dates that roll up from sub-tasks",
+    "version": "20.0.1.8.0",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",
@@ -9,6 +9,7 @@
     "depends": ["hr_timesheet", "project_ai_driven"],
     "data": [
         "security/ir.access.csv",
+        "views/project_project_views.xml",
         "views/res_users_views.xml",
         "views/project_task_views.xml",
         "views/project_task_backlog_views.xml",

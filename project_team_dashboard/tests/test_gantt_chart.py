@@ -605,8 +605,6 @@ class TestGanttChartData(TeamDashboardCommon):
             "can_write",
             "depend_on_lags",
             "is_deadline_only",
-            "plan_date_start",
-            "plan_date_end",
             "baseline_date_start",
             "baseline_date_end",
             "baseline_shift_days",
@@ -617,6 +615,8 @@ class TestGanttChartData(TeamDashboardCommon):
             "task_type_label",
             "priority_label",
             "tag_names",
+            "depend_on_min_days",
+            "time_off",
         }
         self.assertEqual(set(task_data.keys()), expected_keys)
 

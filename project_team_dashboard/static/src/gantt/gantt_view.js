@@ -107,6 +107,7 @@ export class GanttView extends Component {
             data: null,
             shownTasks: [],
             stageLegend: [],
+            hasTimeOff: false,
             isLoading: false,
             loadError: "",
             emptyReason: "",
@@ -241,6 +242,7 @@ export class GanttView extends Component {
             data: null,
             shownTasks: [],
             stageLegend: [],
+            hasTimeOff: false,
             isLoading: false,
             loadError,
             emptyReason,
@@ -284,6 +286,7 @@ export class GanttView extends Component {
         Object.assign(this.state, {
             shownTasks: markRaw(model.tasks),
             stageLegend: markRaw(model.stageLegend),
+            hasTimeOff: model.hasTimeOff,
             emptyReason: model.isEmpty ? (hasAnyTask ? "no_matches" : "no_tasks") : "",
         });
         if (model.isEmpty) {
@@ -899,7 +902,7 @@ export class GanttView extends Component {
     dependencyTitle(edge, info) {
         const lines = [`${this.taskName(edge.pred)} → ${this.taskName(edge.succ)}`];
         if (info.lag) {
-            lines.push(_t("Lag: %s d", info.lag));
+            lines.push(_t("Lag: %s working days", info.lag));
         }
         if (info.violated) {
             lines.push(_t("Warning: starts before the predecessor's end plus lag."));

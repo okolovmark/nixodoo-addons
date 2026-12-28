@@ -1,6 +1,6 @@
 # project_team_dashboard on 20.0 follows the Odoo 20 core where it differs from 16.0
 
-Status: accepted (2026-11-19), amended (2026-12-07: no rule of the module reaches the other tasks of a recurrence, as Odoo 20 has no `recurrence_update`; 2026-12-21: OCA `project_timeline` is not used with this branch, and no glue module is ported; 2026-12-21: a database that has to be kept runs this branch, without this module; 2026-12-28: the columns, the search and the Excel export of the Gantt chart depart from 16.0)
+Status: accepted (2026-11-19), amended (2026-12-07: no rule of the module reaches the other tasks of a recurrence, as Odoo 20 has no `recurrence_update`; 2026-12-21: OCA `project_timeline` is not used with this branch, and no glue module is ported; 2026-12-21: a database that has to be kept runs this branch, without this module; 2026-12-28: the columns, the search, the Excel export and the dependencies of the Gantt chart depart from 16.0)
 
 The 16.0 branch built the module first. Its record, `docs/adr/0015-the-team-dashboard-needs-no-project-timeline-and-adopts-its-records-by-external-id.md` there, holds why the module declares the planned dates of a task and ships vis-timeline itself, and how it adopts the records another module holds. This one states where the 20.0 port departs from 16.0.
 
@@ -37,5 +37,6 @@ The client's tests are Hoot files (`static/tests/*.test.js`, in `web.assets_unit
   - A search shows the tasks that match it alone, where 16.0 adds the parent and the sub-tasks of each match.
   - The Excel export writes the rows, the columns and the time axis the client drew, so the file follows the scale, the grouping, the search and the switches of the chart, where 16.0 has the server list the open tasks by start. `export_gantt_excel` takes these rows; the server reads the tasks themselves with the user's rights and trusts the client only for what is drawn. A call without rows, as the client of 16.0 makes, gets a message to reload the page.
   - `get_gantt_chart_data` adds the values of these columns (`planned_day_start`, `planned_day_end`, `size_label`, `task_type_label`, `priority_label`, `tag_names`) to the keys of 16.0, and keeps those of 16.0 its own client no longer reads (`child_ids`, `is_in_progress`, `is_backlog`).
+- 2026-12-28: dependency lags count working days, and a project can have its dependent tasks moved (ADR 0023); 16.0 counts calendar days and moves nothing.
 
 Reversal cost: renaming the payload keys after Odoo 20's fields is one change on this branch, the client with it, after which every port between the branches maps the names. The other choices are how Odoo 20 reads a task; undoing one sets the dashboard apart from the Odoo screens beside it.

@@ -151,7 +151,7 @@ class ProjectTask(models.Model):
         return True
 
     def gantt_set_dependency_lag(self, predecessor_id, lag_days):
-        """Set the lag, in calendar days, of this task's dependency on the task predecessor_id; 0 removes
+        """Set the lag, in working days, of this task's dependency on the task predecessor_id; 0 removes
         it. The lag is written as superuser once the user may write this task and read the predecessor."""
         self.ensure_one()
         self.check_access("write")
@@ -172,6 +172,7 @@ class ProjectTask(models.Model):
             lag.create(
                 {"task_id": self.id, "depends_on_id": predecessor_id, "lag_days": lag_days},
             )
+        self._auto_schedule()
         return True
 
     def _init_planned_date_column(self):

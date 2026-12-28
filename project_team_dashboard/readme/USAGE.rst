@@ -118,9 +118,14 @@ Plan in the Gantt chart
 * Link tasks: hover the predecessor's bar, or select it (tap it on a touch
   screen), and drag the handle shown just past its end (right of the bar,
   left of it in a right-to-left language) onto the dependent task. Click
-  the arrow to enter **Lag, days** and press *Save*, or press *Remove* to
-  delete the dependency. A red arrow means the dependent task starts too
-  early; move its dates yourself.
+  the arrow to enter **Lag, working days** and press *Save*, or press
+  *Remove* to delete the dependency. A red arrow means the dependent task
+  starts too early; in a project with auto-scheduling it moves by itself,
+  elsewhere move its dates yourself.
+* With auto-scheduling, move a task by hand to keep it from starting
+  earlier: the form then shows **Not Earlier Than**, and clearing it lets
+  the task follow the ones it depends on. Tick **Schedule Manually** on a
+  task that keeps its dates whatever happens before it.
 * Open a task with the open icon before its name. From the keyboard, Tab
   to that icon, or to a task name under **Unscheduled (N)**, and press
   Enter or Space.

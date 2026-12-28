@@ -1,4 +1,5 @@
 from . import common
+from . import test_auto_schedule
 from . import test_dashboard_modes
 from . import test_excel_export
 from . import test_gantt_chart
