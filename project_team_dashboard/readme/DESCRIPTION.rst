@@ -102,12 +102,13 @@ Week, This Month, Last Month or a custom range; a week starts on the first
 day of the week of the viewer's language), and an estimated
 completion date (ETA). The hours logged are the member's timesheets on the
 project in Project mode, and their timesheets of the selected companies in
-the Manager and Department modes. The ETA plans the remaining hours on the
-working schedule of the member's employee (the company's when the employee
-has none) with leaves taken into account, and falls back to 5.7 hours a
-day, every day, when there is no employee or no schedule. The date of a
-task on a card is its planned end, labelled Deadline, red with *(OVERDUE)* once
-that day is past. In Project mode buttons open the project's form, its
+the Manager and Department modes. A user whose rights open no timesheet
+opens the Project mode too, on cards without the hours logged today and in
+the period. The ETA plans the remaining hours on the working schedule of
+the member's employee (the company's when the employee has none) with
+leaves taken into account, and falls back to 5.7 hours a day, every day,
+when there is no employee or no schedule. The date of a task on a card is its planned end, labelled
+Deadline, red with *(OVERDUE)* once that day is past. In Project mode buttons open the project's form, its
 unassigned backlog, its tasks and the viewer's tasks in it; a card opens
 the member's backlog and kanban (Project mode) and closed tasks.
 
@@ -163,10 +164,10 @@ every project manager among them, and HR officers find every manager and
 department. Either way a manager or a department of a company the user
 has not selected stays hidden, the user's own manager row aside, and the
 screen does not open it either. A user who may not read timesheets finds
-no project row, as the screen refuses them a project too. Reading every
-field of a project computes no dashboard, as the board is a model of its
-own, and a read of the board naming no fields lists its rows without
-``data``. The design record is
+the project rows as well, with ``false`` for ``hours_logged_today`` and
+``hours_logged_period`` in their ``data``. Reading every field of a project computes no dashboard, as the
+board is a model of its own, and a read of the board naming no fields
+lists its rows without ``data``. The design record is
 ``docs/adr/0016-the-team-dashboard-is-a-record-of-a-sql-view-with-its-data-computed-on-reading.md``
 in this repository.
 

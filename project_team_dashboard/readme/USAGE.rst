@@ -85,6 +85,8 @@ DEPARTMENT_ID)``; the periods are ``this_week``, ``last_week`` and
 card each (current task, queue, backlog, other tasks, hours,
 ``hours_logged_today``, ``hours_logged_period``,
 ``estimated_completion``), and ``period_start`` and ``period_end``. The
+two logged hours of a project row are ``false`` for a reader whose rights
+open no timesheet. The
 selected companies are those of the call's ``allowed_company_ids``, every
 company the reader may select when it names none: they decide the manager
 and department rows the reader finds and the hours of those rows. Each

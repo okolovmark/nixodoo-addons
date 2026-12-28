@@ -8,7 +8,7 @@ MODES = [("project", "Project"), ("manager", "Manager"), ("department", "Departm
 PERIODS = [("this_week", "This Week"), ("last_week", "Last Week"), ("this_month", "This Month")]
 # What each mode of the screen reads with the user's own rights: without them it raises.
 SCREEN_MODELS = {
-    "project": ("project.project", "project.task", "account.analytic.line"),
+    "project": ("project.project", "project.task"),
     "manager": ("project.project", "project.task", "hr.employee.public"),
     "department": ("project.project", "project.task", "hr.department"),
 }
