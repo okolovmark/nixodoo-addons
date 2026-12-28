@@ -141,6 +141,17 @@ class ProjectProject(models.Model):
                 self.env._("The users of each role follow the members of the project: change its members instead.")
             )
 
+    def _is_managed_by_user(self):
+        """Whether the current user answers for the plan of the project: a Project Administrator, its
+        Project Manager, or an Admin of a Public or Private project."""
+        self.ensure_one()
+        user, project = self.env.user, self.sudo()
+        return (
+            user.has_group("project.group_project_manager")
+            or user == project.user_id
+            or (project.access_mode in RESTRICTED_ACCESS_MODES and user in project.admin_user_ids)
+        )
+
     def _get_restricted_projects(self):
         return self.filtered(lambda record: record.access_mode in RESTRICTED_ACCESS_MODES)
 

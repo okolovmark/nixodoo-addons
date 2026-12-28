@@ -303,11 +303,13 @@ class ProjectTask(models.Model):
                 task_copy.dependent_ids = [Command.unlink(task.id) for task in outside_tasks]
 
     def _auto_schedule(self):
-        """Move the tasks that depend on these, and these themselves, in the projects that switched it on."""
-        if self.env.context.get("is_schedule_nested"):
-            return
-        if self and self.env["project.project"].sudo().search_count([("is_auto_scheduled", "=", True)], limit=1):
-            TaskSchedule(self).apply()
+        """Move the tasks that depend on these, and these themselves, in the projects that switched it on,
+        and return the new dates by task. An import delays it to its end: it changes tasks one by one."""
+        if self.env.context.get("is_schedule_nested") or self.env.context.get("is_auto_schedule_delayed"):
+            return {}
+        if not self or not self.env["project.project"].sudo().search_count([("is_auto_scheduled", "=", True)], limit=1):
+            return {}
+        return TaskSchedule(self).apply()
 
     def _with_subtasks(self):
         tasks = self.sudo()
@@ -341,7 +343,8 @@ class ProjectTask(models.Model):
     def _keep_schedule_changes(self, former_values, is_start_kept):
         """After a write: date the closing of the tasks just closed, forget the one of those reopened,
         and keep the dates that changed, or came into a project scheduled automatically, as chosen."""
-        work_times = WorkTimes()
+        # an import reads the working time once for all of its tasks
+        work_times = self.env.context.get("schedule_work_times") or WorkTimes()
         for task in self.sudo().with_context(is_schedule_nested=True):
             was_scheduled, *former_dates, was_closed = former_values.get(task.id, (False, False, False, False))
             if task.is_closed != was_closed:

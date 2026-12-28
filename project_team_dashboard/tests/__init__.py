@@ -4,6 +4,7 @@ from . import test_dashboard_modes
 from . import test_excel_export
 from . import test_gantt_chart
 from . import test_gantt_columns
+from . import test_gantt_import
 from . import test_gantt_planning
 from . import test_gantt_stage_history
 from . import test_hoot

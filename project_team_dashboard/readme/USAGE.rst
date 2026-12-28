@@ -115,6 +115,12 @@ Plan in the Gantt chart
   the chart still loading, no task with planned dates, or too many rows or
   columns for one sheet (choose Week or Month, or narrow the chart with a
   search).
+* Change many tasks at once: export the chart, change the cells in Excel,
+  add rows without a Key for new tasks (group the chart by Task or Stage to
+  have the Assignees column in the file), then press **Import Excel** and
+  choose the file. Read what it changes, decide the questions it asks and
+  press *Import*. With errors listed, correct the rows and choose the file
+  again. To start from an empty sheet, press *Download the Template*.
 * Link tasks: hover the predecessor's bar, or select it (tap it on a touch
   screen), and drag the handle shown just past its end (right of the bar,
   left of it in a right-to-left language) onto the dependent task. Click

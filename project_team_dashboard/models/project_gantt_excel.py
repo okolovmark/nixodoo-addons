@@ -6,16 +6,18 @@ from itertools import groupby, pairwise
 
 import xlsxwriter
 
-from odoo import fields, models
+from odoo import api, fields, models
 
 from .res_users import GANTT_COLUMN_KEYS
 
-GANTT_EXCEL_TASK_COLUMN_KEYS = ("key", "task")
+GANTT_EXCEL_TASK_COLUMN_KEYS = ("key", "task", "project", "parent")
 GANTT_EXCEL_CHART_COLUMN_KEYS = ("priority",) + GANTT_COLUMN_KEYS
 GANTT_EXCEL_BASELINE_COLUMN_KEYS = ("baseline_start", "baseline_end")
 GANTT_EXCEL_COLUMN_WIDTHS = {
     "key": 12,
     "task": 35,
+    "project": 18,
+    "parent": 12,
     "priority": 10,
     "assignees": 18,
     "start": 11,
@@ -53,6 +55,9 @@ GANTT_EXCEL_OVERDUE_COLOR = "#c0392b"
 GANTT_EXCEL_BASELINE_COLOR = "#adb5bd"
 GANTT_EXCEL_TODAY_COLOR = "#FDEBD0"
 GANTT_EXCEL_HEADER_COLOR = "#F0F0F0"
+GANTT_EXCEL_NUMBER_COLUMN_KEYS = ("planned_hours", "spent_hours", "progress")
+# The hidden sheet that keeps what the export wrote: an import tells by it what a person changed.
+GANTT_EXCEL_SOURCE_SHEET = "gantt_source"
 GANTT_EXCEL_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -191,6 +196,8 @@ class ProjectGanttExcel(models.AbstractModel):
         return {
             "key": self.env._("Key"),
             "task": self.env._("Task"),
+            "project": self.env._("Project"),
+            "parent": self.env._("Parent"),
             "priority": self.env._("Priority"),
             "assignees": self.env._("Assignees"),
             "start": self.env._("Start"),
@@ -283,8 +290,73 @@ class ProjectGanttExcel(models.AbstractModel):
                     show_baseline,
                     today,
                 )
+        self._write_source_sheet(workbook, sheet_rows, tasks_by_id, chart_column_keys)
         workbook.close()
         return output.getvalue()
+
+    def _template_content(self):
+        """The header of the export over the columns an import reads."""
+        output = io.BytesIO()
+        workbook = xlsxwriter.Workbook(output, {"in_memory": True})
+        worksheet = workbook.add_worksheet(self._sheet_title())
+        column_keys = GANTT_EXCEL_TASK_COLUMN_KEYS + tuple(
+            key for key in GANTT_EXCEL_CHART_COLUMN_KEYS if key not in ("spent_hours", "progress", "size")
+        )
+        self._set_column_widths(worksheet, [GANTT_EXCEL_COLUMN_WIDTHS[key] for key in column_keys], 0, "day")
+        self._write_titles(workbook, worksheet, {}, 0, column_keys)
+        worksheet.freeze_panes(2, 2)
+        # no row of it: each row filled in is a new task
+        self._write_source_sheet(workbook, [], {}, [])
+        workbook.close()
+        return output.getvalue()
+
+    def _write_source_sheet(self, workbook, sheet_rows, tasks_by_id, chart_column_keys):
+        """Keep the cells of each row as text, hidden: the kind of the row, then a column per key."""
+        worksheet = workbook.add_worksheet(GANTT_EXCEL_SOURCE_SHEET)
+        worksheet.hide()
+        column_keys = (*GANTT_EXCEL_TASK_COLUMN_KEYS, *chart_column_keys)
+        for column, title in enumerate(("kind", *column_keys)):
+            worksheet.write_string(0, column, title)
+        for row_index, row in enumerate(sheet_rows, start=1):
+            worksheet.write_string(row_index, 0, row["kind"])
+            cells = {"task": row.get("label") or ""}
+            if row["kind"] != "group":
+                task = self._row_task(row, tasks_by_id)
+                cells = {**self._chart_cell_values(task, self._row_days(row)), **self._task_cell_values(task, row)}
+            for column, key in enumerate(column_keys, start=1):
+                if text := self._cell_text(key, cells.get(key)):
+                    worksheet.write_string(row_index, column, text)
+
+    @api.model
+    def _cell_text(self, key, value):
+        """The value of a cell of column key as a text that compares: a day in ISO form, hours to two
+        decimals, and a number typed in a column of texts as it reads."""
+        if value is None or value is False:
+            return ""
+        if isinstance(value, date):
+            return value.isoformat()[:10]
+        if key in GANTT_EXCEL_NUMBER_COLUMN_KEYS:
+            try:
+                return f"{float(value):.2f}"
+            except ValueError:
+                return str(value).strip()
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        return str(value).strip()
+
+    def _task_cell_values(self, task, row):
+        """The cells left of the chart's columns. The name of a task is its own, without the project the
+        chart puts before it."""
+        if not task:
+            return {"key": "", "task": row.get("label") or "", "project": "", "parent": ""}
+        # sudo: who reads a task reads the names of its project and its parent, as core reads a many-to-one
+        parent = task.parent_id.sudo()
+        return {
+            "key": task.key or "",
+            "task": task.name,
+            "project": self.env["project.project"]._get_project_label(task.project_id),
+            "parent": parent.key or parent.name or "",
+        }
 
     def _column_starts(self, columns):
         return [date.fromisoformat(column["start_day"]) for column in columns]
@@ -464,8 +536,11 @@ class ProjectGanttExcel(models.AbstractModel):
         self, workbook, worksheet, formats, row_index, row, task, days, chart_column_keys, show_baseline, today
     ):
         indented_format = self._cell(workbook, formats, text_wrap=True, indent=self._row_level(row))
-        self._write_text(worksheet, row_index, 0, task.key, indented_format)
-        self._write_text(worksheet, row_index, 1, row.get("label") or task.name, indented_format)
+        text_format = self._cell(workbook, formats, text_wrap=True)
+        for column, (key, text) in enumerate(self._task_cell_values(task, row).items()):
+            self._write_text(
+                worksheet, row_index, column, text, indented_format if key in ("key", "task") else text_format
+            )
         cell_values = self._chart_cell_values(task, days)
         is_end_past = self._is_end_past(task, cell_values["end"], today)
         first_chart_column = len(GANTT_EXCEL_TASK_COLUMN_KEYS)

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="project_team_dashboard.GanttImportDialog">
+        <Dialog title.translate="Import Excel" size="'lg'">
+            <div class="o_gantt_import">
+                <p>
+                    Choose a file exported from this chart, or fill in the template. A row with a Key changes that
+                    task, a row without one creates a task. Nothing is written before you press Import.
+                </p>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                    <input type="file" accept=".xlsx" class="o_gantt_import_file d-none" t-ref="this.fileInputRef"
+                           t-on-change="(ev) => this.onFileChange(ev)"/>
+                    <button type="button" class="o_gantt_import_choose btn btn-secondary" t-att-disabled="this.state.isBusy"
+                            t-on-click="() => this.fileInputRef().click()">Choose File</button>
+                    <span class="o_gantt_import_file_name text-break" t-out="this.state.fileName"/>
+                    <button type="button" class="o_gantt_import_template btn btn-link ms-sm-auto"
+                            t-att-disabled="this.state.isBusy"
+                            t-on-click="() => this.downloadTemplate()">Download the Template</button>
+                </div>
+                <div t-if="this.state.isBusy" class="text-muted" role="status">
+                    <t t-if="this.state.preview">Importing…</t>
+                    <t t-else="">Reading the file…</t>
+                </div>
+                <div t-if="this.state.error" class="o_gantt_import_error alert alert-danger" role="alert" t-out="this.state.error"/>
+                <t t-if="this.state.preview and !this.state.isBusy">
+                    <t t-set="preview" t-value="this.state.preview"/>
+                    <section t-if="preview.errors.length" class="o_gantt_import_errors alert alert-danger" role="alert">
+                        <h5>Correct these rows and choose the file again</h5>
+                        <ul class="mb-0">
+                            <t t-foreach="preview.errors" t-as="error" t-key="error_index">
+                                <li>Row <t t-out="error.row"/>: <t t-out="error.message"/></li>
+                            </t>
+                        </ul>
+                    </section>
+                    <section t-if="preview.questions.length" class="o_gantt_import_questions mb-3">
+                        <h5>Decide</h5>
+                        <t t-foreach="preview.questions" t-as="question" t-key="question.id">
+                            <fieldset class="mb-2">
+                                <legend class="fs-6 mb-1">Row <t t-out="question.row"/>: <t t-out="this.questionText(question)"/></legend>
+                                <t t-foreach="this.choices[question.kind]" t-as="choice" t-key="choice.key">
+                                    <label class="form-check form-check-inline">
+                                        <input type="radio" class="form-check-input" t-att-name="question.id"
+                                               t-att-value="choice.key"
+                                               t-att-checked="this.state.decisions[question.id] === choice.key"
+                                               t-on-change="() => this.state.decisions[question.id] = choice.key"/>
+                                        <span class="form-check-label" t-out="choice.label"/>
+                                    </label>
+                                </t>
+                            </fieldset>
+                        </t>
+                    </section>
+                    <section t-if="preview.created.length" class="o_gantt_import_created mb-3">
+                        <h5>New tasks (<t t-out="preview.created.length"/>)</h5>
+                        <ul class="mb-0">
+                            <t t-foreach="preview.created" t-as="created" t-key="created.row">
+                                <li><t t-out="created.name"/> <span class="text-muted" t-out="this.createdText(created)"/></li>
+                            </t>
+                        </ul>
+                    </section>
+                    <section t-if="preview.updated.length" class="o_gantt_import_updated mb-3">
+                        <h5>Changed tasks (<t t-out="preview.updated.length"/>)</h5>
+                        <div class="table-responsive">
+                            <table class="table table-sm mb-0">
+                                <thead><tr><th>Task</th><th>Column</th><th>Now</th><th>After the import</th></tr></thead>
+                                <tbody>
+                                    <t t-foreach="preview.updated" t-as="updated" t-key="updated.row">
+                                        <t t-foreach="updated.changes" t-as="change" t-key="change.column">
+                                            <tr>
+                                                <td t-out="change_first ? updated.name : ''"/>
+                                                <td t-out="change.column"/>
+                                                <td t-out="this.valueText(change.old)"/>
+                                                <td t-out="this.valueText(change.new)"/>
+                                            </tr>
+                                        </t>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                    <p t-if="preview.moved_count" class="o_gantt_import_moved">
+                        Other tasks whose dates move with them: <t t-out="preview.moved_count"/>
+                    </p>
+                    <p t-if="preview.ignored_columns.length" class="o_gantt_import_ignored">
+                        Columns that are not read: <t t-out="preview.ignored_columns.join(', ')"/>
+                    </p>
+                    <p t-if="!this.changeCount and !preview.errors.length" class="o_gantt_import_nothing">
+                        The file changes nothing.
+                    </p>
+                </t>
+            </div>
+            <t t-set-slot="footer">
+                <button type="button" class="o_gantt_import_confirm btn btn-primary" t-att-disabled="!this.canImport"
+                        t-on-click="() => this.import()">Import</button>
+                <button type="button" class="btn btn-secondary" t-att-disabled="this.state.isBusy and this.state.preview"
+                        t-on-click="() => this.props.close()">Discard</button>
+            </t>
+        </Dialog>
+    </t>
+
+</templates>

@@ -231,8 +231,8 @@ shown; the library injects its own styles.
   Closed*, the *Stage History* rows, and *Unscheduled (N)* at the end. It
   is named after the first of the projects the user can read.
 
-  * Columns: Key and Task, indented by level (up to 15), then the
-    columns of the chart, also the ones a narrow chart hides, then
+  * Columns: Key and Task, indented by level (up to 15), Project, Parent
+    (the key of the parent task), then the columns of the chart, also the ones a narrow chart hides, then
     Baseline Start and Baseline End with *Show Baseline*. End is red once
     past on an open task; a *Stage History* row has the days of its visit.
   * Time columns: a day, a week or a month each, as the chart's scale,
@@ -250,6 +250,51 @@ shown; the library injects its own styles.
   tasks the user cannot read and takes the values of the chart's columns
   from the tasks. A chart of more than 50,000 rows, or of more columns than a sheet
   holds, is refused with a message.
+* **Excel import** (``project.gantt.import``): **Import Excel** reads a file
+  laid out as the export, changes the tasks of its rows with a Key and
+  creates one for each row without. It deletes nothing. The dialog also has
+  a blank template.
+
+  * Offered to a Project Administrator, to the manager of a project of the
+    chart and, in a project in the *Public* or *Private* mode, to its
+    members with the role Admin. A row that changes a task of a project the
+    user does not manage is an error. The user's own access rights hold.
+  * Columns read: Task, Priority, Assignees, Start, End, Estimate h, Stage,
+    Task Type, Tags and Parent, and Project for a new task. The others and
+    the time columns are only for reading; the dialog names columns it does
+    not know. A column missing from the file is left alone; a new task
+    without assignees in the file is assigned to nobody.
+  * Only the cells changed since the export are written: the exported file
+    holds the exported values in a hidden sheet, ``gantt_source``. A cell
+    changed in the file and in Odoo is a question, *Take the file's* or *Keep
+    Odoo's*. A file without that sheet is compared with Odoo as it is now,
+    and a row of it with only a name and dates is a question: a new task, or
+    the heading of a group.
+  * The preview shows new and changed tasks as the import leaves them, old
+    value next to new, and how many other tasks get new dates: those
+    auto-scheduling moves and the parents of changed tasks. It makes the
+    changes and undoes them, so it meets the checks of the import; only a
+    cell with an open question is checked on the import itself. A preview
+    sends no message and takes no task key.
+  * All or nothing: with an error in one row, given with its number, nothing
+    is imported. A new task named as an open one of the same project and
+    parent is a question, *Skip the row* or *Create the task*. A key in more
+    rows than the export wrote, as in a copied row, is an error.
+  * People are found by name, login or e-mail; stages, task types, tags and
+    priorities by name. A name that is not known, or that fits several, is an
+    error; none is created. A parent is found by its key, or by its name
+    among the open tasks and the new ones of the file; it is of the same
+    project. An emptied Task, Stage or Priority is an error; any other
+    emptied cell empties the field. Merged cells, and a formula its program
+    saved without a result, are errors, as they would read as empty.
+  * A changed Start or End keeps the time of day of the task. A date the task
+    did not have starts or ends the working day of its assignees, on the day
+    typed as the user sees it. Dates typed for a task that has sub-tasks are
+    an error. In a project with auto-scheduling a changed Start is the new
+    *Not Earlier Than*, and dependent tasks move once, after the whole file.
+  * Up to 2,000 rows and 10 MB. Rows of groups, of the stage history and
+    empty ones are skipped, and so are rows nobody changed. 500 changed rows
+    take about 20 seconds.
 * **Moving bars**: a bar moves and resizes by whole days and keeps the time
   of day of its dates. A move writes only the planned dates the task has;
   a resize that drags the edge of a missing date sets it. The bars of
