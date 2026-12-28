@@ -25,7 +25,7 @@
                               class="badge text-bg-light border fw-normal text-truncate mw-100" t-out="projectName"/>
                     </div>
                 </div>
-                <div class="text-end small">
+                <div t-if="this.showsLoggedHours(member)" class="text-end small">
                     <span class="o_team_dashboard_hours_period badge text-bg-light border" title="Hours logged in period">
                         <i class="oi me-1" data-icon="schedule" role="img" aria-hidden="true"/><t t-out="this.formatHours(member.hours_logged_period)"/>h
                     </span>

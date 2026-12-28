@@ -31,8 +31,10 @@ Users
 Access
 ~~~~~~
 
-Team Dashboard tasks are read with the user's project rights, and so are the
-logged hours in Project mode. In the Manager and Department modes the
+Team Dashboard tasks are read with the user's project rights, and the
+logged hours in Project mode with the user's rights on timesheets: a user
+whose rights open none sees the cards without the hours logged today and in
+the period. In the Manager and Department modes the
 logged hours of the listed users (their timesheets of the selected
 companies, across all projects), the employee hierarchy and the department
 members are read with elevated rights; the department picker list and the

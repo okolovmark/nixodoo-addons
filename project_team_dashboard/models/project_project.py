@@ -85,7 +85,8 @@ class ProjectProject(models.Model):
         for the open tasks nobody is assigned to.
 
         date_start and date_end ("YYYY-MM-DD") bound the period whose logged hours a card shows;
-        the current week, from the first day of the week of the user's language, by default.
+        the current week, from the first day of the week of the user's language, by default. The
+        hours are False for a user whose rights open no timesheet.
         """
         # archived projects, tasks, users and employees stay out whatever the caller sends
         return self.with_context(active_test=True)._get_team_dashboard_data(project_id, date_start, date_end)
@@ -103,20 +104,24 @@ class ProjectProject(models.Model):
         open_tasks = self.env["project.task"].search(
             [("project_id", "=", project_id), ("has_template_ancestor", "=", False), ("is_closed", "=", False)]
         )
-        period_hours_by_user = self._get_logged_hours_by_user(
-            Timesheet, [("project_id", "=", project_id), ("date", ">=", period_start), ("date", "<=", period_end)]
-        )
-        member_today_by_user = self._get_member_today_by_user(open_tasks.user_ids)
-        today_hours_by_user = self._get_today_hours_by_user(
-            Timesheet, [("project_id", "=", project_id)], member_today_by_user
-        )
+        no_hours = False
+        period_hours_by_user, today_hours_by_user = {}, {}
+        if self._can_read_timesheets():
+            no_hours = 0.0
+            period_hours_by_user = self._get_logged_hours_by_user(
+                Timesheet, [("project_id", "=", project_id), ("date", ">=", period_start), ("date", "<=", period_end)]
+            )
+            member_today_by_user = self._get_member_today_by_user(open_tasks.user_ids)
+            today_hours_by_user = self._get_today_hours_by_user(
+                Timesheet, [("project_id", "=", project_id)], member_today_by_user
+            )
 
         members_data = [
             self._get_member_data(
                 user,
                 open_tasks.filtered(lambda task, user=user: user in task.user_ids),
-                period_hours_by_user.get(user.id, 0.0),
-                today_hours_by_user.get(user.id, 0.0),
+                period_hours_by_user.get(user.id, no_hours),
+                today_hours_by_user.get(user.id, no_hours),
                 today,
             )
             for user in open_tasks.user_ids.sorted(key=lambda user: user.name)
@@ -139,8 +144,8 @@ class ProjectProject(models.Model):
                     "total_open_tasks": len(unassigned_tasks),
                     "total_planned_hours": sum(unassigned_tasks.mapped("allocated_hours")),
                     "total_remaining_hours": sum(unassigned_tasks.mapped("remaining_hours")),
-                    "hours_logged_period": 0,
-                    "hours_logged_today": 0,
+                    "hours_logged_period": no_hours,
+                    "hours_logged_today": no_hours,
                     "estimated_completion": False,
                 },
             )
@@ -715,6 +720,16 @@ class ProjectProject(models.Model):
     @api.model
     def _get_logged_hours_by_user(self, timesheets, domain):
         return {user.id: hours for user, hours in timesheets._read_group(domain, ["user_id"], ["unit_amount:sum"])}
+
+    @api.model
+    def _can_read_timesheets(self):
+        """Whether the user's rights open any timesheet. Not the read access of analytic lines alone: the rights of
+        Invoicing open the lines of no project only."""
+        Timesheet = self.env["account.analytic.line"]
+        if not Timesheet.has_access("read"):
+            return False
+        timesheets = Timesheet._access_domain("read") & Domain("project_id", "!=", False)
+        return not timesheets.optimize(Timesheet).is_false()
 
     @api.model
     def _get_member_today_by_user(self, users):
