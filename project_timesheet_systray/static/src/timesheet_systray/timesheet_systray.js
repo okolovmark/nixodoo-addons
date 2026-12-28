@@ -78,13 +78,14 @@ export class TimesheetSystray extends Component {
         this.state.message = result.message || "";
         this.stopClock();
         if (result.running && result.timesheet) {
-            // Counted from the start, not tick by tick: a browser slows the ticks of a hidden tab.
-            const startedAt = Date.now() - (result.timesheet.elapsed_seconds || 0) * 1000;
-            const updateElapsed = () => {
-                this.state.elapsed = Math.floor((Date.now() - startedAt) / 1000);
-            };
-            updateElapsed();
-            this.clockInterval = setInterval(updateElapsed, 1000);
+            const loadedAt = Date.now();
+            const loadedElapsed = Math.floor(result.timesheet.elapsed_seconds || 0);
+            this.state.elapsed = loadedElapsed;
+            // By the clock, not one more a tick: a browser slows the ticks of a hidden tab. Rounded, as a tick
+            // comes a little before or after its second.
+            this.clockInterval = setInterval(() => {
+                this.state.elapsed = loadedElapsed + Math.round((Date.now() - loadedAt) / 1000);
+            }, 1000);
         } else {
             this.state.elapsed = 0;
         }

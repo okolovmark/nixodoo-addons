@@ -391,3 +391,15 @@ test("the timer follows the clock where the browser slowed the tab's ticks", asy
 
     expect(".o_timesheet_systray_timer").toHaveText(/^01:32:0[56]$/);
 });
+
+test("a tick a little before its second counts that second", async () => {
+    mockDate("2026-03-02 10:00:00");
+    await mountCountedTimelog(() => runningTimer());
+
+    // The tick comes 1.9 seconds after the load.
+    mockDate("2026-03-02 10:00:00.900");
+    await advanceTime(1000);
+    await animationFrame();
+
+    expect(".o_timesheet_systray_timer").toHaveText("01:02:07");
+});
