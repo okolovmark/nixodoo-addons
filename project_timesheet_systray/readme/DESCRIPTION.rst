@@ -42,6 +42,14 @@ its line. On a touch screen it opens as a sheet at the bottom of the
 screen, as wide as the screen; on a phone the item shows its icon, and the
 elapsed time while a timer runs, without the *Timelog* label.
 
+The item does not ask the server on a clock. The server tells the browser
+over the bus when a running timer of the user starts, ends or moves to
+another task, user or time, whoever changes it, and the tabs on screen load
+it at once. A hidden tab
+loads it when it is shown, and so does a tab shown again after more than
+ten minutes. While the panel is open, the change waits until it closes. A
+load the server did not answer is tried again after a minute.
+
 In a project visible to *Team members only*, the rule of *Timesheets /
 User: own timesheets only* lets a user log time only as a team member of
 the project or a follower of the task. Where a line is refused and the user

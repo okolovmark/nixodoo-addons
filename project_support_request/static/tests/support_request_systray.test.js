@@ -1,15 +1,19 @@
 import { defineMailModels } from "@mail/../tests/mail_test_helpers";
-import { expect, test } from "@odoo/hoot";
+import { after, expect, test } from "@odoo/hoot";
 import { queryAll, queryAllTexts } from "@odoo/hoot-dom";
-import { animationFrame, mockDate } from "@odoo/hoot-mock";
+import { advanceTime, animationFrame, mockDate } from "@odoo/hoot-mock";
 import {
     contains,
+    getService,
+    MockServer,
     mockService,
     mountWithCleanup,
     onRpc,
     patchTranslations,
+    serverState,
 } from "@web/../tests/web_test_helpers";
 
+import { BURST_DELAY, MAX_AGE } from "@project_ai_driven/header_item/pushed_refresh_hook";
 import { SupportRequestSystray } from "@project_support_request/support_request_systray/support_request_systray";
 
 defineMailModels();
@@ -17,6 +21,7 @@ defineMailModels();
 const CONFIG_URL = "/project_support_request/config";
 const CREATE_URL = "/project_support_request/create";
 const SYSTRAY_URL = "/project_support_request/systray";
+const REQUESTS_NOTIFICATION = "project_support_request/requests_changed";
 const PRIORITY_LEVELS = { 4: "Highest", 3: "High", 2: "Medium", 1: "Low", 0: "Lowest" };
 const CLOSED_LIST_VIEW_ID = 42;
 
@@ -232,4 +237,55 @@ test("the age of a request and the title of its dot read in the user's language"
         "Priorité : Très haute",
         "Priorité : Très haute",
     ]);
+});
+
+test("the count follows the server's push, in a hidden tab once it is shown, and asks nothing on a clock", async () => {
+    let bugsCount = 1;
+    onRpc(CONFIG_URL, () => ({ project_id: 1, uid: 7, task_types: [], priority_levels: PRIORITY_LEVELS }));
+    onRpc(SYSTRAY_URL, () => {
+        expect.step("asked");
+        return { configured: true, bugs_count: bugsCount, others_count: 0, tickets: [], total: bugsCount };
+    });
+    const pushChange = async () => {
+        bugsCount++;
+        const unsubscribe = getService("bus_service").subscribe(REQUESTS_NOTIFICATION, () => expect.step("pushed"));
+        MockServer.env["bus.bus"]._sendone(serverState.userId, REQUESTS_NOTIFICATION, {});
+        await expect.waitForSteps(["pushed"]);
+        unsubscribe();
+        await advanceTime(BURST_DELAY + 100);
+        await animationFrame();
+    };
+    const setTabVisibility = async (visibilityState) => {
+        Object.defineProperty(document, "visibilityState", { value: visibilityState, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        await animationFrame();
+    };
+    after(() => delete document.visibilityState);
+
+    await mountWithCleanup(SupportRequestSystray);
+    await expect.waitForSteps(["asked"]);
+    await animationFrame();
+    expect(".o_support_request_systray .badge").toHaveText("1");
+    await advanceTime(6 * MAX_AGE);
+    expect.verifySteps([]);
+
+    await pushChange();
+    expect.verifySteps(["asked"]);
+    expect(".o_support_request_systray .badge").toHaveText("2");
+
+    await setTabVisibility("hidden");
+    await pushChange();
+    expect.verifySteps([]);
+    await setTabVisibility("visible");
+    expect.verifySteps(["asked"]);
+    expect(".o_support_request_systray .badge").toHaveText("3");
+
+    await contains(".o_support_request_systray").click();
+    expect.verifySteps(["asked"]);
+    await pushChange();
+    expect.verifySteps([]);
+    await contains(".o_support_request_systray").click();
+    await animationFrame();
+    expect.verifySteps(["asked"]);
+    expect(".o_support_request_systray > .badge").toHaveText("4");
 });

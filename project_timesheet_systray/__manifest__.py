@@ -1,7 +1,7 @@
 {
     "name": "Project Timesheet Systray",
     "summary": "A timesheet timer in the header: start and stop it on your open tasks",
-    "version": "20.0.1.0.7",
+    "version": "20.0.1.1.0",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",

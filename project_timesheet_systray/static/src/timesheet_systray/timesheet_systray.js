@@ -1,4 +1,5 @@
-import { Component, onMounted, onWillStart, onWillUnmount, proxy } from "@odoo/owl";
+import { Component, onWillStart, onWillUnmount, proxy } from "@odoo/owl";
+import { usePushedRefresh } from "@project_ai_driven/header_item/pushed_refresh_hook";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { useDropdownState } from "@web/core/dropdown/dropdown_hooks";
 import { _t } from "@web/core/l10n/translation";
@@ -8,7 +9,6 @@ import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 
 const PAGE_SIZE = 5;
-const REFRESH_INTERVAL = 60000;
 
 /** The Timelog item of the header: the user's running timer, else their open tasks to start one on. */
 export class TimesheetSystray extends Component {
@@ -18,7 +18,7 @@ export class TimesheetSystray extends Component {
     setup() {
         this.action = useService("action");
         this.notification = useService("notification");
-        this.dropdown = useDropdownState();
+        this.dropdown = useDropdownState({ onClose: () => this.refresh.loadIfStale() });
         this.state = proxy({
             available: false,
             running: false,
@@ -31,22 +31,31 @@ export class TimesheetSystray extends Component {
             loading: false,
         });
         this.clockInterval = null;
+        this.hasTimesheets = true;
+        this.refresh = usePushedRefresh({
+            notificationType: "project_timesheet_systray/timer_changed",
+            fetch: () => {
+                this.state.loading = true;
+                return this.callRoute("/project_timesheet_systray/systray");
+            },
+            onLoaded: (result) => {
+                this.applyResult(result);
+                this.state.loading = false;
+            },
+            onFailed: () => {
+                this.state.running = false;
+                this.state.timesheet = false;
+                this.state.message = _t("Error loading data");
+                this.state.loading = false;
+            },
+            isPaused: () => this.dropdown.isOpen || !this.hasTimesheets,
+        });
 
         // Not awaited: the header does not wait for the item.
         onWillStart(() => {
             this.fetchData();
         });
-        onMounted(() => {
-            this.refreshInterval = setInterval(() => {
-                if (this.state.available && !this.dropdown.isOpen) {
-                    this.fetchData();
-                }
-            }, REFRESH_INTERVAL);
-        });
-        onWillUnmount(() => {
-            clearInterval(this.refreshInterval);
-            this.stopClock();
-        });
+        onWillUnmount(() => this.stopClock());
     }
 
     callRoute(route, params = {}) {
@@ -54,20 +63,13 @@ export class TimesheetSystray extends Component {
         return rpc(route, { ...params, company_ids: user.activeCompanies.map((company) => company.id) });
     }
 
-    async fetchData() {
-        this.state.loading = true;
-        try {
-            this.applyResult(await this.callRoute("/project_timesheet_systray/systray"));
-        } catch {
-            this.state.running = false;
-            this.state.timesheet = false;
-            this.state.message = _t("Error loading data");
-        }
-        this.state.loading = false;
+    fetchData() {
+        return this.refresh.load();
     }
 
     applyResult(result) {
-        this.state.available = result.available !== false;
+        this.hasTimesheets = result.available !== false;
+        this.state.available = this.hasTimesheets;
         this.state.running = result.running;
         this.state.timesheet = result.timesheet;
         this.state.tasks = result.tasks || [];
@@ -76,9 +78,13 @@ export class TimesheetSystray extends Component {
         this.state.message = result.message || "";
         this.stopClock();
         if (result.running && result.timesheet) {
-            this.state.elapsed = Math.floor(result.timesheet.elapsed_seconds || 0);
+            const loadedAt = Date.now();
+            const loadedElapsed = Math.floor(result.timesheet.elapsed_seconds || 0);
+            this.state.elapsed = loadedElapsed;
+            // By the clock, not one more a tick: a browser slows the ticks of a hidden tab. Rounded, as a tick
+            // comes a little before or after its second.
             this.clockInterval = setInterval(() => {
-                this.state.elapsed += 1;
+                this.state.elapsed = loadedElapsed + Math.round((Date.now() - loadedAt) / 1000);
             }, 1000);
         } else {
             this.state.elapsed = 0;

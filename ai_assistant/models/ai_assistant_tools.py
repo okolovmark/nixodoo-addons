@@ -174,6 +174,10 @@ DENY_ROW_PATHS = {
 LINK_PREVIEW_MODELS = ("mail.link.preview", "mail.message.link.preview")
 HIDDEN_LINK_ROW_LABEL = "a link preview of a message the AI deny list leaves out"
 REFUSED_ATTACHMENT_LABEL = "an attachment on the AI deny list"
+# The types of the messages of an employee request that are its mails and may print its reason (`_request_models`): one
+# received, one sent from a template, one to a single user, as to the approver, one a server action or a stage sends
+# from a template, and an out-of-office answer, which quotes the message it answers.
+REQUEST_MAIL_TYPES = ("email", "email_outgoing", "user_notification", "auto_comment", "out_of_office")
 # A display name the AI deny list hides (`_denied_name_ids`).
 DENIED_NAME_LABEL = "a name on the AI deny list"
 # The fields that copy the display name of the record their row names, by the paths to its model and its id; a field
@@ -466,6 +470,10 @@ EMPLOYEE_COST_FIELDS = {
 }
 # Reports whose row id is that of one of the rows it sums, by their model: its path of EMPLOYEE_COST_FIELDS starts there.
 REPORT_ROW_MODELS = {"sale.report": "sale.order.line"}
+# The models of EMPLOYEE_COST_FIELDS whose costs and margins are sale_margin's, which take the timesheets' cost through
+# sale_timesheet_margin. Without sale_margin, a field another module defines under such a name is another figure.
+SALE_MARGIN_MODELS = ("sale.order.line", "sale.order", "sale.report")
+SALE_MARGIN_MODULE = "sale_margin"
 # sale_project_margin's estimate of a project sums the cost of the sale lines it bills (`_fetch_sale_order_items`), not
 # of its own account's lines. Computed, it is never a filter, a sort key or a group: only its value is masked.
 SALE_ESTIMATE_FIELDS = ("estimated_cost", "estimated_cost_ratio")
@@ -1492,9 +1500,15 @@ class AiAssistantTools(models.AbstractModel):
     @api.model
     def _request_models(self):
         """The models of employee requests whose reason is private: their attachments, those in their chatter
-        and their mails, which print the reason, and their tier reviews, whose comments often give it, stay out;
-        notes, tracked changes and comments without a file stay in."""
+        and their mails (REQUEST_MAIL_TYPES), which print the reason, and their tier reviews, whose comments often
+        give it, stay out; notes, tracked changes and comments without a file stay in."""
         return ()
+
+    @api.model
+    def _shown_message_domain(self):
+        """A module's own rule for which messages the assistant shows, as a domain on the columns a message and a mail
+        share: it goes for `mail.message`, for `mail.mail` and for the rows that hang on a message."""
+        return Domain.TRUE
 
     @api.model
     def _url_token_paths(self):
@@ -1828,8 +1842,9 @@ class AiAssistantTools(models.AbstractModel):
             message_model_name = self.env[model_name]._fields[link[0]].comodel_name if link else model_name
             if "message_type" in self.env[message_model_name]._fields:
                 record_domain &= Domain(model_field, "not in", self._request_models()) | Domain(
-                    "message_type", "!=", "email"
+                    "message_type", "not in", REQUEST_MAIL_TYPES
                 )
+                record_domain &= self._shown_message_domain()
             if link:
                 # Past the messages' rules and mail.message's search, which checks matches in Python: only their
                 # columns are named, and the rows' own rules still apply.
@@ -4275,10 +4290,14 @@ class AiAssistantTools(models.AbstractModel):
     def _employee_cost_path(self, model_name, name):
         """The path to the employee from whose rows the AI deny list masks `name`, an employee's cost or a total of
         it, from the rows of REPORT_ROW_MODELS for a report; "" for a field it never masks, or when its model or a
-        step of the path is not installed, as the sale order lines whose cost a project's estimate sums."""
+        step of the path is not installed, as the sale order lines whose cost a project's estimate sums; "" too for a
+        sale's cost or margin where sale_margin is not installed (SALE_MARGIN_MODELS). A module that takes the
+        timesheets' cost into a margin of its own overrides this."""
         path, names = EMPLOYEE_COST_FIELDS.get(model_name, ("", ()))
         row_model_name = REPORT_ROW_MODELS.get(model_name, model_name)
         if name not in names or row_model_name not in self.env:
+            return ""
+        if model_name in SALE_MARGIN_MODELS and SALE_MARGIN_MODULE not in self.env.registry._init_modules:
             return ""
         Model = self.env[row_model_name]
         for step in path.split("."):

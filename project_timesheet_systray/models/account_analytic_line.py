@@ -1,9 +1,49 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
+# Sent to a user over the bus when their running timer changed: the header item loads its data on it.
+TIMER_NOTIFICATION = "project_timesheet_systray/timer_changed"
+# What starts, ends or moves a running timer: a write of none of them, as of a line's amount, tells nobody.
+TIMER_FIELDS = {
+    "project_id",
+    "task_id",
+    "employee_id",
+    "user_id",
+    "date",
+    "date_time",
+    "date_time_end",
+    "unit_amount",
+}
+
 
 class AccountAnalyticLine(models.Model):
     _inherit = "account.analytic.line"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        lines = super().create(vals_list)
+        lines._get_running_timer_users()._bus_send(TIMER_NOTIFICATION, {})
+        return lines
+
+    def write(self, vals):
+        if TIMER_FIELDS.isdisjoint(vals):
+            return super().write(vals)
+        users = self._get_running_timer_users()
+        result = super().write(vals)
+        (users | self._get_running_timer_users())._bus_send(TIMER_NOTIFICATION, {})
+        return result
+
+    def unlink(self):
+        users = self._get_running_timer_users()
+        result = super().unlink()
+        users._bus_send(TIMER_NOTIFICATION, {})
+        return result
+
+    def _get_running_timer_users(self):
+        """The users with a running timer among the lines, whose header item shows it: a line of a project
+        that has started and has no hours yet, as in `_get_own_running_lines`."""
+        # Sudo: whoever changes the line, its user's header item changes with it.
+        return self.sudo().filtered(lambda line: line.project_id and line.date_time and not line.unit_amount).user_id
 
     @api.model
     def _running_domain(self):
