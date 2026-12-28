@@ -5,4 +5,5 @@
   tasks. On other projects the button shows once the project has records
   the user reads, and the tab once the task has a linked record.
 * Users need Project / User rights; managing the records takes Project /
-  Administrator rights.
+  Administrator rights or, in a Public or Private project, the role Editor or
+  Admin.

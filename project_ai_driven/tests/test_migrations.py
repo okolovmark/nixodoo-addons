@@ -10,9 +10,11 @@ from odoo.modules.module import get_manifest, load_script
 from odoo.tests import TransactionCase
 from odoo.tools import config
 
+from ..hooks import take_over_module
 from .common import MODULE
 
 BLANKING_SCRIPT = Path(__file__).parents[1] / "migrations" / "0.0.0" / "pre-migration.py"
+TAKEOVER_SCRIPT = Path(__file__).parents[1] / "migrations" / "20.0.2.34.0" / "pre-migration.py"
 EARLIER_VERSION = "20.0.2.4.1"
 # 20.0.2.8.1 shipped the blanking under its own version, which an update from it skipped.
 INSTALLED_VERSIONS = ("20.0.2.4.1", "20.0.2.8.1", "20.0.2.13.0", "20.0.2.14.0")
@@ -85,14 +87,14 @@ class TestBlankExtensionViewsMigration(TransactionCase):
         return patch.multiple(self.registry, ready=False, _init_modules={*dependencies.mapped("name"), MODULE})
 
     def test_a_view_the_update_rewrites_validates_once_the_stale_ones_are_blanked(self):
-        """The update rewrites the checklist view first, while the form view
-        still names the fields questions and answers.
+        """The update rewrites the checklist view first, while the form view still names the fields
+        questions and answers, and lacks the UAT users the view of the member roles extends.
         """
         checklist_view = self.env.ref(f"{MODULE}.view_task_form2")
         self._store_arch(checklist_view, STALE_CHECKLIST_ARCH)
         # the update reads the stored archs, where --dev=xml reads the files
         with patch.dict(config.options, {"dev_mode": []}), self._patch_registry_as_updating():
-            with self.assertRaisesRegex(ValidationError, "questions"):
+            with self.assertRaisesRegex(ValidationError, "questions|uat_user_ids"):
                 checklist_view.reset_arch(mode="hard")
 
             self._migrate(EARLIER_VERSION)
@@ -153,7 +155,9 @@ class TestBlankingRunsOnEveryVersionChange(TransactionCase):
     def test_an_update_from_any_earlier_version_blanks_the_views(self):
         for installed_version in INSTALLED_VERSIONS:
             with self.subTest(installed_version=installed_version):
-                self.assertEqual(self._run_scripts(installed_version), [BLANKING_SCRIPT.resolve()])
+                self.assertEqual(
+                    self._run_scripts(installed_version), [BLANKING_SCRIPT.resolve(), TAKEOVER_SCRIPT.resolve()]
+                )
 
     def test_a_load_of_the_same_version_runs_nothing(self):
         self.assertEqual(self._run_scripts(get_manifest(MODULE)["version"]), [])
@@ -221,3 +225,77 @@ class TestFormerTestCaseStatesMigration(TransactionCase):
             sorted(task_copy.testcase_ids.mapped("state")),
             sorted([*FORMER_STATES.values(), "failed"]),
         )
+
+
+class TestTakeOverModule(TransactionCase):
+    """The records of a module whose code moved into this one."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        Module = cls.env["ir.module.module"]
+        cls.module = Module.search([("name", "=", MODULE)])
+        cls.former_module = Module.create({"name": "project_former", "state": "installed"})
+        cls.access = cls.env["ir.access"].create(
+            {
+                "name": "Former: read",
+                "model_id": cls.env["ir.model"]._get_id("project.task"),
+                "for_read": True,
+                "domain": "[]",
+            }
+        )
+        cls.view = cls.env["ir.ui.view"].create(
+            {
+                "name": "project.task.former",
+                "model": "project.task",
+                "inherit_id": cls.env.ref("project.view_task_form2").id,
+                "arch": '<field name="tag_ids" position="after"><field name="create_uid"/></field>',
+            }
+        )
+        cls.env["ir.model.data"].create(
+            [
+                {"module": "project_former", "name": name, "model": record._name, "res_id": record.id}
+                for name, record in (
+                    ("former_access", cls.access),
+                    ("former_view", cls.view),
+                    ("model_project_task", cls.env["ir.model"]._get("project.task")),
+                )
+            ]
+        )
+
+    def _take_over(self):
+        self.env.flush_all()
+        take_over_module(self.env.cr, "project_former", MODULE)
+        self.env.invalidate_all()
+        self.env.transaction.invalidate_ormcache()
+
+    def test_the_records_of_the_former_module_keep_their_ids_under_this_one(self):
+        self._take_over()
+
+        self.assertEqual(self.env.ref(f"{MODULE}.former_access"), self.access)
+        self.assertEqual(self.env.ref(f"{MODULE}.former_view"), self.view)
+        self.assertFalse(self.env["ir.model.data"].search([("module", "=", "project_former")]))
+        self.assertEqual(self.former_module.state, "uninstalled")
+
+    def test_the_views_of_the_former_module_are_blank_until_the_update_rewrites_them(self):
+        self._take_over()
+
+        self.env.cr.execute("SELECT arch_db, arch_fs FROM ir_ui_view WHERE id = %s", [self.view.id])
+        self.assertEqual(self.env.cr.fetchone(), (BLANK_ARCH, None))
+
+    def test_a_name_both_modules_hold_stays_the_one_of_this_module(self):
+        kept = self.env["ir.model.data"].search([("module", "=", MODULE), ("name", "=", "model_project_task")])
+        self.assertTrue(kept)
+
+        self._take_over()
+
+        self.assertEqual(
+            self.env["ir.model.data"].search([("module", "=", MODULE), ("name", "=", "model_project_task")]), kept
+        )
+
+    def test_a_database_without_the_former_module_is_left_alone(self):
+        self.former_module.state = "uninstalled"
+
+        self._take_over()
+
+        self.assertEqual(self.env.ref("project_former.former_access"), self.access)

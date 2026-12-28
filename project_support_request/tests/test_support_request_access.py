@@ -177,8 +177,6 @@ class TestSupportRequestAccess(TransactionCase):
         )
 
     def test_a_filer_reads_their_request_in_a_public_support_project_of_another_company(self):
-        if "project.member" not in self.env.registry:
-            self.skipTest("project_member_access is not installed: a project has no Public mode")
         project_admin = new_test_user(
             self.env,
             login="support_access_project_admin",

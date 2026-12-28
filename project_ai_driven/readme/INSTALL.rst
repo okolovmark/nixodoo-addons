@@ -8,7 +8,7 @@ until the module is loaded, which takes long on a large message table.
 
 **A database that has an earlier 20.0 version installed**
 
-The module has four migrations. ``0.0.0/pre-migration.py`` runs on every
+The module has five migrations. ``0.0.0/pre-migration.py`` runs on every
 version change of the module. Before the data files load, it blanks the
 stored arch of the module's extension views, which still name fields and
 buttons of the earlier version, so that an update from any earlier version
@@ -20,7 +20,8 @@ converts the test case states of 20.0.2.4.1 and earlier and
 ``20.0.2.17.0/post-migration.py`` gives the projects and tasks their keys
 and ``20.0.2.33.0/post-migration.py`` fills the stage log with the past of
 the tasks and sets an Estimate that is not a number to zero (below); they
-are the only migrations that write data. The update:
+are the only migrations that write data. ``20.0.2.34.0/pre-migration.py``
+takes over the records of ``project_member_access`` (below). The update:
 
 * deletes the fields **Difficulty**, **Knowledge Area Level** and **Tester**
   of the tasks, with their values;
@@ -51,8 +52,8 @@ The update leaves:
   for the former checklist model; nothing reads them;
 * the sizes the tasks have stored, until their hours change.
 
-Of the versions below, only 20.0.2.15.0, 20.0.2.17.0 and 20.0.2.33.0 have a
-migration of their own, next to the blanking that runs on every version change.
+Of the versions below, only 20.0.2.15.0, 20.0.2.17.0, 20.0.2.33.0 and
+20.0.2.34.0 have a migration of their own, next to the blanking that runs on every version change.
 
 The update to 20.0.2.9.0 adds the **Modules** of a task: it creates the
 table ``project_task_ir_module_module_rel``, the two views of the module
@@ -198,6 +199,19 @@ corrected. The hours are set by SQL, without tracking; the size of those
 tasks, and the remaining hours where ``hr_timesheet`` is installed, are
 recomputed, which stamps their last update. Each step writes one line to
 the server log with its counts.
+
+The update to 20.0.2.34.0 brings the Access modes and the members of a
+project, which the module ``project_member_access`` gave until then. In a
+database that has that module, ``20.0.2.34.0/pre-migration.py`` hands its
+records to this one and sets it uninstalled: every project keeps its Access
+and its members. The module is gone from the repository: take it, and
+``project_decision_record_member_access``, off the list of the project's
+modules, and do not uninstall either before the update, which would drop the
+modes and the members. In a database without it every project is Standard.
+Update this module, which brings the modules built on it along, not one of
+those alone. A module of your own that depends on either old module depends
+on ``project_ai_driven`` or ``project_decision_record`` instead, in the same
+update.
 
 **Filling the stage log**
 

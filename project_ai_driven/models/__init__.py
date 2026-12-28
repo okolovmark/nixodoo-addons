@@ -18,3 +18,13 @@ from . import project_task
 from . import project_task_brief
 from . import project_task_key
 from . import project_task_recurrence
+from . import portal_share
+from . import project_member
+from . import project_milestone
+from . import project_project_member_access
+from . import project_pull_request_member_access
+from . import project_task_member_access
+from . import project_task_recurrence_member_access
+from . import project_task_type
+from . import project_update
+from . import res_users

@@ -345,7 +345,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         # A caller that read what it can: the hidden sub-task is then fetched alone, which raises.
         readable_tasks.mapped("project_id")
 
-        # This module's write, without project_member_access's, which reads every project as sudo first.
+        # The write of the keys alone: the one of the member roles reads every project as sudo first.
         KeyedTask.write(readable_tasks[0], {"parent_id": new_parent_task.id})
 
         self.assertEqual(self.parent_task.parent_id, new_parent_task)
@@ -365,7 +365,7 @@ class TestTaskKeys(ProjectAiDrivenCommon):
         # A caller that read what it can: the hidden sub-task is then fetched alone, which raises.
         (written_tasks | self.sub_task).mapped("project_id")
 
-        # This module's write, without project_member_access's, which reads every project as sudo first.
+        # The write of the keys alone: the one of the member roles reads every project as sudo first.
         KeyedTask.write(written_tasks, {"project_id": self.other_project.id})
 
         self.assertRecordValues(hidden_sub_task, [{"project_id": self.other_project.id, "key": "ZQOTHER-4"}])
