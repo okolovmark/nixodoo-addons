@@ -1,7 +1,7 @@
 {
     "name": "Project Team Dashboard",
     "summary": "A Team Dashboard of workload cards, a multi-project Gantt chart with auto-scheduled dependencies, baselines and Excel export and import, a Backlog list, and planned dates that roll up from sub-tasks",
-    "version": "20.0.1.9.0",
+    "version": "20.0.1.9.1",
     "category": "Services/Project",
     "author": "Mark Okolov",
     "website": "https://github.com/okolovmark/nixodoo-addons",

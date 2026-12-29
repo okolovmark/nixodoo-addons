@@ -195,6 +195,15 @@
     background-color: var(--gray-300);
     opacity: 0.6;
 }
+/* a redraw replaces the shades: vis-timeline would lose a drag that began on one */
+.o_gantt_view .o_gantt_time_off_row {
+    position: relative;
+    height: 100%;
+    pointer-events: none;
+}
+.o_gantt_view .o_gantt_time_off_row .gantt-time-off {
+    inset-block: 0;
+}
 .o_gantt_view .vis-item.gantt-baseline {
     z-index: 0;
     height: 5px;

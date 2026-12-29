@@ -218,9 +218,16 @@ function makePayload(values = {}) {
     };
 }
 
+/** The shades of single rows: [row id, start, end], as the server stores them. */
+function rowShades(model) {
+    return [...model.timeOffRows].flatMap(([rowId, periods]) =>
+        periods.map(({ start, end }) => [rowId, dateToUtc(start), dateToUtc(end)])
+    );
+}
+
 /** Hoot fills the parts a Date constructor leaves out from the mocked clock: give them all. */
-function localDate(year, monthIndex, day) {
-    return new Date(year, monthIndex, day, 0, 0, 0, 0);
+function localDate(year, monthIndex, day, hour = 0) {
+    return new Date(year, monthIndex, day, hour, 0, 0, 0);
 }
 
 /** The bytes of a downloaded file, read natively: Hoot's Blob mock answers `text()` with its parts. */
@@ -603,10 +610,7 @@ describe("gantt model", () => {
         const payload = makePayload({ unscheduled: [], time_off: { user_7: [leave], people_7: [leave], people_7_8: [] } });
         payload.tasks[0].time_off = "people_7";
         payload.tasks[1].time_off = "people_7_8";
-        const shadesOf = (groupBy) =>
-            buildGanttModel(payload, { groupBy, facets: [], columns: [] })
-                .items.filter((item) => item.type === "background")
-                .map((item) => [item.group, dateToUtc(item.start), dateToUtc(item.end)]);
+        const shadesOf = (groupBy) => rowShades(buildGanttModel(payload, { groupBy, facets: [], columns: [] }));
         // Alice, 7, has two rows; her task shared with Bob is no time off grouped by task
         expect(shadesOf("user")).toEqual([
             ["ut_7_1", ...leave],
@@ -625,9 +629,26 @@ describe("gantt model", () => {
         }
         const model = buildGanttModel(payload, { groupBy: "task", facets: [], columns: [] });
         const shades = model.items.filter((item) => item.type === "background");
-        expect(shades.map((shade) => shade.group)).toEqual([undefined, "t_1"]);
+        expect(shades.map((shade) => [shade.group, dateToUtc(shade.start), dateToUtc(shade.end)])).toEqual([
+            [undefined, ...holiday],
+        ]);
+        expect(rowShades(model)).toEqual([["t_1", ...leave]]);
         expect(model.range).toEqual(plainRange);
         expect(model.hasTimeOff).toBe(true);
+    });
+
+    test("the time off of single rows adds no item to the chart, and the rows of a person share it", () => {
+        const days = [...Array(28).keys()].map((index) => `2026-11-${String(index + 1).padStart(2, "0")}`);
+        const leaves = days.map((day) => [`${day} 08:00:00`, `${day} 17:00:00`]);
+        const modelWith = (timeOff) =>
+            buildGanttModel(makePayload({ time_off: { user_7: timeOff } }), { groupBy: "user", facets: [], columns: [] });
+        const model = modelWith(leaves);
+        expect(model.items).toHaveLength(modelWith([]).items.length);
+        expect([...model.timeOffRows.keys()]).toEqual(["ut_7_1", "ut_7_2"]);
+        expect(model.timeOffRows.get("ut_7_1")).toHaveLength(28);
+        expect(model.timeOffRows.get("ut_7_2")).toBe(model.timeOffRows.get("ut_7_1"));
+        expect(model.hasTimeOff).toBe(true);
+        expect(modelWith([]).hasTimeOff).toBe(false);
     });
 
     test("the grouping column is never shown and columns give way to narrow charts", () => {
@@ -1142,6 +1163,71 @@ describe("GanttView", () => {
             expect(Math.sign(exitX - startX)).toBe(isRtl ? -1 : 1);
         });
 
+        test(`time off is shaded in its rows at its hours, follows a drag of the chart and goes with its days, ${direction}`, async () => {
+            defineParams({ lang_parameters: { direction } });
+            const [start, end] = ["2026-11-20 00:00:00", "2026-11-21 00:00:00"];
+            serveGanttData([], () => makePayload({ time_off: { user_8: [[start, end]] } }));
+            const gantt = await mountGantt();
+            await showChart(gantt);
+            const expectShadesInPlace = () => {
+                const chartRect = queryOne(".o_gantt_timeline .vis-center .vis-content").getBoundingClientRect();
+                const window = gantt.timeline.getWindow();
+                const xOf = (value) => {
+                    const offset = ((utcToDate(value) - window.start) / (window.end - window.start)) * chartRect.width;
+                    return isRtl ? chartRect.right - offset : chartRect.left + offset;
+                };
+                const [left, right] = isRtl ? [xOf(end), xOf(start)] : [xOf(start), xOf(end)];
+                const shades = queryAll(".o_gantt_timeline .gantt-time-off");
+                expect(shades).toHaveLength(2);
+                // Bob, 8, has two rows
+                ["ut_8_2", "ut_8_3"].forEach((rowId, index) => {
+                    const bar = queryOne(`.o_gantt_timeline .vis-item[data-id='${rowId}']`);
+                    const rowRect = bar.closest(".vis-group").getBoundingClientRect();
+                    const shadeRect = shades[index].getBoundingClientRect();
+                    expect(shadeRect.left).toBeCloseTo(left, { margin: 1 });
+                    expect(shadeRect.right).toBeCloseTo(right, { margin: 1 });
+                    expect(shadeRect.top).toBeCloseTo(rowRect.top, { margin: 1 });
+                    expect(shadeRect.height).toBeCloseTo(rowRect.height, { margin: 1 });
+                });
+                return left;
+            };
+            const leftBefore = expectShadesInPlace();
+
+            // a press on the shade, above the bar: vis-timeline loses a drag whose first element goes
+            const pressed = queryFirst(".o_gantt_timeline .gantt-time-off").getBoundingClientRect();
+            const from = { x: pressed.left + pressed.width / 2, y: pressed.top + 2 };
+            const row = queryOne(".o_gantt_timeline .vis-item[data-id='ut_8_2']").closest(".vis-group");
+            const { moveTo, drop } = await drag(elementAt(from), { position: from });
+            // the first move only starts vis-timeline's drag
+            for (const distance of [10, 30, 60]) {
+                await moveTo(row, { position: { x: from.x + distance, y: from.y } });
+                await animationFrame();
+            }
+            expect(expectShadesInPlace() - leftBefore).toBeGreaterThan(40);
+            await drop();
+            await animationFrame();
+            expectShadesInPlace();
+            expect(gantt.settings.window.start).toBe(gantt.timeline.getWindow().start.getTime());
+
+            const showWindow = async (windowStart, windowEnd) => {
+                gantt.timeline.setWindow(windowStart, windowEnd, { animation: false });
+                await animationFrame();
+            };
+            await showWindow(localDate(2026, 10, 18), localDate(2026, 10, 24));
+            expectShadesInPlace();
+            await showWindow(localDate(2026, 10, 22), localDate(2026, 10, 29));
+            expect(".o_gantt_timeline .gantt-time-off").toHaveCount(0);
+            await showWindow(localDate(2026, 10, 12), localDate(2026, 10, 19));
+            expect(".o_gantt_timeline .gantt-time-off").toHaveCount(0);
+            // an hour in the middle: the shade fills the row, cut to a width a browser can draw
+            await showWindow(localDate(2026, 10, 20, 12), localDate(2026, 10, 20, 13));
+            const chartRect = queryOne(".o_gantt_timeline .vis-center .vis-content").getBoundingClientRect();
+            const shadeRect = queryFirst(".o_gantt_timeline .gantt-time-off").getBoundingClientRect();
+            expect(shadeRect.left).toBeLessThan(chartRect.left + 1);
+            expect(shadeRect.right).toBeGreaterThan(chartRect.right - 1);
+            expect(shadeRect.width).toBeLessThan(chartRect.width * 4);
+        });
+
         test(`the names are capped between the chart's outer edge and the timeline, the columns header over their cells, before and after a resize, ${direction}`, async () => {
             defineParams({ lang_parameters: { direction } });
             serveGanttData([], () => {
@@ -1278,6 +1364,65 @@ describe("GanttView", () => {
         await animationFrame();
         expect(".o_gantt_timeline .vis-item.gantt-time-off").toHaveCount(0);
         expect(".o_gantt_legend_time_off_item").toHaveCount(0);
+    });
+
+    test("only the rows on screen are shaded, once each after a scroll away and back or a group closed and opened", async () => {
+        const leave = ["2026-11-20 00:00:00", "2026-11-21 00:00:00"];
+        const tasks = [...Array(60).keys()].map((index) => makeTask({ id: index + 1, name: `Task ${index + 1}` }));
+        // Bob, 8, has no time off: Alice's is not the whole chart's
+        tasks.push(makeTask({ id: 61, user_list: [{ id: 8, name: "Bob" }] }));
+        serveGanttData([], () => makePayload({ tasks, unscheduled: [], time_off: { user_7: [leave], user_8: [] } }));
+        const gantt = await mountGantt();
+        await showChart(gantt);
+        // the browser may send this event once the chart is gone, which vis-timeline fails on
+        gantt.labelPanel().addEventListener("scroll", (ev) => ev.stopImmediatePropagation(), { capture: true });
+        const { itemSet } = gantt.timeline;
+        const rowsWith = (layer, selector) =>
+            Object.keys(itemSet.groups).flatMap((rowId) =>
+                queryAll(selector, { root: itemSet.groups[rowId].dom[layer] }).map(() => rowId)
+            );
+        /** The rows of Alice, 7, that vis-timeline draws, each shaded once and no other row with them. */
+        const shadedRows = () => {
+            const rowIds = rowsWith("background", ".gantt-time-off");
+            expect(rowIds).toEqual(rowsWith("foreground", ".vis-item[data-id^='ut_7_']"));
+            return rowIds;
+        };
+        const scrollBy = async (deltaY) => {
+            await manuallyDispatchProgrammaticEvent(queryOne(".o_gantt_timeline .vis-center"), "wheel", { deltaY });
+            await animationFrame();
+        };
+        await scrollBy(5000);
+        const lastRows = shadedRows();
+        expect(lastRows).toInclude("ut_7_60");
+        await scrollBy(-5000);
+        const firstRows = shadedRows();
+        expect(firstRows.length).toBeGreaterThan(5);
+        expect(firstRows.filter((rowId) => lastRows.includes(rowId))).toEqual([]);
+        await scrollBy(5000);
+        expect(shadedRows()).toEqual(lastRows);
+
+        itemSet.toggleGroupShowNested(itemSet.groups.user_7);
+        await animationFrame();
+        expect(".o_gantt_timeline .gantt-time-off").toHaveCount(0);
+        itemSet.toggleGroupShowNested(itemSet.groups.user_7);
+        await animationFrame();
+        expect(shadedRows().length).toBeGreaterThan(5);
+    });
+
+    test("drawing the shades makes vis-timeline draw nothing again", async () => {
+        serveGanttData([], () => makePayload({ time_off: { user_7: [["2026-11-20 00:00:00", "2026-11-21 00:00:00"]] } }));
+        const gantt = await mountGantt();
+        await showChart(gantt);
+        // vis-timeline looks at its size every second and may draw for that
+        gantt.timeline.setOptions({ autoResize: false });
+        await animationFrame();
+        gantt.timeline.on("changed", () => expect.step("changed"));
+        gantt.timeline.redraw();
+        for (let frame = 0; frame < 5; frame++) {
+            await animationFrame();
+        }
+        expect(".o_gantt_timeline .gantt-time-off").toHaveCount(2);
+        expect.verifySteps(["changed"]);
     });
 
     test("a load the server refuses shows its message", async () => {

@@ -372,6 +372,7 @@ export class GanttView extends Component {
         this.centerItems();
         this.markGroupBorders();
         this.renderColumnsHeader();
+        this.drawTimeOff();
     }
 
     // Toolbar
@@ -931,6 +932,51 @@ export class GanttView extends Component {
             }
         }
         content.appendChild(svg);
+    }
+
+    /**
+     * The time off of single rows, behind the bars like vis-timeline's own background items. A row
+     * scrolled off the screen keeps its element in the page, but gets no shades.
+     */
+    drawTimeOff() {
+        for (const layer of this.timelineRef().querySelectorAll(".o_gantt_time_off_row")) {
+            layer.remove();
+        }
+        const { groups } = this.timeline.itemSet;
+        const layers = new Map();
+        for (const [rowId, periods] of this.model.timeOffRows) {
+            // the rows of a closed group are none of vis-timeline's groups
+            if (!groups[rowId]?.isVisible) {
+                continue;
+            }
+            if (!layers.has(periods)) {
+                layers.set(periods, this.timeOffLayer(periods));
+            }
+            groups[rowId].dom.background.appendChild(layers.get(periods).cloneNode(true));
+        }
+    }
+
+    /** The shades of the periods that meet the window, placed in a row as wide as the chart. */
+    timeOffLayer(periods) {
+        const { toScreen } = this.timeline.body.util;
+        const { start, end } = this.timeline.getWindow();
+        const span = end - start;
+        const layer = document.createElement("div");
+        layer.className = "o_gantt_time_off_row";
+        for (const period of periods) {
+            if (period.start >= end || period.end <= start) {
+                continue;
+            }
+            // browsers cannot draw very wide elements: like vis-timeline's items, cut one window's length off screen
+            const from = toScreen(Math.max(period.start, start - span));
+            const to = toScreen(Math.min(period.end, end.getTime() + span));
+            const shade = document.createElement("div");
+            shade.className = "vis-item vis-background gantt-time-off";
+            shade.style[this.timeline.options.rtl ? "right" : "left"] = `${from}px`;
+            shade.style.width = `${Math.max(to - from, 1)}px`;
+            layer.appendChild(shade);
+        }
+        return layer;
     }
 
     dependencyTitle(edge, info) {

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from freezegun import freeze_time
@@ -532,6 +533,25 @@ class TestGanttSchedulePayload(AutoScheduleCommon):
         self.assertEqual(self._time_off(self._payload(), self.task_b), [])
         self.task_a.planned_date_end = at(THU, 18)
         self.assertEqual(self.task_b.planned_date_start, at(FRI, 9))
+
+    def test_the_holidays_of_a_company_are_read_once_for_all_its_people(self):
+        self._create_leave(at(FRI), at(FRI, 23))
+        self._create_task("Together", at(THU, 9), at(FRI, 18), users=self.user_dev1 | self.user_dev2)
+        calendar_class = self.env.registry["resource.calendar"]
+        read_leaves = calendar_class._leave_intervals_batch
+        holiday_reads = []
+
+        def _leave_intervals_batch(calendar, start, end, resources_per_tz=None, domain=None):
+            if not resources_per_tz:
+                holiday_reads.append(calendar)
+            return read_leaves(calendar, start, end, resources_per_tz, domain)
+
+        with patch.object(calendar_class, "_leave_intervals_batch", _leave_intervals_batch):
+            payload = self._payload()
+
+        friday = ["2027-01-08 00:00:00", "2027-01-08 23:00:00"]
+        self.assertEqual(list(payload["time_off"].values()), [[friday]] * 4, "two people, alone and together")
+        self.assertEqual(len(holiday_reads), 1)
 
     def test_time_off_that_counts_as_work_is_not_shown(self):
         self._create_leave(at(FRI, 9), at(FRI, 18), self.employee_dev1).count_as = "working_time"
