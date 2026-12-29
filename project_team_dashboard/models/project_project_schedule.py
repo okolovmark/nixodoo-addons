@@ -1,9 +1,10 @@
 from collections import defaultdict
 from datetime import timedelta
+from functools import cache
 
 from odoo import api, fields, models
 
-from ..work_time import WorkTime, WorkTimes
+from ..work_time import WorkTimes
 from .project_task_schedule import TaskSchedule
 
 # The chart can be moved this far beyond its tasks.
@@ -95,9 +96,13 @@ class ProjectProject(models.Model):
 
         time_off = {}
 
+        @cache
+        def get_holidays(company):
+            return work_times.get_of_users(self.env["res.users"], company).get_time_off(start, end)
+
         def name_time_off(name, work_time):
             if name not in time_off:
-                holidays = WorkTime(self.env["res.users"], work_time.company).get_time_off(start, end)
+                holidays = get_holidays(work_time.company)
                 periods = work_time.get_time_off(start, end)
                 time_off[name] = sorted(
                     [fields.Datetime.to_string(bound.replace(tzinfo=None)) for bound in period[:2]]

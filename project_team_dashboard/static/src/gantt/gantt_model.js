@@ -602,6 +602,7 @@ export function buildGanttModel(data, options) {
         edges: [],
         historyEdges: [],
         stageLegend: [],
+        timeOffRows: new Map(),
         hasTimeOff: false,
         analysis: { edges: {} },
         canLink: tasks.some((task) => task.can_write),
@@ -796,48 +797,60 @@ export function buildGanttModel(data, options) {
     model.analysis = analyzeDependencies(tasks);
     model.edges = dependencyEdges(tasks, items, options.groupBy === "user");
     model.range = dateRange(items);
-    const timeOffItems = buildTimeOffItems(items, taskMap, data.time_off || {}, options.groupBy);
-    model.hasTimeOff = timeOffItems.length > 0;
-    items.push(...timeOffItems);
+    const timeOff = splitTimeOff(items, taskMap, data.time_off || {}, options.groupBy);
+    items.push(...timeOff.sharedItems);
+    model.timeOffRows = timeOff.rows;
+    model.hasTimeOff = timeOff.sharedItems.length > 0 || timeOff.rows.size > 0;
     return model;
 }
 
 /**
- * The shades behind the rows: the time off of the row's person grouped by user, else the time when all
- * the task's assignees are off. Time off every row has, a public holiday, is one shade across the chart.
+ * The time off behind the rows: of the row's person grouped by user, else the time when all the task's
+ * assignees are off. Time off every row has, a public holiday, is one item across the chart. The rest is
+ * left to the view to draw: vis-timeline takes too long over an item per row and period.
+ *
+ * @returns {{sharedItems: Array, rows: Map<string, Array<{start: Date, end: Date}>>}} rows: the periods by
+ * row id, one array for all the rows of a name
  */
-function buildTimeOffItems(items, taskMap, timeOffByName, groupBy) {
-    const rows = items
-        .filter((item) => item.isTaskBar)
-        .map((item) => {
-            const isPersonRow = groupBy === "user" && item.userId;
-            const name = isPersonRow ? `user_${item.userId}` : taskMap[item.taskId].time_off;
-            return { group: item.group, timeOff: timeOffByName[name] };
-        });
-    const rowCounts = new Map();
-    for (const { timeOff } of rows) {
-        for (const period of timeOff || []) {
-            rowCounts.set(period.join(), (rowCounts.get(period.join()) || 0) + 1);
+function splitTimeOff(items, taskMap, timeOffByName, groupBy) {
+    const rowIdsByName = new Map();
+    for (const item of items.filter((candidate) => candidate.isTaskBar)) {
+        const isPersonRow = groupBy === "user" && item.userId;
+        const name = isPersonRow ? `user_${item.userId}` : taskMap[item.taskId].time_off;
+        if (!rowIdsByName.has(name)) {
+            rowIdsByName.set(name, []);
+        }
+        rowIdsByName.get(name).push(item.group);
+    }
+    const names = [...rowIdsByName.keys()];
+    const periodsOf = (name) => timeOffByName[name] || [];
+    const nameCounts = new Map();
+    for (const period of names.flatMap(periodsOf)) {
+        nameCounts.set(period.join(), (nameCounts.get(period.join()) || 0) + 1);
+    }
+    const isShared = (period) => nameCounts.get(period.join()) === names.length;
+    const toDates = ([start, end]) => ({ start: utcToDate(start), end: utcToDate(end) });
+    const sharedItems = periodsOf(names[0])
+        .filter(isShared)
+        .map((period) => ({
+            id: `off_all_${period[0]}`,
+            type: "background",
+            ...toDates(period),
+            className: "gantt-time-off",
+            editable: false,
+            selectable: false,
+            view: { kind: "plain" },
+        }));
+    const rows = new Map();
+    for (const [name, rowIds] of rowIdsByName) {
+        const periods = periodsOf(name)
+            .filter((period) => !isShared(period))
+            .map(toDates);
+        if (periods.length) {
+            rowIds.forEach((rowId) => rows.set(rowId, periods));
         }
     }
-    const shade = (id, [start, end], group) => ({
-        id: `off_${id}_${start}`,
-        ...(group && { group }),
-        type: "background",
-        start: utcToDate(start),
-        end: utcToDate(end),
-        className: "gantt-time-off",
-        editable: false,
-        selectable: false,
-        view: { kind: "plain" },
-    });
-    const isShared = (period) => rowCounts.get(period.join()) === rows.length;
-    return [
-        ...(rows[0]?.timeOff || []).filter(isShared).map((period) => shade("all", period)),
-        ...rows.flatMap(({ group, timeOff }) =>
-            (timeOff || []).filter((period) => !isShared(period)).map((period) => shade(group, period, group))
-        ),
-    ];
+    return { sharedItems, rows };
 }
 
 function baselineItems(items, taskMap) {
